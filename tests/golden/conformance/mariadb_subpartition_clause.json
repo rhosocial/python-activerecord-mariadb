@@ -1,0 +1,1 @@
+{"kind":"mariadb_subpartition_clause","params":{"strategy":"NONE","expression":null,"count":null,"definitions":null}}
