@@ -33,6 +33,18 @@ class MariaDBDatabaseMixin:
     def supports_alter_database(self) -> bool:
         return True
 
+    # One-check validator mirroring core's AlterDatabaseMixin: returns True or
+    # raises the same UnsupportedFeatureError as core.
+
+    def validate_alter_database_supported(self, expr: "AlterDatabaseStatement") -> bool:
+        """One check: ALTER DATABASE is supported. Returns True or raises."""
+        if not self.supports_alter_database():
+            raise UnsupportedFeatureError(
+                self.name, "ALTER DATABASE",
+                f"{self.name} does not support ALTER DATABASE."
+            )
+        return True
+
     def supports_database_if_not_exists(self) -> bool:
         return True
 
