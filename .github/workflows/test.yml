@@ -74,7 +74,7 @@ jobs:
           python -m pytest tests/rhosocial/activerecord_mariadb_test/feature/rules -q -p no:warnings
 
   test:
-    name: Python ${{ matrix.python-version }} / MariaDB ${{ matrix.mariadb-version }}
+    name: Run tests with Python ${{ matrix.python-version }} / MariaDB ${{ matrix.mariadb-version }}
     needs: formal-rules-contracts
     runs-on: ${{ matrix.os }}
     strategy:
@@ -145,31 +145,22 @@ jobs:
           EOF
           echo "MARIADB_SCENARIOS_CONFIG_PATH=$(pwd)/mariadb_scenarios.yaml" >> $GITHUB_ENV
 
-      - name: Run tests (skip for coverage job)
-        if: matrix.mariadb-version != '11.8'
+      - name: Run tests
         run: |
           export PYTHONPATH=src:tests
-          python -m pytest tests/ --ignore=tests/rhosocial/activerecord/backend/mariadb --tb=short -n 8 --dist=loadgroup -x --ignore=tests/benchmark --ignore=tests/rhosocial/activerecord_mariadb_test/feature/rules
-
-      - name: Run tests with coverage (only for MariaDB 11.8)
-        if: matrix.mariadb-version == '11.8'
-        run: |
-          export PYTHONPATH=src:tests
-          pip install codecov
-          python -m pytest tests/ --ignore=tests/rhosocial/activerecord/backend/mariadb --tb=short --cov=rhosocial.activerecord.backend.impl.mariadb --cov-report=xml -n 8 --dist=loadgroup --ignore=tests/benchmark --ignore=tests/rhosocial/activerecord_mariadb_test/feature/rules
+          python -m pytest tests/ --ignore=tests/rhosocial/activerecord/backend/mariadb --tb=short -n 8 --dist=loadgroup -x --cov=rhosocial.activerecord.backend.impl.mariadb --cov-branch --cov-report=xml:coverage-${{ matrix.python-version }}-${{ matrix.mariadb-version }}.xml --ignore=tests/benchmark --ignore=tests/rhosocial/activerecord_mariadb_test/feature/rules
 
       - name: Upload coverage to Codecov
-        if: matrix.mariadb-version == '11.8'
         uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage.xml
+          files: ./coverage-${{ matrix.python-version }}-${{ matrix.mariadb-version }}.xml
           flags: unittests,python-${{ matrix.python-version }},mariadb-${{ matrix.mariadb-version }}
           name: codecov-mariadb-${{ matrix.python-version }}-${{ matrix.mariadb-version }}
           fail_ci_if_error: false
 
   test-python-315:
-    name: Python ${{ matrix.python-version }}${{ matrix.freethreaded && 't' || '' }} / MariaDB ${{ matrix.mariadb-version }}
+    name: Run tests with Python ${{ matrix.python-version }}${{ matrix.freethreaded && 't' || '' }} / MariaDB ${{ matrix.mariadb-version }}
     needs: formal-rules-contracts
     runs-on: ubuntu-26.04
     permissions:
@@ -236,7 +227,16 @@ jobs:
       - name: Run tests
         run: |
           export PYTHONPATH=src:tests
-          python -m pytest tests/ --ignore=tests/rhosocial/activerecord/backend/mariadb --tb=short --ignore=tests/benchmark --ignore=tests/rhosocial/activerecord_mariadb_test/feature/rules
+          python -m pytest tests/ --ignore=tests/rhosocial/activerecord/backend/mariadb --tb=short --cov=rhosocial.activerecord.backend.impl.mariadb --cov-branch --cov-report=xml:coverage-${{ matrix.python-version }}${{ matrix.freethreaded && 't' || '' }}-${{ matrix.mariadb-version }}.xml --ignore=tests/benchmark --ignore=tests/rhosocial/activerecord_mariadb_test/feature/rules
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage-${{ matrix.python-version }}${{ matrix.freethreaded && 't' || '' }}-${{ matrix.mariadb-version }}.xml
+          flags: unittests,python-${{ matrix.python-version }}${{ matrix.freethreaded && 't' || '' }},mariadb-${{ matrix.mariadb-version }}
+          name: codecov-mariadb-${{ matrix.python-version }}${{ matrix.freethreaded && 't' || '' }}-${{ matrix.mariadb-version }}
+          fail_ci_if_error: false
 
   benchmark-python-315:
     name: Run benchmarks with Python 3.15 / MariaDB 12.3
