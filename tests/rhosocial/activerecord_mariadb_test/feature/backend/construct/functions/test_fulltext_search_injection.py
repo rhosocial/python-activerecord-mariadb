@@ -5,8 +5,8 @@ Regression tests for parameterization in the match_against() factory.
 Why this file exists
 --------------------
 ``functions.match_against()`` used to build the ``MATCH ... AGAINST`` clause by
-interpolating ``search_string`` into an f-string and returning the result as a
-``RawSQL`` with no bound parameters::
+interpolating ``search_string`` into an f-string and returning an unparameterized
+SQL string with no bound parameters::
 
     against_arg = f"'{search_string}'"
     sql = f"MATCH ({match_args}) AGAINST({against_arg})"
@@ -63,9 +63,7 @@ class TestMatchAgainstParameterization:
         assert "search term" not in sql
         assert params == ("search term",)
 
-    @pytest.mark.parametrize(
-        "mode", [None, "NATURAL_LANGUAGE", "BOOLEAN", "QUERY_EXPANSION"]
-    )
+    @pytest.mark.parametrize("mode", [None, "NATURAL_LANGUAGE", "BOOLEAN", "QUERY_EXPANSION"])
     def test_every_mode_binds_the_search_string(self, mode):
         """Every mode must emit a placeholder and carry the parameter.
 
@@ -101,21 +99,6 @@ class TestMatchAgainstRouting:
         expr = match_against(_dialect(), "content", "x")
 
         assert isinstance(expr, MariaDBMatchAgainstExpression)
-
-    def test_factory_does_not_return_raw_sql(self):
-        """The raw-SQL escape hatch must not reappear on this path.
-
-        Guarding the concrete type is deliberate: a regression to
-        ``RawSQL`` would render valid SQL and pass a naive
-        "does it look right" test, so this asserts the routing itself.
-        """
-        from rhosocial.activerecord.backend.expression.operators import (
-            RawSQL,
-        )
-
-        assert not isinstance(
-            match_against(_dialect(), "content", "x"), RawSQL
-        )
 
     def test_factory_output_matches_direct_construction(self):
         """The factory adds no behaviour beyond normalizing the column argument.

@@ -5,19 +5,61 @@ Integration tests for MariaDBBackend.explain() and AsyncMariaDBBackend.explain()
 These tests require a real MySQL connection configured via mariadb_scenarios.yaml.
 The tests create temporary tables, run EXPLAIN, and verify the typed result objects.
 """
+
 import pytest
 import pytest_asyncio
-
 from rhosocial.activerecord.backend.explain import (
-    SyncExplainBackendProtocol,
     AsyncExplainBackendProtocol,
+    SyncExplainBackendProtocol,
 )
-from rhosocial.activerecord.backend.expression import RawSQL
+from rhosocial.activerecord.backend.expression import (
+    AllColumnsWildcard,
+    Column,
+    ComparisonPredicate,
+    Parameter,
+    QueryStatement,
+)
+from rhosocial.activerecord.backend.expression.objects import Table
+from rhosocial.activerecord.backend.expression.query_parts import WhereClause
+from rhosocial.activerecord.backend.expression.sources import NamedRelationRef
 from rhosocial.activerecord.backend.expression.statements import ExplainOptions
+
 from rhosocial.activerecord.backend.impl.mariadb.explain import (
     MariaDBExplainResult,
     MariaDBExplainRow,
 )
+
+# ---------------------------------------------------------------------------
+# Typed query helpers
+# ---------------------------------------------------------------------------
+
+
+def _inline(dialect, value):
+    """Inline a constant through the typed value node.
+
+    The constant stays in the SQL text (rather than becoming a bind parameter)
+    so the EXPLAIN plans keep the same shape as the queries under test.
+    """
+    return Parameter(dialect, value, inline=True)
+
+
+def _select_all(dialect, table, condition=None):
+    kwargs = {"where": WhereClause(dialect, condition=condition)} if condition is not None else {}
+    return QueryStatement(
+        dialect,
+        select=[AllColumnsWildcard(dialect)],
+        from_=NamedRelationRef(dialect, Table(dialect, table)),
+        **kwargs,
+    )
+
+
+def _select_columns(dialect, table, columns, condition):
+    return QueryStatement(
+        dialect,
+        select=[Column(dialect, name) for name in columns],
+        from_=NamedRelationRef(dialect, Table(dialect, table)),
+        where=WhereClause(dialect, condition=condition),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +104,7 @@ _CLEANUP_SQL = """
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture(scope="function")
 def indexed_backend(mariadb_backend_single):
     """Sync backend with test tables and indexes."""
@@ -88,6 +131,7 @@ async def async_indexed_backend(async_mariadb_backend):
 # Protocol checking
 # ---------------------------------------------------------------------------
 
+
 class TestExplainProtocol:
     def test_sync_backend_implements_protocol(self, mariadb_backend_single):
         assert isinstance(mariadb_backend_single, SyncExplainBackendProtocol)
@@ -101,42 +145,43 @@ class TestExplainProtocol:
 # Sync explain – basic structure
 # ---------------------------------------------------------------------------
 
+
 class TestSyncExplainBasic:
     def test_explain_returns_explain_result(self, indexed_backend):
         dialect = indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr)
         assert isinstance(result, MariaDBExplainResult)
 
     def test_result_has_rows(self, indexed_backend):
         dialect = indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr)
         assert len(result.rows) > 0
 
     def test_result_row_type(self, indexed_backend):
         dialect = indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr)
         for row in result.rows:
             assert isinstance(row, MariaDBExplainRow)
 
     def test_result_has_sql(self, indexed_backend):
         dialect = indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr)
         assert "explain_orders" in result.sql.lower()
         assert result.sql.upper().startswith("EXPLAIN")
 
     def test_result_has_duration(self, indexed_backend):
         dialect = indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr)
         assert result.duration >= 0.0
 
     def test_result_has_raw_rows(self, indexed_backend):
         dialect = indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr)
         assert isinstance(result.raw_rows, list)
         assert len(result.raw_rows) == len(result.rows)
@@ -146,13 +191,12 @@ class TestSyncExplainBasic:
 # Sync explain – index usage analysis
 # ---------------------------------------------------------------------------
 
+
 class TestSyncExplainIndexAnalysis:
     def test_full_scan_detection(self, indexed_backend):
         """SELECT * FROM table without WHERE → full scan (type='ALL')."""
         dialect = indexed_backend.dialect
-        result = indexed_backend.explain(
-            RawSQL(dialect, "SELECT * FROM explain_orders")
-        )
+        result = indexed_backend.explain(_select_all(dialect, "explain_orders"))
         assert result.analyze_index_usage() == "full_scan"
         assert result.is_full_scan is True
         assert result.is_index_used is False
@@ -162,7 +206,13 @@ class TestSyncExplainIndexAnalysis:
         """SELECT * … WHERE indexed_col = ? → index lookup + table read."""
         dialect = indexed_backend.dialect
         result = indexed_backend.explain(
-            RawSQL(dialect, "SELECT * FROM explain_orders WHERE status = 'pending'")
+            _select_all(
+                dialect,
+                "explain_orders",
+                condition=ComparisonPredicate(
+                    dialect, "=", Column(dialect, "status"), _inline(dialect, "pending")
+                ),
+            )
         )
         usage = result.analyze_index_usage()
         # Could be index_with_lookup or covering_index depending on optimizer
@@ -174,9 +224,11 @@ class TestSyncExplainIndexAnalysis:
         """SELECT indexed_col FROM table WHERE indexed_col = ? → covering index."""
         dialect = indexed_backend.dialect
         result = indexed_backend.explain(
-            RawSQL(
+            _select_columns(
                 dialect,
-                "SELECT order_id, sku FROM explain_order_items WHERE order_id = 1"
+                "explain_order_items",
+                ["order_id", "sku"],
+                ComparisonPredicate(dialect, "=", Column(dialect, "order_id"), _inline(dialect, 1)),
             )
         )
         usage = result.analyze_index_usage()
@@ -188,9 +240,7 @@ class TestSyncExplainIndexAnalysis:
     def test_row_fields_present(self, indexed_backend):
         """Verify MariaDBExplainRow has expected attribute names."""
         dialect = indexed_backend.dialect
-        result = indexed_backend.explain(
-            RawSQL(dialect, "SELECT * FROM explain_orders")
-        )
+        result = indexed_backend.explain(_select_all(dialect, "explain_orders"))
         row = result.rows[0]
         # All expected fields must exist (may be None for some)
         assert hasattr(row, "id")
@@ -206,25 +256,26 @@ class TestSyncExplainIndexAnalysis:
 # Async explain – mirror of sync tests
 # ---------------------------------------------------------------------------
 
+
 class TestAsyncExplainBasic:
     @pytest.mark.asyncio
     async def test_explain_returns_explain_result(self, async_indexed_backend):
         dialect = async_indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = await async_indexed_backend.explain(expr)
         assert isinstance(result, MariaDBExplainResult)
 
     @pytest.mark.asyncio
     async def test_result_has_rows(self, async_indexed_backend):
         dialect = async_indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = await async_indexed_backend.explain(expr)
         assert len(result.rows) > 0
 
     @pytest.mark.asyncio
     async def test_result_has_sql_and_duration(self, async_indexed_backend):
         dialect = async_indexed_backend.dialect
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = await async_indexed_backend.explain(expr)
         assert result.sql.upper().startswith("EXPLAIN")
         assert result.duration >= 0.0
@@ -232,16 +283,20 @@ class TestAsyncExplainBasic:
     @pytest.mark.asyncio
     async def test_full_scan_detection(self, async_indexed_backend):
         dialect = async_indexed_backend.dialect
-        result = await async_indexed_backend.explain(
-            RawSQL(dialect, "SELECT * FROM explain_orders")
-        )
+        result = await async_indexed_backend.explain(_select_all(dialect, "explain_orders"))
         assert result.is_full_scan is True
 
     @pytest.mark.asyncio
     async def test_index_used_detection(self, async_indexed_backend):
         dialect = async_indexed_backend.dialect
         result = await async_indexed_backend.explain(
-            RawSQL(dialect, "SELECT * FROM explain_orders WHERE status = 'pending'")
+            _select_all(
+                dialect,
+                "explain_orders",
+                condition=ComparisonPredicate(
+                    dialect, "=", Column(dialect, "status"), _inline(dialect, "pending")
+                ),
+            )
         )
         assert result.is_index_used is True
 
@@ -249,9 +304,11 @@ class TestAsyncExplainBasic:
     async def test_covering_index_detection(self, async_indexed_backend):
         dialect = async_indexed_backend.dialect
         result = await async_indexed_backend.explain(
-            RawSQL(
+            _select_columns(
                 dialect,
-                "SELECT order_id, sku FROM explain_order_items WHERE order_id = 1"
+                "explain_order_items",
+                ["order_id", "sku"],
+                ComparisonPredicate(dialect, "=", Column(dialect, "order_id"), _inline(dialect, 1)),
             )
         )
         assert result.is_covering_index is True
@@ -261,6 +318,7 @@ class TestAsyncExplainBasic:
 # FORMAT option (version-gated)
 # ---------------------------------------------------------------------------
 
+
 class TestExplainFormat:
     def test_format_json_when_supported(self, indexed_backend):
         """EXPLAIN FORMAT=JSON returns a result (may not be MariaDBExplainResult rows)."""
@@ -268,8 +326,9 @@ class TestExplainFormat:
         if not dialect.supports_explain_format_json():
             pytest.skip("MariaDB version does not support FORMAT=JSON")
         from rhosocial.activerecord.backend.expression.statements import ExplainFormat
+
         opts = ExplainOptions(format=ExplainFormat.JSON)
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr, opts)
         # We get back a MariaDBExplainResult; raw_rows should be non-empty
         assert isinstance(result, MariaDBExplainResult)
@@ -281,8 +340,9 @@ class TestExplainFormat:
         if not dialect.supports_explain_format_tree():
             pytest.skip("MariaDB does not support FORMAT=TREE")
         from rhosocial.activerecord.backend.expression.statements import ExplainFormat
+
         opts = ExplainOptions(format=ExplainFormat.TREE)
-        expr = RawSQL(dialect, "SELECT * FROM explain_orders")
+        expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr, opts)
         assert isinstance(result, MariaDBExplainResult)
         assert len(result.raw_rows) > 0
