@@ -241,7 +241,13 @@ def handle(args):
         # whose implementation is in force for each member, and where the
         # answers differ from the shared vocabulary. Same kernel the rule
         # contracts use, exposed here because a reader of `info` wants it.
-        "capability_surface": describe_dialect(dialect),
+        #
+        # Member detail is requested only at -vv: it repeats a class name per
+        # member and dominates the payload, so a casual `-o json` should not
+        # carry it.
+        "capability_surface": describe_dialect(
+            dialect, include_member_detail=getattr(args, "verbose", 0) >= 2
+        ),
         "suggestions": suggestions,
         # compatibility alias for one release cycle
         "protocols": capabilities,

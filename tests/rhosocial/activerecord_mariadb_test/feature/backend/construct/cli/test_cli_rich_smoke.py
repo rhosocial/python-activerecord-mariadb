@@ -1,4 +1,4 @@
-# tests/rhosocial/activerecord_mariadb_test/feature/backend/construct/cli/test_cli_rich_style.py
+# tests/rhosocial/activerecord_mariadb_test/feature/backend/construct/cli/test_cli_rich_smoke.py
 """Style-only probes for the rich rendering path.
 
 One per notable command: ``info``, ``query``, ``introspect`` and ``status``.

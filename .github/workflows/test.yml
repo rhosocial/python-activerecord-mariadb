@@ -73,6 +73,16 @@ jobs:
           export PYTHONPATH=src:tests
           python -m pytest tests/rhosocial/activerecord_mariadb_test/feature/rules -q -p no:warnings
 
+      - name: Rich rendering smoke
+        # rich is optional and requirements-dev carries none, so the suite
+        # exercises the JSON fallback. That leaves the rendering path unexecuted
+        # anywhere; this step installs rich and runs the smoke set that asserts a
+        # table reached the console.
+        run: |
+          python -m pip install rich
+          export PYTHONPATH=src:tests
+          python -m pytest tests/rhosocial/activerecord_mariadb_test/feature/backend/construct/cli/test_cli_rich_smoke.py -q -p no:warnings
+
   test:
     name: Run tests with Python ${{ matrix.python-version }} / MariaDB ${{ matrix.mariadb-version }}
     needs: formal-rules-contracts

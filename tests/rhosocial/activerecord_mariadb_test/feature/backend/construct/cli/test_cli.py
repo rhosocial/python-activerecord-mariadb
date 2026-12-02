@@ -22,7 +22,7 @@ from rhosocial.activerecord.backend.introspection.types import (
 from support.rich_env import no_rich
 
 # These tests assert the text the CLI prints, so they belong to the no-rich run;
-# the with-rich run is the style-only set in ``test_cli_rich_style.py``.
+# the with-rich run is the style-only set in ``test_cli_rich_smoke.py``.
 pytestmark = no_rich
 
 
@@ -755,6 +755,48 @@ class TestCLIHandleInfoVerbose:
         output = json.loads(captured.out)
         assert output['database']['version'] == '5.7.0'
         assert output['database']['version_tuple'] == [5, 7, 0]
+
+
+class TestCLICapabilitySurfaceDetail:
+    """The per-member view is opt-in, at the helper and at the CLI.
+
+    ``describe_dialect`` leaves member detail out by default: it repeats a
+    fully-qualified class name per member and dominates the payload. ``-vv``
+    asks for it and renders it; anything less must stay a summary.
+    """
+
+    def test_member_detail_is_requested_explicitly(self):
+        """The helper adds ``member_detail`` only when asked."""
+        from rhosocial.activerecord.backend.dialect.capability_surface import (
+            describe_dialect,
+        )
+        from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
+
+        summary = describe_dialect(MariaDBDialect(version=(10, 11, 0)))
+        detailed = describe_dialect(
+            MariaDBDialect(version=(10, 11, 0)), include_member_detail=True
+        )
+
+        assert summary["groups"], "the surface reports no groups"
+        for stats in summary["groups"].values():
+            assert "member_detail" not in stats
+        for stats in detailed["groups"].values():
+            assert "member_detail" in stats
+
+    def test_info_at_vv_carries_the_member_rows(self, capsys):
+        """``-vv`` is the level that drives the member view into the JSON."""
+        import json
+
+        from rhosocial.activerecord.backend.impl.mariadb.__main__ import parse_args
+        from rhosocial.activerecord.backend.impl.mariadb.cli.info import handle
+
+        handle(parse_args(["info", "-o", "json", "-vv"]))
+        output = json.loads(capsys.readouterr().out)
+
+        groups = output["capability_surface"]["groups"]
+        assert groups, "the surface reports no groups"
+        for stats in groups.values():
+            assert "member_detail" in stats
 
 
 class TestCLIIntrospectArgParsing:
