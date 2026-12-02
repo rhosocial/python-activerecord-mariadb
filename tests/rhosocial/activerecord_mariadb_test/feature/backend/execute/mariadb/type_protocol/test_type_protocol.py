@@ -281,8 +281,10 @@ class TestSuggestedDataTypes:
         case ``REAL`` is a synonym for FLOAT rather than DOUBLE". Measured on
         all fifteen wired servers, 10.2.44 through 13.1.1: a ``REAL`` column
         reports ``double`` in ``information_schema`` and never ``real``. The
-        class is therefore *substituted* rather than rendered, and the advice
-        text carries the vendor fact so the caller can pick the right class.
+        class is therefore *substituted* rather than rendered. The core advice
+        names the substitute class only -- it deliberately carries no free-text
+        channel -- so the vendor reasoning lives on
+        :meth:`suggest_substitute_types` rather than in the caller's error.
         """
         suggestions = dialect.suggest_substitute_types().mapping
         assert suggestions["real"] is DoubleType
@@ -291,10 +293,7 @@ class TestSuggestedDataTypes:
             dialect.format_data_type(RealType(dialect))
         message = str(excinfo.value)
         assert "DoubleType" in message
-        assert "FloatType" in message
-        assert "REAL_AS_FLOAT" in message
-        assert "synonym" in message
-        assert "cannot round-trip" in message
+        assert "which is what this backend uses" in message
 
 
 # ---------------------------------------------------------------------------
