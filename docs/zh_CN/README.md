@@ -9,6 +9,9 @@
 
 1. **[迁移](migration/README.md)**
    * [MariaDB 上的迁移](migration/README.md)：配置、DDL 隐式提交、版本门禁、函数式与类式两条路径
+2. **[命令行](cli.md)**
+   * [查看方言支持情况](cli.md)：`info` 的离线能力面、来由状态、`-v`/`-vv`、JSON，
+     以及连接后的 `status` 与 `introspect`
 
 ## 示例
 
