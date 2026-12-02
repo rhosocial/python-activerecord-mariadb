@@ -730,7 +730,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         10.2.44 through 13.1.1: a ``REAL`` column reports ``'double'``, or
         ``'float'`` under the mode). A ``RealType`` therefore cannot round-trip,
         so this dialect substitutes it; see
-        ``MariaDBDialect.suggest_substitute_advice``.
+        ``MariaDBDialect.suggest_substitute_types``.
 
         ``unsigned`` is honoured through :meth:`_format_mariadb_integer`, in the
         slot that grammar gives it — measured on all fifteen wired servers:

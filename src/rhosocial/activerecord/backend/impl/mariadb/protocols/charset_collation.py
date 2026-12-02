@@ -1,4 +1,4 @@
-# src/rhosocial/activerecord/backend/impl/mariadb/protocols/charset.py
+# src/rhosocial/activerecord/backend/impl/mariadb/protocols/charset_collation.py
 """MariaDB charset / collation / storage-engine support protocol."""
 
 from typing import FrozenSet, Optional, Protocol, runtime_checkable

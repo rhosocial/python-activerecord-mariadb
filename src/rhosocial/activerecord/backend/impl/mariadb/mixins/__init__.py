@@ -29,7 +29,10 @@ Mixin Organization:
 - grouping.py: ROLLUP support
 - join.py: LATERAL join support
 - array.py: Array support (not natively supported)
-- ddl_column.py: DDL column/table capability checks
+- ddl_table.py: the table domain -- CREATE TABLE options plus the RENAME TABLE
+  statement and the statement-level ALTER TABLE qualifiers
+- ddl_column.py: the column domain -- DDL column capability checks plus the
+  MODIFY / CHANGE COLUMN actions and the IF [NOT] EXISTS column qualifiers
 - view.py: View DDL support
 - generated_column.py: Generated column, identity and auto-increment support
 - function.py: SQL function version checks
@@ -51,17 +54,17 @@ from .locking import MariaDBLockingMixin
 from .trigger import MariaDBTriggerMixin
 from .json import MariaDBJSONMixin
 from .fulltext_search import MariaDBFullTextSearchMixin
-from .ddl_table import MariaDBTableMixin
+from .ddl_table import (
+    MariaDBTableMixin,
+    MariaDBRenameTableMixin,
+    MariaDBAlterTableMixin,
+)
 from .set_type import MariaDBSetTypeMixin
-from .modify_column import MariaDBModifyColumnMixin
 from .concurrency import MariaDBConcurrencyMixin, AsyncMariaDBConcurrencyMixin
 from .partition import MariaDBPartitionMixin
 from .types import MariaDBTypeSupportMixin
-from .ddl_rename_table import MariaDBRenameTableMixin
 from .truncate import MariaDBTruncateMixin
-from .ddl.column import MariaDBAlterColumnModifierMixin
 from .ddl.constraint import MariaDBAlterConstraintModifierMixin
-from .ddl.alter_table import MariaDBAlterTableMixin
 from .ddl_alter_table_options import MariaDBAlterTableOptionsMixin
 from .ddl.maintenance import MariaDBMaintenanceMixin
 from .ddl.routine import MariaDBRoutineMixin
@@ -84,7 +87,11 @@ from .explain import MariaDBExplainMixin
 from .grouping import MariaDBGroupingMixin
 from .join import MariaDBJoinMixin
 from .array import MariaDBArrayMixin
-from .ddl_column import MariaDBDDLColumnMixin
+from .ddl_column import (
+    MariaDBDDLColumnMixin,
+    MariaDBModifyColumnMixin,
+    MariaDBAlterColumnModifierMixin,
+)
 from .ddl_view import MariaDBViewMixin
 from .generated_column import MariaDBGeneratedColumnMixin
 from .function import MariaDBFunctionMixin
@@ -146,6 +153,5 @@ __all__ = [
     'MariaDBGeneratedColumnMixin',
     'MariaDBFunctionMixin',
     'MariaDBNamespaceMixin',
-    'MariaDBColumnTypeMixin',
     'MariaDBLiteralValueMixin',
 ]

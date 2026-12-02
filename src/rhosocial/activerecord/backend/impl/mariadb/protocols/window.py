@@ -1,4 +1,4 @@
-# src/rhosocial/activerecord/backend/impl/mariadb/protocols/window_function.py
+# src/rhosocial/activerecord/backend/impl/mariadb/protocols/window.py
 """MariaDB Window Function protocol."""
 
 from typing import Protocol, runtime_checkable

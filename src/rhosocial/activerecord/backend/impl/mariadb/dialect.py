@@ -21,7 +21,6 @@ MariaDB version-specific features:
 from typing import Dict, Optional, Tuple, TYPE_CHECKING
 
 from rhosocial.activerecord.backend.suggestion.definitions import (
-    SubstituteAdviceSuggestion,
     SubstituteTypeSuggestion,
 )
 
@@ -516,30 +515,6 @@ class MariaDBDialect(
 
     # region Type protocol
 
-    def suggest_substitute_advice(self, name: str) -> SubstituteAdviceSuggestion:
-        """State what a MariaDB substitution gives up, in the caller's error.
-
-        ``real`` is the one entry with something to add: MariaDB's ``REAL`` is
-        not a storage class but a synonym whose resolution depends on a SQL
-        mode this framework does not read, and the catalog never reports the
-        word back. The caller has to be told that, or "it suggests DoubleType"
-        sounds like a spelling choice rather than the storage the column will
-        really have.
-        """
-        if name == "real":
-            return SubstituteAdviceSuggestion(advice=(
-                "MariaDB's ``REAL`` is a synonym for ``DOUBLE`` in the default "
-                "SQL mode (the DOUBLE page groups ``DOUBLE``, ``DOUBLE "
-                "PRECISION`` and ``REAL`` together); only under the "
-                "``REAL_AS_FLOAT`` SQL mode does it mean ``FLOAT``. Every wired "
-                "server reports a ``REAL`` column as ``double`` (``float`` "
-                "under that mode) and never as ``real`` in "
-                "``information_schema``, so the single-precision concept cannot "
-                "round-trip. Declare ``DoubleType``, or ``FloatType`` for "
-                "4-byte single precision."
-            ))
-        return SubstituteAdviceSuggestion(advice="")
-
     def suggest_substitute_types(self) -> SubstituteTypeSuggestion:
         """What MariaDB stores for each core concept it cannot spell.
 
@@ -577,7 +552,7 @@ class MariaDBDialect(
             ``DoubleType`` on a default server and as a ``FloatType`` under the
             mode. The substitute is ``DoubleType`` — the storage the default
             server builds — and ``FloatType`` is what to declare when 4-byte
-            single precision is what was meant. :meth:`suggest_substitute_advice`
+            single precision is what was meant. :meth:`suggest_substitute_types`
             carries that sentence into the caller's error.
 
         ``binary`` / ``varbinary``

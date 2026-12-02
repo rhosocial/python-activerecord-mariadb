@@ -1,5 +1,12 @@
-# src/rhosocial/activerecord/backend/impl/mariadb/protocols/table.py
-"""MariaDB table DDL protocol."""
+# src/rhosocial/activerecord/backend/impl/mariadb/protocols/ddl_table.py
+"""MariaDB table DDL protocols: one module for the table domain.
+
+The table statement forms MariaDB spells beyond the standard -- CREATE
+TABLE options, RENAME TABLE and the statement-level ALTER TABLE
+qualifiers -- are members of the one domain, so they share this module: a
+capability group is named by its module, and ``ddl_table`` is the name this
+domain answers to.
+"""
 
 from typing import Any, Protocol, Tuple, TYPE_CHECKING, runtime_checkable
 
@@ -12,6 +19,10 @@ if TYPE_CHECKING:
         CreateTableLikeStatement,
         ReferencesClause,
         TableForeignKeyConstraint,
+    )
+    from rhosocial.activerecord.backend.impl.mariadb.expression.statements import (
+        MariaDBRenameIndexStatement,
+        MariaDBRenameTableStatement,
     )
 
 
@@ -141,4 +152,96 @@ class MariaDBTableSupport(TableObjectSupport, Protocol):
 
     def format_index_definition(self, expr: Any) -> Tuple[str, tuple]:
         """Format an inline index definition inside CREATE TABLE."""
+        ...
+
+
+@runtime_checkable
+class MariaDBRenameTableSupport(Protocol):
+    """MariaDB RENAME TABLE support protocol.
+
+    Feature Source: Native support (all versions)
+
+    MariaDB supports atomic multi-table renames in a single statement:
+
+        RENAME TABLE[S] [IF EXISTS] tbl_name [WAIT n | NOWAIT]
+          TO new_tbl_name [, tbl_name2 TO new_tbl_name2] ...
+
+    Official Documentation:
+    - RENAME TABLE: https://mariadb.com/kb/en/rename-table/
+
+    Version Requirements:
+    - Basic multi-table rename: All versions
+    - WAIT n | NOWAIT: MariaDB 10.3+
+    - Statement-level IF EXISTS: MariaDB 10.5+
+    """
+
+    def supports_rename_table(self) -> bool:
+        """Whether RENAME TABLE is supported."""
+        ...
+
+    def supports_multi_table_rename(self) -> bool:
+        """Whether multiple rename pairs in one statement are supported."""
+        ...
+
+    def supports_rename_table_if_exists(self) -> bool:
+        """Whether statement-level IF EXISTS is supported (MariaDB 10.5+)."""
+        ...
+
+    def supports_rename_table_wait(self) -> bool:
+        """Whether WAIT n | NOWAIT lock wait option is supported (MariaDB 10.3+)."""
+        ...
+
+    def format_rename_table_statement(
+        self,
+        expr: "MariaDBRenameTableStatement",
+    ) -> Tuple[str, tuple]:
+        """Format a MariaDB RENAME TABLE statement.
+
+        Args:
+            expr: MariaDBRenameTableStatement with typed fields:
+                ``if_exists`` (MariaDB 10.5+), ``wait`` / ``nowait``
+                (MariaDB 10.3+).
+        """
+        ...
+
+
+@runtime_checkable
+class MariaDBAlterTableSupport(Protocol):
+    """MariaDB ALTER TABLE statement-level support protocol.
+
+    Feature Source: Native support (version-dependent)
+
+    MariaDB extends the ALTER TABLE header with:
+    - Statement-level ``IF EXISTS`` (MariaDB 10.5+): no error if the table
+      does not exist
+    - ``WAIT n | NOWAIT`` metadata lock wait timeout (MariaDB 10.3+)
+    - ``RENAME INDEX`` (MariaDB 10.5.3+): rename an index in-place
+
+    Official Documentation:
+    - ALTER TABLE: https://mariadb.com/kb/en/alter-table/
+    - WAIT and NOWAIT: https://mariadb.com/kb/en/wait-and-nowait/
+
+    Version Requirements:
+    - Statement-level IF EXISTS: MariaDB 10.5+
+    - WAIT n | NOWAIT: MariaDB 10.3+
+    - RENAME INDEX: MariaDB 10.5.3+
+    """
+
+    def supports_alter_table_if_exists(self) -> bool:
+        """Whether statement-level ALTER TABLE IF EXISTS is supported (10.5+)."""
+        ...
+
+    def supports_alter_table_wait(self) -> bool:
+        """Whether ALTER TABLE WAIT n | NOWAIT is supported (10.3+)."""
+        ...
+
+    def supports_rename_index(self) -> bool:
+        """Whether ALTER TABLE ... RENAME INDEX is supported (10.5.3+)."""
+        ...
+
+    def format_rename_index_statement(
+        self,
+        expr: "MariaDBRenameIndexStatement",
+    ) -> Tuple[str, tuple]:
+        """Format a MariaDB ALTER TABLE ... RENAME INDEX statement."""
         ...

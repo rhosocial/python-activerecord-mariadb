@@ -18,7 +18,7 @@ class MariaDBStringConcatenationSuggestionMixin:
     and swallow ``super().__init__()`` (which sets ``strict_validation``).
     """
 
-    def suggest_concatenation_function(self):
+    def suggest_concatenation_function(self) -> ConcatenationFunctionSuggestion:
         declared = getattr(self, "STRING_CONCATENATION", None)
         return ConcatenationFunctionSuggestion(
             function=declared if isinstance(declared, str) else None

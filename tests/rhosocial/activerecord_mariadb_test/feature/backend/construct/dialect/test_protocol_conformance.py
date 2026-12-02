@@ -186,20 +186,17 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.TransactionalDDLSupport,
     # --- Introspection and sessions ---
     # Core split the single ``IntrospectionSupport`` into four protocol
-    # families, each with an async twin. MariaDB answers all four: declaration
-    # from information_schema, runtime from the instrument catalogue, the data
-    # families by aggregating the rows, and DDL from ``SHOW CREATE``. The
-    # probes that answer False inside the operational family (unused-indexes,
-    # table-stats, index-stats) still *exist*, which is what protocol
-    # conformance asks; the refusal is their value, not a missing member.
+    # families and deleted the async twins, which divided nothing. MariaDB
+    # answers all four: declaration from information_schema, runtime from the
+    # instrument catalogue, the data families by aggregating the rows, and DDL
+    # from ``SHOW CREATE``. The probes that answer False inside the operational
+    # family (unused-indexes, table-stats, index-stats) still *exist*, which is
+    # what protocol conformance asks; the refusal is their value, not a missing
+    # member.
     dialect_protocols.StructureIntrospectionSupport,
     dialect_protocols.OperationalStatsIntrospectionSupport,
     dialect_protocols.DataProfileIntrospectionSupport,
     dialect_protocols.DdlExtractionIntrospectionSupport,
-    dialect_protocols.AsyncStructureIntrospectionSupport,
-    dialect_protocols.AsyncOperationalStatsIntrospectionSupport,
-    dialect_protocols.AsyncDataProfileIntrospectionSupport,
-    dialect_protocols.AsyncDdlExtractionIntrospectionSupport,
     dialect_protocols.TransactionControlSupport,
     # --- MariaDB-specific protocols ---
     mysql_protocols.MariaDBAdminSupport,
@@ -454,29 +451,6 @@ class TestProtocolNonOverlap:
             ('MariaDBRoutineSupport', 'CreateRoutineSupport'),
             ('DropRoutineSupport', 'MariaDBRoutineSupport'),
             ('MariaDBRoutineSupport', 'DropRoutineSupport'),
-            # Async introspection twins are the same surface as their sync
-            # family by design: the formatters build a query and perform no
-            # I/O, so the async protocol declares the same members in the
-            # same order. One pair per family, both directions, so the check
-            # stays meaningful without listing the whole surface twice.
-            *[
-                (stem, "Async" + stem)
-                for stem in (
-                    "StructureIntrospectionSupport",
-                    "OperationalStatsIntrospectionSupport",
-                    "DataProfileIntrospectionSupport",
-                    "DdlExtractionIntrospectionSupport",
-                )
-            ],
-            *[
-                ("Async" + stem, stem)
-                for stem in (
-                    "StructureIntrospectionSupport",
-                    "OperationalStatsIntrospectionSupport",
-                    "DataProfileIntrospectionSupport",
-                    "DdlExtractionIntrospectionSupport",
-                )
-            ],
             # MariaDB's own DML/column/table protocols restate the per-concept
             # surfaces core now groups under DMLSupport / DDLColumnSupport.
             ('MariaDBDMLOperationSupport', 'DMLSupport'),
@@ -1096,29 +1070,13 @@ class TestIntrospectionFamilySplit:
     """
 
     FAMILIES = [
-        (
-            "structure",
-            "StructureIntrospectionSupport",
-            "AsyncStructureIntrospectionSupport",
-        ),
-        (
-            "operational_stats",
-            "OperationalStatsIntrospectionSupport",
-            "AsyncOperationalStatsIntrospectionSupport",
-        ),
-        (
-            "data_profile",
-            "DataProfileIntrospectionSupport",
-            "AsyncDataProfileIntrospectionSupport",
-        ),
-        (
-            "ddl_extraction",
-            "DdlExtractionIntrospectionSupport",
-            "AsyncDdlExtractionIntrospectionSupport",
-        ),
+        ("structure", "StructureIntrospectionSupport"),
+        ("operational_stats", "OperationalStatsIntrospectionSupport"),
+        ("data_profile", "DataProfileIntrospectionSupport"),
+        ("ddl_extraction", "DdlExtractionIntrospectionSupport"),
     ]
 
-    SYNC_NAMES = [sync for _module, sync, _async in FAMILIES]
+    SYNC_NAMES = [sync for _module, sync in FAMILIES]
 
     @pytest.mark.parametrize("version", [(10, 2, 0), (10, 11, 0), (13, 1, 1)])
     def test_supports_partition_info_is_gone_on_every_version(self, version):
@@ -1150,15 +1108,15 @@ class TestIntrospectionFamilySplit:
         assert callable(probe)
         assert probe() is True
 
-    @pytest.mark.parametrize("module_name, sync_name, async_name", FAMILIES)
+    @pytest.mark.parametrize("module_name, sync_name", FAMILIES)
     def test_family_protocols_import_from_their_own_module(
-        self, module_name, sync_name, async_name
+        self, module_name, sync_name
     ):
         """Each family is its own module, and the package re-exports it.
 
         Asserting identity against the package export catches a stale
-        re-export that resolves to a different class than the module holds --
-        the two would satisfy ``isinstance`` identically and only diverge in
+        re-export that resolves to a different class than the module holds -- the
+        two would satisfy ``isinstance`` identically and only diverge in
         what a caller reading the module gets.
         """
         module = importlib.import_module(
@@ -1166,15 +1124,11 @@ class TestIntrospectionFamilySplit:
             + module_name
         )
         sync_proto = getattr(module, sync_name)
-        async_proto = getattr(module, async_name)
 
         assert sync_proto.__module__ == module.__name__
-        assert async_proto.__module__ == module.__name__
         assert sync_proto is getattr(dialect_protocols, sync_name)
-        assert async_proto is getattr(dialect_protocols, async_name)
 
         assert isinstance(mariadb_dialect.MariaDBDialect(), sync_proto)
-        assert isinstance(mariadb_dialect.MariaDBDialect(), async_proto)
 
     def test_the_deleted_aggregate_names_do_not_exist(self):
         """Old names are gone with no aliases, in the package and in core."""

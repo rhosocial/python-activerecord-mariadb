@@ -1,5 +1,10 @@
-# src/rhosocial/activerecord/backend/impl/mariadb/protocols/modify_column.py
-"""MariaDB MODIFY COLUMN and CHANGE COLUMN protocol."""
+# src/rhosocial/activerecord/backend/impl/mariadb/protocols/ddl_column.py
+"""MariaDB column-statement protocol: the column domain's ALTER TABLE forms.
+
+A capability group is named by its module, so the MODIFY / CHANGE
+COLUMN contract shares `ddl_column` with the capability checks beside
+it: the module leaf is the domain the group is read from.
+"""
 
 from typing import Protocol, Tuple, runtime_checkable
 
