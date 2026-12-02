@@ -1,5 +1,5 @@
 <!-- docs/en_US/SUMMARY.md -->
-# Summary
+# Table of Contents
 
 * [rhosocial-activerecord MariaDB Backend Documentation](README.md)
 * [Command Line: Inspecting Dialect Support](cli.md)
