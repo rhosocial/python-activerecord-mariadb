@@ -58,6 +58,7 @@ from rhosocial.activerecord.backend.dialect.mixins import (
     IndexMixin,
     TriggerMixin,
     GeneratedColumnMixin,
+    DatabaseAssignedColumnMixin,
     # The formatters for the two identity mechanisms; MariaDB's own answers
     # for their probes live on MariaDBGeneratedColumnMixin, which precedes
     # these in the MRO.
@@ -151,6 +152,8 @@ from .mixins import (
     MariaDBGroupingMixin,
     MariaDBJoinMixin,
     MariaDBArrayMixin,
+    MariaDBStringOpsMixin,
+    MariaDBTrimMixin,
     MariaDBDDLColumnMixin,
     MariaDBViewMixin,
     MariaDBGeneratedColumnMixin,
@@ -329,6 +332,8 @@ class MariaDBDialect(
     MariaDBGroupingMixin,
     MariaDBJoinMixin,
     MariaDBArrayMixin,
+    MariaDBStringOpsMixin,
+    MariaDBTrimMixin,
     MariaDBDDLColumnMixin,
     MariaDBViewMixin,
     MariaDBGeneratedColumnMixin,
@@ -359,6 +364,7 @@ class MariaDBDialect(
     IndexMixin,
     TriggerMixin,
     GeneratedColumnMixin,
+    DatabaseAssignedColumnMixin,
     # The formatters for the two identity mechanisms; MariaDB's own answers
     # for their probes live on MariaDBGeneratedColumnMixin, which precedes
     # these in the MRO.
@@ -410,6 +416,8 @@ class MariaDBDialect(
     - System-versioned tables (since 10.3)
     - RETURNING clause (since 10.5)
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def __init__(self, version: Optional[Tuple[int, int, int]] = None):
         """Initialize MariaDB dialect with specific version.
@@ -449,6 +457,14 @@ class MariaDBDialect(
     def supports_transactional_ddl(self) -> bool:
         """MariaDB commits each DDL statement implicitly."""
         return False
+
+    def validate_transactional_ddl_gate(self, expr) -> bool:
+        """One check: the engine's DDL participates in a transaction."""
+        if not self.supports_transactional_ddl():
+            from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+
+            raise UnsupportedFeatureError(self.name, "TRANSACTIONAL DDL")
+        return True
 
     def supports_alter_table_index_actions(self) -> bool:
         """MariaDB supports ``ALTER TABLE ... ADD/DROP INDEX`` on every version."""

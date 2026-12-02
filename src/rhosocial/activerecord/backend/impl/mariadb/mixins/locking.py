@@ -52,6 +52,8 @@ class MariaDBLockingMixin:
     covers every row the statement reads -- that is what MySQL's ``OF`` is
     narrowed away from, not a feature MariaDB lacks.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_for_update(self) -> bool:
         """Whether FOR UPDATE clause is supported.

@@ -87,6 +87,8 @@ from .explain import MariaDBExplainMixin
 from .grouping import MariaDBGroupingMixin
 from .join import MariaDBJoinMixin
 from .array import MariaDBArrayMixin
+from .string_ops import MariaDBStringOpsMixin
+from .trim import MariaDBTrimMixin
 from .ddl_column import (
     MariaDBDDLColumnMixin,
     MariaDBModifyColumnMixin,
@@ -148,6 +150,8 @@ __all__ = [
     'MariaDBGroupingMixin',
     'MariaDBJoinMixin',
     'MariaDBArrayMixin',
+    'MariaDBStringOpsMixin',
+    'MariaDBTrimMixin',
     'MariaDBDDLColumnMixin',
     'MariaDBViewMixin',
     'MariaDBGeneratedColumnMixin',

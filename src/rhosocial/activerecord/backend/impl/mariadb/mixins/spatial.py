@@ -36,6 +36,8 @@ class MariaDBSpatialMixin:
     - SPATIAL indexes: MariaDB 10.0+ (InnoDB)
     - GeoJSON support: MariaDB 10.2.3+
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_spatial_index(self) -> bool:
         """Whether SPATIAL indexes are supported.

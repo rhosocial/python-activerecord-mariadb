@@ -41,6 +41,8 @@ class MariaDBReturningMixin:
         DELETE FROM users WHERE id = 1 RETURNING *;
         REPLACE INTO users (id, name) VALUES (1, 'Jane') RETURNING id;
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_returning(self) -> bool:
         """Whether RETURNING clause is supported.

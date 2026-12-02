@@ -48,6 +48,8 @@ class MariaDBLiteralValueMixin:
     ``format_literal`` -- because a mixin placed after the class it
     overrides never wins.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def format_literal(self, expr: Any) -> str:
         """Render *value* as inline SQL text, MariaDB's spelling where it has one.

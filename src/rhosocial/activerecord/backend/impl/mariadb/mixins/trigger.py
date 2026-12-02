@@ -45,6 +45,8 @@ class MariaDBTriggerMixin:
     - Both accept IF NOT EXISTS, but from different releases: MySQL 8.0.29,
       MariaDB 10.1.4 (MDEV-7286)
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_trigger(self) -> bool:
         """Whether triggers are supported.

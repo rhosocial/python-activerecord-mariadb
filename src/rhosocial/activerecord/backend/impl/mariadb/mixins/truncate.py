@@ -22,6 +22,8 @@ class MariaDBTruncateMixin:
     ``WAIT n | NOWAIT`` sets the metadata lock wait timeout and is
     available since MariaDB 10.3.
     """
+    # One master switch gates the whole group; the validator reads it.
+    __capability_gate__ = True
 
     def supports_truncate(self) -> bool:
         """Whether ``TRUNCATE`` is supported.
@@ -34,6 +36,10 @@ class MariaDBTruncateMixin:
         gets a refusal by name instead of rendered SQL.
         """
         return True
+
+    def validate_truncate_gate(self) -> bool:
+        """Gate for the ``truncate`` group, read from its master switch."""
+        return self.supports_truncate()
 
     def supports_truncate_table_keyword(self) -> bool:
         return True
@@ -101,7 +107,7 @@ class MariaDBTruncateMixin:
                 f"TruncateStatement.table must be a Table, "
                 f"got {type(expr.table).__name__}"
             )
-        if not self.supports_truncate():
+        if not self.validate_truncate_gate():
             raise UnsupportedFeatureError(
                 self.name,
                 "TRUNCATE",

@@ -8,6 +8,8 @@ class MariaDBWindowMixin:
 
     Window functions and frame clauses are supported since MariaDB 10.2.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_window_functions(self) -> bool:
         """Window functions are supported since MariaDB 10.2."""

@@ -20,6 +20,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class MariaDBAlterTableOptionsMixin:
     """Formatter for the ALTER-time table options."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def format_mariadb_alter_table_options_statement(
         self, expr: "MariaDBAlterTableOptionsStatement"

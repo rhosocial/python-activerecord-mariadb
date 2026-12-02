@@ -47,6 +47,8 @@ class MariaDBTableMixin:
     - Table-level COMMENT
     - CREATE TABLE ... LIKE syntax
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_create_table_like(self) -> bool:
         """MariaDB supports CREATE TABLE ... LIKE syntax."""
@@ -659,6 +661,8 @@ class MariaDBRenameTableMixin:
     - Statement-level ``IF EXISTS`` (MariaDB 10.5+)
     - ``WAIT n | NOWAIT`` lock wait timeout (MariaDB 10.3+)
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_rename_table(self) -> bool:
         return True
@@ -747,6 +751,8 @@ class MariaDBAlterTableMixin:
     - ``WAIT n | NOWAIT`` lock wait timeout (MariaDB 10.3+)
     - ``RENAME INDEX`` (MariaDB 10.5.3+)
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_alter_table_if_exists(self) -> bool:
         """Whether statement-level ALTER TABLE IF EXISTS is supported.

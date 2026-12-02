@@ -100,6 +100,8 @@ class MariaDBAlterConstraintModifierMixin:
     raises ``NotImplementedError`` naming the override requirement instead of
     inventing a spelling.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_drop_constraint_if_exists(self) -> bool:
         """``DROP CONSTRAINT IF EXISTS`` is supported from MariaDB 10.2.1.

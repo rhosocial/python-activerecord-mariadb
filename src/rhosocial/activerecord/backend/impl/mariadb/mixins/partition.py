@@ -43,6 +43,8 @@ def _normalise_strategy_words(value: object) -> str:
 
 class MariaDBPartitionMixin:
     """MariaDB table partitioning implementation."""
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_table_partitioning(self) -> bool:
         return True

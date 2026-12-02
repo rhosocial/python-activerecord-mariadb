@@ -35,6 +35,8 @@ class MariaDBDMLOperationMixin:
     - LOAD DATA INFILE: All MariaDB versions
     - RETURNING: MariaDB 10.5+
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_insert_ignore(self) -> bool:
         """Whether INSERT IGNORE is supported.

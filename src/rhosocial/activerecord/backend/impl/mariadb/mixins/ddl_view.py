@@ -4,6 +4,8 @@
 
 class MariaDBViewMixin:
     """MariaDB view DDL capability checks."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_or_replace_view(self) -> bool:
         return True

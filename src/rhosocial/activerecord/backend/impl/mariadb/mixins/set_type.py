@@ -8,7 +8,9 @@ MariaDB SET type features:
 - Supports FIND_IN_SET, LIKE operations
 - Automatically sorted on storage
 """
-from typing import List, Optional, Tuple, TYPE_CHECKING
+from typing import List, Tuple, TYPE_CHECKING
+
+from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 
 if TYPE_CHECKING:
     from rhosocial.activerecord.backend.impl.mariadb.expression.value_types import (
@@ -31,16 +33,24 @@ class MariaDBSetTypeMixin:
     Version Requirements:
     - All MariaDB versions
     """
+    # One master switch gates the whole group; the validator reads it.
+    __capability_gate__ = True
 
     def supports_set_type(self) -> bool:
         """MariaDB supports SET type in all versions."""
         return True
+
+    def validate_set_type_gate(self) -> bool:
+        """Gate for the ``set_type`` group, read from its master switch."""
+        return self.supports_set_type()
 
     def format_set_literal_expression(
         self,
         expr: "MariaDBSetLiteralExpression",
     ) -> Tuple[str, tuple]:
         """Format a :class:`MariaDBSetLiteralExpression` node."""
+        if not self.validate_set_type_gate():
+            raise UnsupportedFeatureError(self.name, "SET type")
         values = expr.values
         column_values = expr.column_values
 
@@ -73,6 +83,8 @@ class MariaDBSetTypeMixin:
         expr: "MariaDBFindInSetExpression",
     ) -> Tuple[str, tuple]:
         """Format a :class:`MariaDBFindInSetExpression` node."""
+        if not self.validate_set_type_gate():
+            raise UnsupportedFeatureError(self.name, "SET type")
         sql = f"FIND_IN_SET({self.p()}, {self.format_identifier(expr.set_column)}) > 0"
         if expr.alias:
             sql = f"{sql} AS {self.format_identifier(expr.alias)}"
@@ -83,6 +95,8 @@ class MariaDBSetTypeMixin:
         expr: "MariaDBSetContainsExpression",
     ) -> Tuple[str, tuple]:
         """Format a :class:`MariaDBSetContainsExpression` node."""
+        if not self.validate_set_type_gate():
+            raise UnsupportedFeatureError(self.name, "SET type")
         conditions = []
         params: List[str] = []
 

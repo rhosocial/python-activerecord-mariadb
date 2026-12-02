@@ -191,6 +191,8 @@ _CHARSET_ALIASES: dict = {
 
 class MariaDBCharsetCollationMixin:
     """Version-aware charset / collation / storage-engine dialect support."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def _mariadb_capability_version(self) -> Optional[Tuple[int, ...]]:
         # Read the private attribute: the public ``version`` property raises

@@ -20,6 +20,8 @@ class MariaDBDatabaseMixin:
     MariaDB's CREATE SCHEMA is synonymous with CREATE DATABASE.
     MariaDB additionally supports OR REPLACE and RENAME.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_database(self) -> bool:
         return True

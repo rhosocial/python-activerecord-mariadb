@@ -93,6 +93,8 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
       instead. Silence would leave a caller told only "unsupported", which is
       indistinguishable from the concept never having been considered.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     # ------------------------------------------------------------------
     # DataTypeSupport — formatting

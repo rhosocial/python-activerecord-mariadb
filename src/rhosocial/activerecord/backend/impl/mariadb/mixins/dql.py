@@ -4,6 +4,8 @@
 
 class MariaDBDQLMixin:
     """MariaDB DQL feature support."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_fetch_with_ties(self) -> bool:
         """MariaDB does not support FETCH ... WITH TIES."""

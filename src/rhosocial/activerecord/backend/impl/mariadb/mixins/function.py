@@ -7,6 +7,8 @@ from rhosocial.activerecord.backend.suggestion.definitions import FunctionSugges
 
 class MariaDBFunctionMixin:
     """MariaDB stored function DDL capability checks."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     #: MariaDB reads ``||`` as logical OR unless the server runs with
     #: ``PIPES_AS_CONCAT``, so ``CONCAT`` is the only unconditional spelling.

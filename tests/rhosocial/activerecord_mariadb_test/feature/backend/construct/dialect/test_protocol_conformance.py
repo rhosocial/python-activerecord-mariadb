@@ -50,7 +50,11 @@ def get_all_protocol_methods(proto: type) -> set:
                 k for k in getattr(cls, "__annotations__", {})
                 if not k.startswith("_")
             )
-    return members
+    # ``get_protocol_members`` also reports class-body markers such as
+    # ``__capability_gate__`` and ``__capability_group__``. They are
+    # declarations about the protocol, not part of its callable interface, so
+    # the member set (and the overlap test built on it) must ignore them.
+    return {name for name in members if not name.startswith("_")}
 
 
 def get_own_protocol_methods(proto: type) -> set:
@@ -124,6 +128,14 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.PartitionSupport,
     dialect_protocols.QualifyClauseSupport,
     dialect_protocols.ReturningSupport,
+    # Core split the RETURNING aggregate into per-statement gates and an
+    # options container. MariaDB answers each of them: its mixin declares the
+    # per-statement switches and the clause renderer, and the dialect satisfies
+    # the option probes through the shared implementation.
+    dialect_protocols.ReturningInsertSupport,
+    dialect_protocols.ReturningUpdateSupport,
+    dialect_protocols.ReturningDeleteSupport,
+    dialect_protocols.ReturningOptionsSupport,
     dialect_protocols.SetOperationSupport,
     suggestion_protocols.FunctionSuggestionSupport,
     dialect_protocols.TemporalTableSupport,
@@ -193,6 +205,7 @@ MYSQL_PROTOCOLS = [
     # family (unused-indexes, table-stats, index-stats) still *exist*, which is
     # what protocol conformance asks; the refusal is their value, not a missing
     # member.
+    dialect_protocols.IntrospectionContainerSupport,
     dialect_protocols.StructureIntrospectionSupport,
     dialect_protocols.OperationalStatsIntrospectionSupport,
     dialect_protocols.DataProfileIntrospectionSupport,
@@ -414,6 +427,17 @@ class TestProtocolNonOverlap:
             # MariaDB's RETURNING protocol restates the clause renderer.
             ('ReturningSupport', 'MariaDBReturningSupport'),
             ('MariaDBReturningSupport', 'ReturningSupport'),
+            # ``ReturningSupport`` is the documented compatibility aggregate of
+            # the four split protocols (options + insert/update/delete), so it
+            # repeats their members by design.
+            ('ReturningSupport', 'ReturningOptionsSupport'),
+            ('ReturningOptionsSupport', 'ReturningSupport'),
+            ('ReturningSupport', 'ReturningInsertSupport'),
+            ('ReturningInsertSupport', 'ReturningSupport'),
+            ('ReturningSupport', 'ReturningUpdateSupport'),
+            ('ReturningUpdateSupport', 'ReturningSupport'),
+            ('ReturningSupport', 'ReturningDeleteSupport'),
+            ('ReturningDeleteSupport', 'ReturningSupport'),
             # Rename table shares capability detection with ALTER TABLE
             ('AlterTableSupport', 'MariaDBRenameTableSupport'),
             ('MariaDBRenameTableSupport', 'AlterTableSupport'),

@@ -70,6 +70,8 @@ class MariaDBJSONMixin:
     - JSON functions: MariaDB 10.2.3+
     - JSON arrow operators: MariaDB 10.2.7+
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_json_type(self) -> bool:
         """Whether JSON data type is supported.

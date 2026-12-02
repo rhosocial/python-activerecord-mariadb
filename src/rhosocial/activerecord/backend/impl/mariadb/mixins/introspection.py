@@ -98,6 +98,8 @@ class MariaDBIntrospectionMixin:
     MariaDB supports all introspection features via information_schema,
     which is fully compatible with MySQL's information_schema structure.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_table_options_introspection(self) -> bool:
         """MariaDB answers for a table's storage options from

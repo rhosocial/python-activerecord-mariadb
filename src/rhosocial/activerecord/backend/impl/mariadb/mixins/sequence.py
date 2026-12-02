@@ -57,6 +57,8 @@ class MariaDBSequenceMixin:
     Version Requirements:
     - MariaDB 10.3+
     """
+    # One master switch gates the whole group; the validator reads it.
+    __capability_gate__ = True
 
     def supports_sequence(self) -> bool:
         """Whether SEQUENCE objects are supported.
@@ -69,6 +71,10 @@ class MariaDBSequenceMixin:
             True if MariaDB version >= 10.3.0.
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['SEQUENCE'])
+
+    def validate_sequence_gate(self) -> bool:
+        """Gate for the ``sequence`` group, read from its master switch."""
+        return self.supports_sequence()
 
     def supports_create_sequence(self) -> bool:
         """Whether CREATE SEQUENCE is supported.
@@ -291,7 +297,7 @@ class MariaDBSequenceMixin:
                 f"got {type(expr.sequence).__name__}"
             )
         expr.validate()
-        if not self.supports_sequence():
+        if not self.validate_sequence_gate():
             raise UnsupportedFeatureError(
                 self.name,
                 "CREATE SEQUENCE",
@@ -420,7 +426,7 @@ class MariaDBSequenceMixin:
                 f"DropSequenceStatement.sequence must be a Sequence, "
                 f"got {type(expr.sequence).__name__}"
             )
-        if not self.supports_sequence():
+        if not self.validate_sequence_gate():
             raise UnsupportedFeatureError(
                 self.name,
                 "DROP SEQUENCE",
@@ -484,7 +490,7 @@ class MariaDBSequenceMixin:
                 f"got {type(expr.sequence).__name__}"
             )
         expr.validate()
-        if not self.supports_sequence():
+        if not self.validate_sequence_gate():
             raise UnsupportedFeatureError(
                 self.name,
                 "ALTER SEQUENCE",

@@ -51,6 +51,8 @@ class MariaDBShowDialectMixin:
 
     This mixin is added to MariaDBDialect to provide SHOW functionality.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     # ========== SHOW CREATE Statements ==========
 

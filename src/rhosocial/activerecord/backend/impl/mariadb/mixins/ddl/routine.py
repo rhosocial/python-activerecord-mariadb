@@ -32,6 +32,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class MariaDBRoutineMixin:
     """MariaDB stored routine (procedure / function / CALL) support."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_drop_function_cascade(self) -> bool:
         """Whether ``DROP FUNCTION ... CASCADE`` is supported.

@@ -56,6 +56,8 @@ class MariaDBNamespaceMixin:
     and plain mixins are resolved by position rather than by inheritance. A
     later entry would not override an earlier one; C3 would raise instead.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     #: What goes between the levels of a qualified name. Stated here rather
     #: than inherited because it is a fact about MariaDB's grammar, and this

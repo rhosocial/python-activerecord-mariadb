@@ -12,6 +12,8 @@ class MariaDBExplainMixin:
     and ``supports_explain_format_tree`` are different answers rather than two
     spellings of one probe.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_explain_analyze(self) -> bool:
         """EXPLAIN ANALYZE is supported since MariaDB 10.6."""

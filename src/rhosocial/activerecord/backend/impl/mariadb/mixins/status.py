@@ -22,6 +22,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class MariaDBStatusDialectMixin:
     """Formatters for the MariaDB server-status expression nodes."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     # ------------------------------------------------------------------ #
     # The catalogue readers

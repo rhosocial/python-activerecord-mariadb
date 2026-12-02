@@ -27,6 +27,8 @@ class MariaDBMaintenanceMixin:
         REPAIR [NO_WRITE_TO_BINLOG | LOCAL] TABLE tbl [, tbl] ...
             [QUICK] [EXTENDED] [USE_FRM]
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_analyze_table(self) -> bool:
         return True

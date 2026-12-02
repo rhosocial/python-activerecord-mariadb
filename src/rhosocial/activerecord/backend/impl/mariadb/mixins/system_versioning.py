@@ -40,6 +40,8 @@ class MariaDBSystemVersioningMixin:
 
         SELECT * FROM users FOR SYSTEM_TIME AS OF TIMESTAMP '2024-01-01 00:00:00';
     """
+    # One master switch gates the whole group; the validator reads it.
+    __capability_gate__ = True
 
     def supports_system_versioning(self) -> bool:
         """Whether system-versioned tables are supported.
@@ -50,6 +52,10 @@ class MariaDBSystemVersioningMixin:
             True if MariaDB version >= 10.3.0.
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['SYSTEM_VERSIONING'])
+
+    def validate_system_versioning_gate(self) -> bool:
+        """Gate for the ``system_versioning`` group, read from its master switch."""
+        return self.supports_system_versioning()
 
     def supports_temporal_tables(self) -> bool:
         """Whether temporal tables are supported.

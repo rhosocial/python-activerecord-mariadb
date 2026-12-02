@@ -22,6 +22,8 @@ class MariaDBFullTextSearchMixin:
     - Query expansion mode
     - MATCH ... AGAINST expression
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_fulltext_index(self) -> bool:
         """MariaDB supports FULLTEXT indexes (MyISAM all versions, InnoDB 10.0+)."""

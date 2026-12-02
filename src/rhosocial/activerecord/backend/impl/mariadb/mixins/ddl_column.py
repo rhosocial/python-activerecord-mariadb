@@ -19,6 +19,8 @@ class MariaDBDDLColumnMixin:
     core formatter's fail-closed refusal is the correct answer, and
     ``AutoIncrementClause`` is the node that renders `` AUTO_INCREMENT``.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_if_not_exists_table(self) -> bool:
         return True
@@ -86,6 +88,8 @@ class MariaDBModifyColumnMixin:
     - MODIFY COLUMN: All MariaDB versions
     - CHANGE COLUMN: All MariaDB versions
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_modify_column(self) -> bool:
         """Whether MODIFY COLUMN is supported (all MariaDB versions)."""
@@ -142,6 +146,8 @@ class MariaDBAlterColumnModifierMixin:
     ``if_not_exists`` / ``if_exists``; ``None`` (default) renders the plain
     SQL-standard form.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_add_column_if_not_exists(self) -> bool:
         """``ADD COLUMN IF NOT EXISTS`` is supported since MariaDB 10.0.2."""
