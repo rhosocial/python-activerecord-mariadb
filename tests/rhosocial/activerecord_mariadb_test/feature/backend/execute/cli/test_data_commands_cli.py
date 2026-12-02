@@ -18,10 +18,17 @@ from rhosocial.activerecord.backend.impl.mariadb.__main__ import main
 
 from mariadb_live_server import mariadb_server_available
 
-pytestmark = pytest.mark.skipif(
-    not mariadb_server_available(),
-    reason="No MariaDB server reachable from the configured scenarios",
-)
+from support.rich_env import no_rich
+
+# The assertions read the printed JSON, so they belong to the no-rich run; the
+# live run is still skipped without a server, as before.
+pytestmark = [
+    pytest.mark.skipif(
+        not mariadb_server_available(),
+        reason="No MariaDB server reachable from the configured scenarios",
+    ),
+    no_rich,
+]
 
 
 def _cli_args(command, backend, *rest, is_async: bool = False) -> List[str]:

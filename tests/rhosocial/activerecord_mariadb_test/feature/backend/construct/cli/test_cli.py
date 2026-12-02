@@ -19,6 +19,12 @@ from rhosocial.activerecord.backend.introspection.types import (
     PartitionState,
 )
 
+from support.rich_env import no_rich
+
+# These tests assert the text the CLI prints, so they belong to the no-rich run;
+# the with-rich run is the style-only set in ``test_cli_rich_style.py``.
+pytestmark = no_rich
+
 
 class TestCLIParseArgs:
     """Tests for CLI argument parsing."""

@@ -13,8 +13,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from support.rich_env import no_rich
+
 from rhosocial.activerecord.backend.impl.mariadb.cli import status as mod
 from rhosocial.activerecord.backend.introspection.status import ServerOverview
+
+# These cases assert rendered text, so they belong to the no-rich run.
+pytestmark = no_rich
 
 
 # ---------------------------------------------------------------------------
