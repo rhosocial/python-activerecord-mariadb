@@ -276,6 +276,7 @@ reason `info` works offline.
 
 ## See also
 
+- **[CLI usage](cli/README.md)** — every subcommand and its options
 - **[Dialect](mariadb_specific_features/dialect.md)** — this backend's own implementation
 - **[Introspection](mariadb_specific_features/introspection.md)** — the capabilities it exposes
 - **[The Generic and Specific Layers](https://github.com/Rhosocial/python-activerecord/blob/main/docs/en_US/backend/capability-surface.md)** — groups,

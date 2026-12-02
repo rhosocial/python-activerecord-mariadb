@@ -61,15 +61,18 @@ the generic expression layer are documented in the
      * **[Custom adapters](type_adapters/custom.md)**: extending conversion
      * **[Timezone handling](type_adapters/timezone.md)**: temporal values
 
-7. **[Testing](testing/README.md)**
+7. **[Command Line (CLI)](cli/README.md)**
+     * **[CLI usage](cli/README.md)**: `info`, `query`, `introspect`, `status` and the five `named-*` commands
+
+8. **[Testing](testing/README.md)**
      * **[Test configuration](testing/configuration.md)**: environment and scenarios
      * **[Local testing](testing/local.md)**: running against a local server
 
-8. **[Troubleshooting](troubleshooting/README.md)**
+9. **[Troubleshooting](troubleshooting/README.md)**
      * **[Connection errors](troubleshooting/connection.md)**: diagnosis
      * **[Performance](troubleshooting/performance.md)**: common bottlenecks
 
-9. **[Examples](../examples/README.md)**
+10. **[Examples](../examples/README.md)**
      * **[Connection](../examples/chapter_06_connection/README.md)**
      * **[DDL](../examples/chapter_04_ddl/README.md)**
      * **[Introspection](../examples/chapter_05_introspection/README.md)**

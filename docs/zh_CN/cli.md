@@ -251,6 +251,7 @@ surface = describe_dialect(MariaDBDialect(version=(10, 11, 0)))
 
 ## 相关文档
 
+- **[CLI 用法](cli/README.md)** —— 全部子命令与参数
 - **[方言](../en_US/mariadb_specific_features/dialect.md)** —— MariaDB 方言自身的
   实现与差异（该页目前只有英文版）
 - **[内省](../en_US/mariadb_specific_features/introspection.md)** —— 后端提供的
