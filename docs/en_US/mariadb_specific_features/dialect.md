@@ -38,7 +38,27 @@ The dialect's `suggest_dml_returning` mirrors this split:
   reliable, and `first + j` is a contiguous-id assumption rather than a
   guarantee.
 - With any other key shape, a natural or caller-supplied key gives `FOLLOW_UP`
-  (same-transaction read); otherwise the answer is `NONE`.
+  (same-session read after the write); otherwise the answer is `NONE`.
+
+The answer is operation-aware, because a row is not observable at the same
+moment for every statement:
+
+- `INSERT` and `UPDATE` read back **after** the write: an INSERT by the key it
+  has just been given (`PRIMARY_KEY` for a caller-supplied key, `NATURAL_KEY`
+  for a declared natural key), an UPDATE by the predicate that selected the row
+  (`WRITE_PREDICATE`), so the `consistency` is `SAME_SESSION`.
+- `DELETE` reads back **before** the write: once the row is deleted no later
+  read can find it, so the plan carries `BEFORE_WRITE` and demands
+  `SAME_TRANSACTION`.
+- The follow-up is always a single-row `FollowUpReadPlan` (`scope=SINGLE`); a
+  batch runs it once per row. It is attached only when the mechanism is
+  `FOLLOW_UP` — a `RETURNING`, `LAST_INSERT_ID` or `NONE` answer never carries
+  one.
+
+The version gates stay separate per operation: `INSERT`/`DELETE` `RETURNING`
+arrives at 10.5, `UPDATE RETURNING` only at 13.0 (single-table UPDATE), so a
+pre-13.0 server answers an UPDATE with `FOLLOW_UP` even while it happily
+returns INSERT rows.
 
 See the core
 [DML write-back](https://github.com/rhosocial/python-activerecord/blob/main/docs/en_US/backend/dml_returning.md)

@@ -1,10 +1,14 @@
 # tests/rhosocial/activerecord_mariadb_test/feature/basic/ddl/test_dml_returning_suggestion.py
-"""MariaDB's insert-return suggestion, around the 10.5 RETURNING boundary.
+"""MariaDB's DML-return suggestion, around the 10.5 and 13.0 RETURNING gates.
 
-The suggestion answers how an INSERT hands the new row (or its generated
-identity) back. MariaDB 10.5.0 added ``INSERT ... RETURNING``; before that only
-a single-column generated integer key has a scalar answer, and anything else
-needs a follow-up read keyed by a natural or caller-supplied key.
+The suggestion answers how a write hands the affected row (or its generated
+identity) back. MariaDB 10.5.0 added ``INSERT ... RETURNING`` and
+``DELETE ... RETURNING``; ``UPDATE ... RETURNING`` waited until 13.0.0. Before
+a gate only a single-column generated integer key of an INSERT has a scalar
+answer, and anything else needs a follow-up read.
+
+A follow-up read is operation-aware: INSERT and UPDATE read after the write,
+DELETE must read before the write because the row is gone afterwards.
 """
 
 from typing import Optional, Tuple
@@ -13,9 +17,12 @@ import pytest
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.suggestion import (
+    DMLOperation,
     DMLReturningRequest,
     DMLReturningSuggestion,
     DMLReturningSuggestionSupport,
+    FollowUpKeySource,
+    FollowUpTiming,
     ObjectKind,
     PrimaryKeyShape,
     ReturningColumns,
@@ -35,8 +42,9 @@ pytestmark = [pytest.mark.feature]
 BEFORE_RETURNING = (10, 4, 34)
 AT_RETURNING = (10, 5, 29)
 # An LTS release between the INSERT gate (10.5) and the UPDATE gate (13.0):
-# INSERT RETURNING is accepted here while UPDATE RETURNING is not.
+# INSERT/DELETE RETURNING is accepted here while UPDATE RETURNING is not.
 BETWEEN_GATES = (12, 3, 3)
+AT_UPDATE_RETURNING = (13, 0, 0)
 
 
 def _pk(
@@ -44,9 +52,7 @@ def _pk(
     integer: bool = True,
     generated: bool = True,
 ) -> PrimaryKeyShape:
-    return PrimaryKeyShape(
-        columns=columns, integer=integer, database_generated=generated
-    )
+    return PrimaryKeyShape(columns=columns, integer=integer, database_generated=generated)
 
 
 def _request(
@@ -55,6 +61,7 @@ def _request(
     natural_key: bool = False,
     caller_key: bool = False,
     bulk: bool = False,
+    operation: DMLOperation = DMLOperation.INSERT,
 ) -> DMLReturningRequest:
     return DMLReturningRequest(
         object_kind=object_kind,
@@ -62,6 +69,7 @@ def _request(
         natural_key=natural_key,
         caller_key=caller_key,
         bulk=bulk,
+        operation=operation,
     )
 
 
@@ -71,10 +79,9 @@ def _assert_returning(suggestion: DMLReturningSuggestion, bulk: bool) -> None:
     assert suggestion.result is ReturningResult.ROW
     assert suggestion.columns is ReturningColumns.ANY
     assert suggestion.value_type is ReturningValueType.ANY
-    assert suggestion.scope is (
-        ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE
-    )
+    assert suggestion.scope is (ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE)
     assert suggestion.consistency is ReturningConsistency.NONE
+    assert suggestion.follow_up is None
 
 
 def _assert_last_insert_id(suggestion: DMLReturningSuggestion, bulk: bool) -> None:
@@ -83,20 +90,36 @@ def _assert_last_insert_id(suggestion: DMLReturningSuggestion, bulk: bool) -> No
     assert suggestion.result is ReturningResult.SCALAR
     assert suggestion.columns is ReturningColumns.PRIMARY_KEY_ONLY
     assert suggestion.value_type is ReturningValueType.INTEGER
-    assert suggestion.scope is (
-        ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE
-    )
+    assert suggestion.scope is (ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE)
     assert suggestion.consistency is ReturningConsistency.NONE
+    assert suggestion.follow_up is None
 
 
-def _assert_follow_up(suggestion: DMLReturningSuggestion) -> None:
+def _assert_follow_up(
+    suggestion: DMLReturningSuggestion,
+    key_source: FollowUpKeySource,
+    timing: FollowUpTiming,
+) -> None:
+    consistency = (
+        ReturningConsistency.SAME_TRANSACTION
+        if timing is FollowUpTiming.BEFORE_WRITE
+        else ReturningConsistency.SAME_SESSION
+    )
     assert suggestion.writable
     assert suggestion.mechanism is ReturningMechanism.FOLLOW_UP
     assert suggestion.result is ReturningResult.ROW
     assert suggestion.columns is ReturningColumns.ANY
     assert suggestion.value_type is ReturningValueType.ANY
     assert suggestion.scope is ReturningScope.SINGLE
-    assert suggestion.consistency is ReturningConsistency.SAME_TRANSACTION
+    assert suggestion.consistency is consistency
+
+    plan = suggestion.follow_up
+    assert plan is not None
+    assert plan.timing is timing
+    assert plan.key_source is key_source
+    assert plan.columns is ReturningColumns.ANY
+    assert plan.scope is ReturningScope.SINGLE
+    assert plan.consistency is consistency
 
 
 def _assert_no_return(suggestion: DMLReturningSuggestion) -> None:
@@ -107,21 +130,18 @@ def _assert_no_return(suggestion: DMLReturningSuggestion) -> None:
     assert suggestion.value_type is ReturningValueType.NONE
     assert suggestion.scope is ReturningScope.NONE
     assert suggestion.consistency is ReturningConsistency.NONE
+    assert suggestion.follow_up is None
 
 
 def test_the_dialect_implements_the_protocol():
-    assert isinstance(
-        MariaDBDialect(version=AT_RETURNING), DMLReturningSuggestionSupport
-    )
+    assert isinstance(MariaDBDialect(version=AT_RETURNING), DMLReturningSuggestionSupport)
 
 
 def test_the_answer_comes_from_the_backend_suggestion_package():
     dialect = MariaDBDialect(version=AT_RETURNING)
 
     assert dialect.suggest_dml_returning.__module__ == _IMPLEMENTATION_MODULE
-    assert (
-        type(dialect).suggest_dml_returning.__module__ == _IMPLEMENTATION_MODULE
-    )
+    assert type(dialect).suggest_dml_returning.__module__ == _IMPLEMENTATION_MODULE
 
 
 @pytest.mark.parametrize("version", [BEFORE_RETURNING, AT_RETURNING, BETWEEN_GATES])
@@ -137,14 +157,13 @@ def test_a_view_is_not_writable_in_any_version(version):
     assert suggestion.value_type is ReturningValueType.NONE
     assert suggestion.scope is ReturningScope.NONE
     assert suggestion.consistency is ReturningConsistency.NONE
+    assert suggestion.follow_up is None
 
 
 @pytest.mark.parametrize("bulk", [False, True])
 def test_at_or_after_10_5_an_insert_uses_returning(bulk):
     dialect = MariaDBDialect(version=AT_RETURNING)
-    suggestion = dialect.suggest_dml_returning(
-        _request(primary_key=_pk(), bulk=bulk)
-    )
+    suggestion = dialect.suggest_dml_returning(_request(primary_key=_pk(), bulk=bulk))
 
     _assert_returning(suggestion, bulk)
 
@@ -159,7 +178,9 @@ def test_between_the_gates_the_insert_switch_not_the_update_switch_decides(bulk)
     assert not dialect.supports_returning_update()
 
     _assert_returning(
-        dialect.suggest_dml_returning(_request(primary_key=_pk(), bulk=bulk)),
+        dialect.suggest_dml_returning(
+            _request(primary_key=_pk(), bulk=bulk, operation=DMLOperation.INSERT)
+        ),
         bulk,
     )
 
@@ -168,51 +189,150 @@ def test_between_the_gates_the_insert_switch_not_the_update_switch_decides(bulk)
 def test_before_10_5_a_generated_integer_key_uses_last_insert_id(bulk):
     dialect = MariaDBDialect(version=BEFORE_RETURNING)
     suggestion = dialect.suggest_dml_returning(
-        _request(primary_key=_pk(integer=True, generated=True), bulk=bulk)
+        _request(
+            primary_key=_pk(integer=True, generated=True),
+            bulk=bulk,
+            operation=DMLOperation.INSERT,
+        )
     )
 
     _assert_last_insert_id(suggestion, bulk)
 
 
 @pytest.mark.parametrize("bulk", [False, True])
-def test_before_10_5_a_string_key_needs_a_follow_up_read(bulk):
+def test_before_10_5_a_string_key_reads_back_by_its_natural_key(bulk):
     dialect = MariaDBDialect(version=BEFORE_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(
             primary_key=_pk(columns=("code",), integer=False, generated=False),
             natural_key=True,
             bulk=bulk,
+            operation=DMLOperation.INSERT,
         )
     )
 
     # A follow-up is a single-row read; it does not scale to a batch, so the
     # scope stays SINGLE even when the insert is bulk.
-    _assert_follow_up(suggestion)
-
-
-def test_before_10_5_a_caller_supplied_integer_key_needs_a_follow_up_read():
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
-    suggestion = dialect.suggest_dml_returning(
-        _request(primary_key=_pk(integer=True, generated=False), caller_key=True)
+    _assert_follow_up(
+        suggestion,
+        FollowUpKeySource.NATURAL_KEY,
+        FollowUpTiming.AFTER_WRITE,
     )
 
-    _assert_follow_up(suggestion)
+
+def test_before_10_5_a_caller_supplied_integer_key_reads_back_by_its_key():
+    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    suggestion = dialect.suggest_dml_returning(
+        _request(
+            primary_key=_pk(integer=True, generated=False),
+            caller_key=True,
+            operation=DMLOperation.INSERT,
+        )
+    )
+
+    _assert_follow_up(
+        suggestion,
+        FollowUpKeySource.PRIMARY_KEY,
+        FollowUpTiming.AFTER_WRITE,
+    )
 
 
-def test_before_10_5_a_composite_key_needs_a_follow_up_read():
+def test_before_10_5_a_composite_key_reads_back_by_its_key():
     dialect = MariaDBDialect(version=BEFORE_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(
             primary_key=_pk(columns=("tenant", "code"), integer=False),
             caller_key=True,
+            operation=DMLOperation.INSERT,
         )
     )
 
-    _assert_follow_up(suggestion)
+    _assert_follow_up(
+        suggestion,
+        FollowUpKeySource.PRIMARY_KEY,
+        FollowUpTiming.AFTER_WRITE,
+    )
 
 
 def test_before_10_5_a_keyless_table_is_writable_without_a_return():
     dialect = MariaDBDialect(version=BEFORE_RETURNING)
-    suggestion = dialect.suggest_dml_returning(_request(primary_key=None))
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=None, operation=DMLOperation.INSERT)
+    )
 
     _assert_no_return(suggestion)
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_at_or_after_13_0_an_update_uses_returning(bulk):
+    dialect = MariaDBDialect(version=AT_UPDATE_RETURNING)
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), bulk=bulk, operation=DMLOperation.UPDATE)
+    )
+
+    _assert_returning(suggestion, bulk)
+
+
+@pytest.mark.parametrize("version", [BEFORE_RETURNING, AT_RETURNING, BETWEEN_GATES])
+def test_before_13_0_an_update_reads_back_after_the_write(version):
+    dialect = MariaDBDialect(version=version)
+    assert not dialect.supports_returning_update()
+
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), operation=DMLOperation.UPDATE)
+    )
+
+    _assert_follow_up(
+        suggestion,
+        FollowUpKeySource.WRITE_PREDICATE,
+        FollowUpTiming.AFTER_WRITE,
+    )
+
+
+def test_before_13_0_an_update_by_a_caller_key_reads_back_by_its_key():
+    dialect = MariaDBDialect(version=BETWEEN_GATES)
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), caller_key=True, operation=DMLOperation.UPDATE)
+    )
+
+    _assert_follow_up(
+        suggestion,
+        FollowUpKeySource.PRIMARY_KEY,
+        FollowUpTiming.AFTER_WRITE,
+    )
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_at_or_after_10_5_a_delete_uses_returning(bulk):
+    dialect = MariaDBDialect(version=AT_RETURNING)
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), bulk=bulk, operation=DMLOperation.DELETE)
+    )
+
+    _assert_returning(suggestion, bulk)
+
+
+def test_before_10_5_a_delete_reads_before_the_write():
+    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), operation=DMLOperation.DELETE)
+    )
+
+    _assert_follow_up(
+        suggestion,
+        FollowUpKeySource.WRITE_PREDICATE,
+        FollowUpTiming.BEFORE_WRITE,
+    )
+
+
+def test_before_10_5_a_delete_by_a_caller_key_reads_before_the_write():
+    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), caller_key=True, operation=DMLOperation.DELETE)
+    )
+
+    _assert_follow_up(
+        suggestion,
+        FollowUpKeySource.PRIMARY_KEY,
+        FollowUpTiming.BEFORE_WRITE,
+    )
