@@ -2,10 +2,10 @@
 """MariaDB SQL function support mixin."""
 from typing import Tuple
 
-from rhosocial.activerecord.backend.suggestion.definitions import FunctionSuggestion
+from ..suggestion.function_suggestion import MariaDBFunctionSuggestionMixin
 
 
-class MariaDBFunctionMixin:
+class MariaDBFunctionMixin(MariaDBFunctionSuggestionMixin):
     """MariaDB stored function DDL capability checks."""
     # Answers no single capability question; holds members of finer domains.
     __capability_kind__ = "container"
@@ -87,39 +87,6 @@ class MariaDBFunctionMixin:
         "des_encrypt": (None, (13, 0, 0)),
         "des_decrypt": (None, (13, 0, 0)),
     }
-
-    def suggest_functions(self) -> "FunctionSuggestion":
-        """Return the SQL function catalogue this dialect renders.
-
-        The answer is a catalogue, not a support switch, so it is a
-        suggestion value rather than a ``supports_*`` flag. This method
-        combines:
-        1. Core functions from rhosocial.activerecord.backend.expression.functions
-        2. MariaDB-specific functions from rhosocial.activerecord.backend.impl.mariadb.functions
-        """
-        from rhosocial.activerecord.backend.expression.functions import (
-            __all__ as core_functions,
-        )
-        from rhosocial.activerecord.backend.impl.mariadb import functions as mariadb_functions
-
-        expression_constructors = {
-            "xmlagg", "xmlattributes", "xmlcomment", "xmlconcat",
-            "xmlelement", "xmlexists", "xmlforest", "xmlparse",
-            "xmlpi", "xmlquery", "xmlroot", "xmlserialize", "xmltable",
-        }
-        result = {}
-        for func_name in core_functions:
-            if func_name not in expression_constructors:
-                result[func_name] = True
-
-        mariadb_funcs = getattr(mariadb_functions, "__all__", [])
-        for func_name in mariadb_funcs:
-            if func_name in self._MARIADB_FUNCTION_VERSIONS:
-                result[func_name] = self._is_mariadb_function_supported(func_name)
-            elif func_name not in result:
-                result[func_name] = True
-
-        return FunctionSuggestion(result)
 
     def _is_mariadb_function_supported(self, func_name: str) -> bool:
         """Check if a MariaDB-specific function is supported based on version.
