@@ -13,6 +13,7 @@ from .create_table_layout_suggestion import MariaDBCreateTableLayoutSuggestionMi
 from .data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
 from .data_type_suggestion import MariaDBDataTypeSuggestionMixin
 from .data_type_suggestions import MARIADB_DATA_TYPE_SUGGESTIONS, MariaDBDataTypeSuggestionsMixin
+from .dml_returning_suggestion import MariaDBDMLReturningSuggestionMixin
 from .specific_column_type_suggestion import MariaDBSpecificColumnTypeSuggestionMixin
 from .specific_data_adapter_suggestion import MariaDBSpecificDataAdapterSuggestionMixin
 from .specific_data_type_suggestion import MariaDBSpecificDataTypeSuggestionMixin
@@ -41,6 +42,7 @@ __all__ = [
     "MariaDBDataAdapterSuggestionMixin",
     "MariaDBDataTypeSuggestionMixin",
     "MariaDBDataTypeSuggestionsMixin",
+    "MariaDBDMLReturningSuggestionMixin",
     "MariaDBSpecificColumnTypeSuggestionMixin",
     "MariaDBSpecificDataAdapterSuggestionMixin",
     "MariaDBSpecificDataTypeSuggestionMixin",
