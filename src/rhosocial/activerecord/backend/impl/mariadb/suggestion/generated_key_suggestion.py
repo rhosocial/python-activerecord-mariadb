@@ -87,6 +87,14 @@ class MariaDBGeneratedKeySuggestionMixin:
             GeneratedKeyPreference.ANY,
             GeneratedKeyPreference.AUTO_INCREMENT,
         ):
+            if not self.supports_auto_increment_column():
+                from ....dialect.exceptions import UnsupportedFeatureError
+
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "AUTO_INCREMENT column",
+                    "This dialect has withdrawn support for the AUTO_INCREMENT marker.",
+                )
             return GeneratedKeySuggestion(
                 mechanism=GeneratedMechanism.AUTO_INCREMENT,
                 origin=GeneratedKeyOrigin.NATIVE,
