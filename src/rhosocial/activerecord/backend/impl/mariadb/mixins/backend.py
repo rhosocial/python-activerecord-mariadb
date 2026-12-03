@@ -21,7 +21,7 @@ from rhosocial.activerecord.backend.type_adapter import SQLTypeAdapter
 from rhosocial.activerecord.backend.result import QueryResult
 
 from ..suggestion.data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
-from ..suggestion.extra_data_adapter_suggestion import MariaDBExtraDataAdapterSuggestionMixin
+from ..suggestion.specific_data_adapter_suggestion import MariaDBSpecificDataAdapterSuggestionMixin
 
 if TYPE_CHECKING:
     from ..dialect import MariaDBDialect
@@ -231,7 +231,7 @@ def _outcome_from_message(error_msg: str):
 
 class MariaDBBackendMixin(
     MariaDBDataAdapterSuggestionMixin,
-    MariaDBExtraDataAdapterSuggestionMixin,
+    MariaDBSpecificDataAdapterSuggestionMixin,
 ):
     """MariaDB backend common functionality.
 

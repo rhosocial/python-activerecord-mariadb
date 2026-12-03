@@ -32,11 +32,6 @@ import enum
 import uuid
 from typing import Any, Dict, Optional
 
-from rhosocial.activerecord.backend.suggestion.definitions import (
-    DataTypeSuggestion,
-    ExtraDataTypeSuggestion,
-)
-
 from rhosocial.activerecord.backend.adapters import (
     AwareDatetime,
     BitString,
@@ -67,6 +62,11 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.types import (
     MariaDBTextType,
     MariaDBUUIDType,
 )
+
+# Re-exported answers, so the historical import path of this module keeps
+# naming the same two classes the aggregate below composes.
+from .data_type_suggestion import MariaDBDataTypeSuggestionMixin
+from .specific_data_type_suggestion import MariaDBSpecificDataTypeSuggestionMixin
 
 #: MariaDB's suggested declaration per framework-modelled Python type.
 #: ``uuid.UUID`` is replaced per instance when the server is older than 10.7.
@@ -107,21 +107,21 @@ MARIADB_DATA_TYPE_SUGGESTIONS: Dict[Any, Optional[Any]] = {
 }
 
 
-class MariaDBDataTypeSuggestionsMixin:
-    """MariaDB's answer to "what declaration does a bare field get here"."""
+class MariaDBDataTypeSuggestionsMixin(
+    MariaDBDataTypeSuggestionMixin,
+    MariaDBSpecificDataTypeSuggestionMixin,
+):
+    """The aggregate the dialect composes: DDL table plus its empty extra half.
 
-    def suggest_data_types(self) -> DataTypeSuggestion:
-        table = dict(MARIADB_DATA_TYPE_SUGGESTIONS)
-        version = getattr(self, "_version", None)
-        if version is not None and tuple(version) < (10, 7):
-            # The server has no UUID type before 10.7; its text form is the
-            # storage every version accepts.
-            table[uuid.UUID] = VarCharType(length=36)
-        return DataTypeSuggestion(table=table)
-
-    def suggest_extra_data_types(self) -> ExtraDataTypeSuggestion:
-        """No backend-owned value types beyond the framework's own list."""
-        return ExtraDataTypeSuggestion(table={})
+    Kept under the historical name so the composition layer does not change;
+    the answers themselves live in :mod:`.data_type_suggestion` and
+    :mod:`.specific_data_type_suggestion`.
+    """
 
 
-__all__ = ["MARIADB_DATA_TYPE_SUGGESTIONS", "MariaDBDataTypeSuggestionsMixin"]
+__all__ = [
+    "MARIADB_DATA_TYPE_SUGGESTIONS",
+    "MariaDBDataTypeSuggestionMixin",
+    "MariaDBDataTypeSuggestionsMixin",
+    "MariaDBSpecificDataTypeSuggestionMixin",
+]

@@ -152,11 +152,11 @@ class TestCompleteness:
         """Asserted so an extension added later is a deliberate act.
 
         MariaDB has no Python type of its own to offer through
-        ``suggest_extra_column_types()``, so the two lists coincide.
+        ``suggest_specific_column_types()``, so the two lists coincide.
         """
         table = _dialect(RC_131).suggest_column_types().table
         assert set(table) == set(COMMON_TYPES)
-        assert _dialect(RC_131).suggest_extra_column_types().table == {}
+        assert _dialect(RC_131).suggest_specific_column_types().table == {}
 
     def test_no_entry_is_none_on_a_modern_server(self):
         """``None`` is the last resort, and MariaDB is past arriving at one.

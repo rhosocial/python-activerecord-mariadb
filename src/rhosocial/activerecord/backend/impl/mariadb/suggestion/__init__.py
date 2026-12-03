@@ -11,8 +11,11 @@ from .column_reorder_suggestion import MariaDBColumnReorderSuggestionMixin
 from .column_type_suggestion import MariaDBColumnTypeSuggestionMixin
 from .create_table_layout_suggestion import MariaDBCreateTableLayoutSuggestionMixin
 from .data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
+from .data_type_suggestion import MariaDBDataTypeSuggestionMixin
 from .data_type_suggestions import MARIADB_DATA_TYPE_SUGGESTIONS, MariaDBDataTypeSuggestionsMixin
-from .extra_data_adapter_suggestion import MariaDBExtraDataAdapterSuggestionMixin
+from .specific_column_type_suggestion import MariaDBSpecificColumnTypeSuggestionMixin
+from .specific_data_adapter_suggestion import MariaDBSpecificDataAdapterSuggestionMixin
+from .specific_data_type_suggestion import MariaDBSpecificDataTypeSuggestionMixin
 from .generated_value_suggestion import MariaDBGeneratedValueSuggestionMixin
 from .partition_add_suggestion import MariaDBPartitionAddSuggestionMixin
 from .partition_build_suggestion import MariaDBPartitionBuildSuggestionMixin
@@ -36,8 +39,11 @@ __all__ = [
     "MariaDBColumnTypeSuggestionMixin",
     "MariaDBCreateTableLayoutSuggestionMixin",
     "MariaDBDataAdapterSuggestionMixin",
+    "MariaDBDataTypeSuggestionMixin",
     "MariaDBDataTypeSuggestionsMixin",
-    "MariaDBExtraDataAdapterSuggestionMixin",
+    "MariaDBSpecificColumnTypeSuggestionMixin",
+    "MariaDBSpecificDataAdapterSuggestionMixin",
+    "MariaDBSpecificDataTypeSuggestionMixin",
     "MariaDBGeneratedValueSuggestionMixin",
     "MariaDBPartitionAddSuggestionMixin",
     "MariaDBPartitionBuildSuggestionMixin",

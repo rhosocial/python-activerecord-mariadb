@@ -10,14 +10,13 @@ MySQL does not show up in this table at all -- see the ``dict`` entry below.
 
 from typing import Any, Dict, Optional, Type
 
-from rhosocial.activerecord.backend.suggestion.definitions import (
-    ColumnTypeSuggestion,
-    ExtraColumnTypeSuggestion,
-)
+from rhosocial.activerecord.backend.suggestion.definitions import ColumnTypeSuggestion
 from rhosocial.activerecord.backend.expression.column_types import ColumnBase
 
+from .specific_column_type_suggestion import MariaDBSpecificColumnTypeSuggestionMixin
 
-class MariaDBColumnTypeSuggestionMixin:
+
+class MariaDBColumnTypeSuggestionMixin(MariaDBSpecificColumnTypeSuggestionMixin):
     """MariaDB's full framework-committed column-type table, and its narrowing."""
 
     def suggest_column_types(self) -> ColumnTypeSuggestion:
@@ -84,10 +83,6 @@ class MariaDBColumnTypeSuggestionMixin:
             table[dict] = None
 
         return ColumnTypeSuggestion(table=table)
-
-    def suggest_extra_column_types(self) -> ExtraColumnTypeSuggestion:
-        """No backend-owned extra column types."""
-        return ExtraColumnTypeSuggestion(table={})
 
 
 __all__ = ["MariaDBColumnTypeSuggestionMixin"]
