@@ -80,15 +80,16 @@ class TestSupportsFunctions:
         dialect = MariaDBDialect(version=(10, 6, 0))
         suggestion = dialect.suggest_functions()
         assert isinstance(suggestion, FunctionSuggestion)
-        assert isinstance(suggestion.functions, dict)
+        assert isinstance(suggestion.functions, frozenset)
+        assert suggestion.state == "actions"
         assert len(suggestion.functions) > 0
 
-    def test_suggest_functions_all_values_are_bool(self):
-        """Test that all values in the function catalogue are booleans."""
+    def test_suggest_functions_all_names_are_strings(self):
+        """Test that the catalogue holds only supported names, no flags."""
         dialect = MariaDBDialect(version=(10, 6, 0))
         result = dialect.suggest_functions().functions
-        for key, value in result.items():
-            assert isinstance(value, bool), f"Non-bool value for {key}: {value}"
+        for name in result:
+            assert isinstance(name, str), f"Non-string catalogue entry: {name!r}"
 
     def test_suggest_functions_json_functions(self):
         """Test JSON functions are supported on modern MariaDB."""
@@ -96,7 +97,7 @@ class TestSupportsFunctions:
         result = dialect.suggest_functions().functions
         json_funcs = ["json_extract", "json_type", "json_valid", "json_search"]
         for func in json_funcs:
-            assert result.get(func) is True, f"{func} should be True"
+            assert func in result, f"{func} should be supported"
 
     def test_suggest_functions_spatial_functions(self):
         """Test spatial functions are supported on modern MariaDB."""
@@ -104,7 +105,7 @@ class TestSupportsFunctions:
         result = dialect.suggest_functions().functions
         spatial_funcs = ["st_geom_from_text", "st_distance", "st_contains"]
         for func in spatial_funcs:
-            assert result.get(func) is True, f"{func} should be True on 10.2+"
+            assert func in result, f"{func} should be supported on 10.2+"
 
     def test_suggest_functions_old_version(self):
         """Test functions are not supported on old MariaDB versions."""
@@ -114,8 +115,8 @@ class TestSupportsFunctions:
         dialect_new = MariaDBDialect(version=(10, 6, 0))
         result_new = dialect_new.suggest_functions().functions
 
-        assert result_old.get("json_extract") is False
-        assert result_new.get("json_extract") is True
+        assert "json_extract" not in result_old
+        assert "json_extract" in result_new
 
     def test_suggest_functions_version_boundaries(self):
         """Test version boundary checks."""
@@ -125,8 +126,8 @@ class TestSupportsFunctions:
         result_10_2_3 = dialect_10_2_3.suggest_functions().functions
         result_10_2_2 = dialect_10_2_2.suggest_functions().functions
 
-        assert result_10_2_3.get("json_extract") is True
-        assert result_10_2_2.get("json_extract") is False
+        assert "json_extract" in result_10_2_3
+        assert "json_extract" not in result_10_2_2
 
     def test_suggest_functions_math_functions(self):
         """Test math functions are available on all versions.
@@ -140,8 +141,8 @@ class TestSupportsFunctions:
         result = dialect.suggest_functions().functions
         math_funcs = ["round_", "pow", "sqrt", "ceil", "floor"]
         for func in math_funcs:
-            assert result.get(func) is True, f"{func} should be True"
-        assert result.get("trunc") is False
+            assert func in result, f"{func} should be supported"
+        assert "trunc" not in result
 
 
 class TestFunctionFactories:

@@ -11,7 +11,8 @@ class MariaDBFunctionSuggestionMixin:
         """Return the SQL function catalogue this dialect renders.
 
         The answer is a catalogue, not a support switch, so it is a
-        suggestion value rather than a ``supports_*`` flag. This method
+        suggestion value rather than a ``supports_*`` flag. Only the names
+        this dialect can render on this version appear in the set. This method
         combines:
         1. Core functions from rhosocial.activerecord.backend.expression.functions
         2. MariaDB-specific functions from rhosocial.activerecord.backend.impl.mariadb.functions
@@ -29,19 +30,25 @@ class MariaDBFunctionSuggestionMixin:
             "xmlelement", "xmlexists", "xmlforest", "xmlparse",
             "xmlpi", "xmlquery", "xmlroot", "xmlserialize", "xmltable",
         }
-        result = {}
+        supported = set()
         for func_name in core_functions:
             if func_name not in expression_constructors:
-                result[func_name] = True
+                supported.add(func_name)
 
         mariadb_funcs = getattr(mariadb_functions, "__all__", [])
         for func_name in mariadb_funcs:
             if func_name in self._MARIADB_FUNCTION_VERSIONS:
-                result[func_name] = self._is_mariadb_function_supported(func_name)
-            elif func_name not in result:
-                result[func_name] = True
+                # A version-gated name is the version's answer even when core's
+                # catalogue carries the same spelling: discard it below the
+                # window rather than leaving the core entry in place.
+                if self._is_mariadb_function_supported(func_name):
+                    supported.add(func_name)
+                else:
+                    supported.discard(func_name)
+            else:
+                supported.add(func_name)
 
-        return FunctionSuggestion(result)
+        return FunctionSuggestion(frozenset(supported), state="actions")
 
 
 __all__ = ["MariaDBFunctionSuggestionMixin"]

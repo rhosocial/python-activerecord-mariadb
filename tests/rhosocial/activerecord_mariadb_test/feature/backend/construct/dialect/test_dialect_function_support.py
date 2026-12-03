@@ -18,15 +18,16 @@ class TestDialectCapabilities:
         dialect = MariaDBDialect(version=(10, 11, 0))
         suggestion = dialect.suggest_functions()
         assert isinstance(suggestion, FunctionSuggestion)
-        assert isinstance(suggestion.functions, dict)
+        assert isinstance(suggestion.functions, frozenset)
+        assert suggestion.state == "actions"
         assert len(suggestion.functions) > 0
 
-    def test_suggest_functions_all_values_are_bool(self):
-        """Test that all values in the returned catalogue are booleans."""
+    def test_suggest_functions_all_names_are_strings(self):
+        """Test that the catalogue holds only supported names, no flags."""
         dialect = MariaDBDialect(version=(10, 11, 0))
         result = dialect.suggest_functions().functions
-        for func_name, supported in result.items():
-            assert isinstance(supported, bool), f"Value for {func_name} is not bool"
+        for name in result:
+            assert isinstance(name, str), f"Catalogue entry {name!r} is not a name"
 
     def test_core_functions_always_supported(self):
         """Test that core functions are marked as supported."""
@@ -35,7 +36,6 @@ class TestDialectCapabilities:
         core_functions = ["count", "sum_", "avg", "min_", "max_", "coalesce", "nullif"]
         for func in core_functions:
             assert func in result, f"Core function {func} not in result"
-            assert result[func] is True, f"Core function {func} should be supported"
 
     def test_sqlxml_constructors_are_not_plain_functions(self):
         """Test that standard SQL/XML constructors are not plain functions."""
@@ -62,12 +62,12 @@ class TestDialectCapabilitiesVersionDependent:
         dialect_old = MariaDBDialect(version=(10, 2, 2))
         result_old = dialect_old.suggest_functions().functions
         for func in json_functions:
-            assert result_old.get(func) is False
+            assert func not in result_old
 
         dialect_new = MariaDBDialect(version=(10, 2, 3))
         result_new = dialect_new.suggest_functions().functions
         for func in json_functions:
-            assert result_new.get(func) is True
+            assert func in result_new
 
     def test_spatial_functions_require_mariadb_10_2_0(self):
         """Test that spatial functions require MariaDB 10.2.0+."""
@@ -77,22 +77,22 @@ class TestDialectCapabilitiesVersionDependent:
         dialect_old = MariaDBDialect(version=(10, 1, 99))
         result_old = dialect_old.suggest_functions().functions
         for func in spatial_functions:
-            assert result_old.get(func) is False
+            assert func not in result_old
 
         dialect_new = MariaDBDialect(version=(10, 2, 0))
         result_new = dialect_new.suggest_functions().functions
         for func in spatial_functions:
-            assert result_new.get(func) is True
+            assert func in result_new
 
     def test_st_as_geojson_requires_mariadb_10_2_0(self):
         """Test that st_as_geojson requires MariaDB 10.2.0+."""
         dialect_old = MariaDBDialect(version=(10, 1, 99))
         result_old = dialect_old.suggest_functions().functions
-        assert result_old.get("st_as_geojson") is False
+        assert "st_as_geojson" not in result_old
 
         dialect_new = MariaDBDialect(version=(10, 2, 0))
         result_new = dialect_new.suggest_functions().functions
-        assert result_new.get("st_as_geojson") is True
+        assert "st_as_geojson" in result_new
 
     def test_always_available_functions(self):
         """Functions available in every MariaDB version this backend targets.
@@ -112,20 +112,20 @@ class TestDialectCapabilitiesVersionDependent:
             "bit_and", "bit_or", "bit_xor", "bit_count",
         ]
         for func in always_available:
-            assert result.get(func) is True, f"{func} should be always available"
+            assert func in result, f"{func} should be always available"
 
     def test_trunc_is_not_always_available(self):
         """The other half of the correction: on 10.11 it is absent."""
         dialect = MariaDBDialect(version=(10, 11, 0))
-        assert dialect.suggest_functions().functions.get("trunc") is False
+        assert "trunc" not in dialect.suggest_functions().functions
 
     def test_bit_shift_functions_always_supported(self):
         """Test that bit shift functions are supported in all MariaDB versions."""
         dialect = MariaDBDialect(version=(10, 0, 0))
         result = dialect.suggest_functions().functions
-        assert result.get("bit_shift_left") is True
-        assert result.get("bit_shift_right") is True
-        assert result.get("bit_get_bit") is True
+        assert "bit_shift_left" in result
+        assert "bit_shift_right" in result
+        assert "bit_get_bit" in result
 
 
 class TestDialectCapabilitiesPrivateMethod:
@@ -175,11 +175,11 @@ class TestDialectCapabilitiesIntegration:
         old_result = old_dialect.suggest_functions().functions
         new_result = new_dialect.suggest_functions().functions
 
-        assert old_result.get("json_extract") is False
-        assert new_result.get("json_extract") is True
+        assert "json_extract" not in old_result
+        assert "json_extract" in new_result
 
-        assert old_result.get("st_geom_from_text") is False
-        assert new_result.get("st_geom_from_text") is True
+        assert "st_geom_from_text" not in old_result
+        assert "st_geom_from_text" in new_result
 
 
 class TestMeasuredVersionGates:
@@ -199,12 +199,12 @@ class TestMeasuredVersionGates:
         for version in [(10, 2, 44), (10, 6, 28), (11, 4, 13), (11, 8, 9),
                         (12, 0, 2), (12, 1, 2)]:
             dialect = MariaDBDialect(version=version)
-            assert dialect.suggest_functions().functions.get("trunc") is False, version
+            assert "trunc" not in dialect.suggest_functions().functions, version
 
     def test_trunc_is_present_from_12_2(self):
         for version in [(12, 2, 2), (12, 3, 3), (13, 0, 2), (13, 1, 1)]:
             dialect = MariaDBDialect(version=version)
-            assert dialect.suggest_functions().functions.get("trunc") is True, version
+            assert "trunc" in dialect.suggest_functions().functions, version
 
     @pytest.mark.parametrize(
         "name",
@@ -223,4 +223,4 @@ class TestMeasuredVersionGates:
         the gate can stay open.
         """
         dialect = MariaDBDialect(version=version)
-        assert dialect.suggest_functions().functions.get(name) is True, (name, version)
+        assert name in dialect.suggest_functions().functions, (name, version)
