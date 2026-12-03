@@ -209,15 +209,12 @@ def _last_word(text: str) -> str:
 
 class MariaDBDialect(
     # Backend suggestions first: no core mixin may shadow their answers. The
-    # insert-return answer is listed first because it subclasses the
-    # runtime-checkable ``DMLReturningSuggestionSupport`` Protocol: the concrete
-    # mixin has to precede the protocol's ellipsis body (SG-09), and the
-    # protocol's placeholder ``__init__`` makes ``__init__`` call the base
-    # explicitly (see below). Each partition suggestion point is its own mixin;
-    # they all share one base, listed last among them so C3 linearisation stays
-    # unambiguous. The four change-plan points join the same group: they answer
-    # from frozen decision points and may call the partition suggestions below
-    # for their own chains.
+    # insert-return answer is listed first with the other suggestion mixins,
+    # ahead of every core mixin. Each partition suggestion point is its own
+    # mixin; they all share one base, listed last among them so C3 linearisation
+    # stays unambiguous. The four change-plan points join the same group: they
+    # answer from frozen decision points and may call the partition suggestions
+    # below for their own chains.
     MariaDBDMLReturningSuggestionMixin,
     MariaDBColumnReorderSuggestionMixin,
     MariaDBTableConstraintChangeSuggestionMixin,
@@ -402,15 +399,12 @@ class MariaDBDialect(
     RepeatMixin,
     RpadMixin,
     TrimMixin,
-    # One protocol class is a base only through the insert-return suggestion
-    # mixin above, which subclasses ``DMLReturningSuggestionSupport`` exactly as
-    # SQLite's and Dummy's mixins do; that is why ``__init__`` calls
-    # ``SQLDialectBase.__init__`` explicitly. Otherwise no protocol is declared
-    # directly: a ``runtime_checkable`` Protocol is satisfied structurally, so
-    # composing one adds only its ellipsis-bodied members and ``isinstance``
-    # would answer True for a class that merely inherited the stub, even with
-    # nothing implementing it. Every protocol this dialect claims is satisfied
-    # by the mixins above, and the conformance suite asserts that one at a time.
+    # No protocol class is a base here. A ``runtime_checkable`` Protocol is
+    # satisfied structurally, so composing one adds only its ellipsis-bodied
+    # members: ``isinstance`` would answer True for a class that merely
+    # inherited the stub, even with nothing implementing it. Every protocol
+    # this dialect claims is satisfied by the mixins above, and the
+    # conformance suite asserts that one at a time.
 ):
     """MariaDB dialect implementation that adapts to the MariaDB version.
 
@@ -436,13 +430,7 @@ class MariaDBDialect(
                 backend.introspect_and_adapt() before version-dependent
                 features can be used.
         """
-        # ``MariaDBDMLReturningSuggestionMixin`` subclasses a runtime-checkable
-        # Protocol, and that Protocol's placeholder ``__init__`` swallows
-        # ``super().__init__()``: when the concrete class defines its own
-        # ``__init__`` it returns without forwarding (typing's
-        # ``_no_init_or_replace_init``). Call the base explicitly, as the SQLite
-        # and Dummy dialects already do for the same reason.
-        SQLDialectBase.__init__(self)
+        super().__init__()
         self._reserved_words = reserved_words_for_version(version)
         if version is not None:
             self.version = version
