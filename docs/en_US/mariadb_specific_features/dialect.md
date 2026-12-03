@@ -29,6 +29,21 @@ database-generated key:
 `RETURNING` for `UPDATE` is a later addition (13.0) and is gated separately from
 INSERT/DELETE/REPLACE.
 
+The dialect's `suggest_dml_returning` mirrors this split:
+
+- MariaDB 10.5+ INSERT/REPLACE → `RETURNING`; a bulk write is `PER_ROW`, so every
+  inserted row can be handed back.
+- Older versions → `LAST_INSERT_ID` only for a single, integer,
+  database-generated key. Bulk is `FIRST_OF_BATCH`: only the first id is
+  reliable, and `first + j` is a contiguous-id assumption rather than a
+  guarantee.
+- With any other key shape, a natural or caller-supplied key gives `FOLLOW_UP`
+  (same-transaction read); otherwise the answer is `NONE`.
+
+See the core
+[DML write-back](https://github.com/rhosocial/python-activerecord/blob/main/docs/en_US/backend/dml_returning.md)
+chapter for the full decision flow.
+
 ## DDL spelling
 
 The backend owns the MariaDB side of DDL: `ENGINE`, `CHARSET`, `COLLATE`,
