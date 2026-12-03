@@ -64,10 +64,6 @@ from rhosocial.activerecord.backend.adapters import (
     Range,
     Vector,
 )
-from rhosocial.activerecord.backend.suggestion.definitions import (
-    ColumnTypeSuggestion,
-    ExtraColumnTypeSuggestion,
-)
 from rhosocial.activerecord.backend.expression.column_types import (
     BinaryColumn,
     BitStringColumn,
@@ -88,7 +84,7 @@ from rhosocial.activerecord.backend.expression.column_types import (
     VectorColumn,
 )
 
-from .backend import MARIADB_VERSION_BOUNDARIES
+from ..suggestion.column_type_suggestion import MariaDBColumnTypeSuggestionMixin
 
 #: MariaDB's complete answer for every entry of the framework's common types.
 #:
@@ -171,82 +167,16 @@ MARIADB_COLUMN_TYPES: Dict[Any, Optional[Type[ColumnBase]]] = {
 }
 
 
-class MariaDBColumnTypeMixin:
+class MariaDBColumnTypeMixin(MariaDBColumnTypeSuggestionMixin):
     """MariaDB's full framework-committed column-type table, and its narrowing.
 
     Composed into :class:`~...dialect.MariaDBDialect` ahead of core's mixins,
     so its :meth:`suggest_column_types` is the one a model layer reaches.
 
-    The table is a class attribute because it does not vary by version, with
-    the one exception (:meth:`suggest_column_types` below) handled by
-    building a copy rather than mutating the shared dict -- that method returns
-    a copy precisely so a per-version answer cannot leak into the next dialect
-    built at a different version.
+    The answer itself lives in
+    :class:`~...suggestion.column_type_suggestion.MariaDBColumnTypeSuggestionMixin`;
+    this class keeps the historical name and the table constant here.
     """
-
-    def suggest_column_types(self) -> ColumnTypeSuggestion:
-        """The table above, with ``dict`` refused below MariaDB 10.2.
-
-        The one version-dependent entry, and it is a refusal rather than a
-        different class:
-
-        * **Below 10.2** MariaDB has no JSON *functions* at all -- neither
-          ``JSON_EXTRACT``, ``JSON_VALID`` nor ``JSON_OBJECT``. What it has is
-          the ``JSON`` keyword as a plain ``LONGTEXT`` alias, so a value would
-          bind and read back as text while every operation a
-          :class:`~...column_types.JSONColumn` offers (``json_path``,
-          ``json_value``, the key/validity family) failed at the server. That
-          is precisely the silent degradation the protocol forbids: a default
-          that renders SQL the server rejects, with the error pointing at the
-          column rather than at the annotation that asked for it. The honest
-          answer is therefore ``None``, which fails at model definition and
-          points the author at ``UseColumnType``.
-
-          The boundary is the existing ``JSON_FUNCTIONS`` entry of
-          :data:`MARIADB_VERSION_BOUNDARIES` (10.2.3), not a number written
-          here, so the gate and the JSON mixin's own ``supports_json_type`` /
-          ``supports_json_path`` cannot drift apart. Measured bracket:
-          10.6.28 and 13.1.1 both pass the whole JSON family
-          (``suggested-pairing-json.md`` table A rows ``mariadb10.6`` /
-          ``mariadb13.1``, and §"发现" item 7 lists the gate set). No server
-          below 10.2 is wired, so the *low* side of this gate rests on the
-          documented 10.2.3 arrival of the functions rather than on a probe --
-          which is the same evidence the JSON mixin itself already relies on.
-
-        * **10.2 and above** :class:`~...column_types.JSONColumn`. Note what
-          is *not* gated here: neither the ``->`` / ``->>`` operators (native
-          only from 13.1, and this backend renders ``JSON_EXTRACT`` instead,
-          which works on every version) nor ``JSON_EQUALS`` (13.1+). Those are
-          *operation* facts, owned by the JSON mixin's own capability probes,
-          where a caller can ask about one operation instead of losing the
-          whole column class over it.
-
-        The containers (``list`` / ``tuple`` / ``set`` / ``frozenset``) keep
-        their :class:`~...column_types.JSONColumn` answer below 10.2 as well.
-        The 10.2 gate exists because the JSON function family is what
-        ``JSONColumn`` offers; an array of primitives carried as JSON text
-        still has length and containment to lose, and refusing five entries to
-        protect one would be a wider refusal than the measurement supports.
-        """
-        table: Dict[Any, Optional[Type[ColumnBase]]] = dict(MARIADB_COLUMN_TYPES)
-
-        # ``version_at_least``, not a bare ``self.version``: this map is read
-        # while a model class is being built, which happens before any
-        # connection, and the strict form raises when the dialect has not been
-        # adapted. An unadapted dialect answers "not at least 10.2", which is
-        # the conservative answer -- ``None`` for ``dict`` -- and adaptation
-        # re-asks with the real version.
-        if not self.version_at_least(MARIADB_VERSION_BOUNDARIES["JSON_FUNCTIONS"]):
-            # No JSON function family exists below 10.2 (see above), so no
-            # column class can keep the promise a `dict` value needs: the
-            # last-resort `None`, not a class that silently degrades.
-            table[dict] = None
-
-        return ColumnTypeSuggestion(table=table)
-
-    def suggest_extra_column_types(self) -> ExtraColumnTypeSuggestion:
-        """No backend-owned extra column types."""
-        return ExtraColumnTypeSuggestion(table={})
 
 
 __all__ = ["MARIADB_COLUMN_TYPES", "MariaDBColumnTypeMixin"]

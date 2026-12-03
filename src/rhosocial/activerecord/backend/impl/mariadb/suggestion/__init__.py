@@ -8,8 +8,11 @@ MRO. One suggestion per file, mirroring SQLite's suggestion package.
 """
 
 from .column_reorder_suggestion import MariaDBColumnReorderSuggestionMixin
+from .column_type_suggestion import MariaDBColumnTypeSuggestionMixin
 from .create_table_layout_suggestion import MariaDBCreateTableLayoutSuggestionMixin
+from .data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
 from .data_type_suggestions import MARIADB_DATA_TYPE_SUGGESTIONS, MariaDBDataTypeSuggestionsMixin
+from .extra_data_adapter_suggestion import MariaDBExtraDataAdapterSuggestionMixin
 from .generated_value_suggestion import MariaDBGeneratedValueSuggestionMixin
 from .partition_add_suggestion import MariaDBPartitionAddSuggestionMixin
 from .partition_build_suggestion import MariaDBPartitionBuildSuggestionMixin
@@ -22,6 +25,7 @@ from .partition_table_alter_suggestion import MariaDBPartitionTableAlterSuggesti
 from .partition_table_drop_suggestion import MariaDBPartitionTableDropSuggestionMixin
 from .string_concatenation_suggestion import MariaDBStringConcatenationSuggestionMixin
 from .storage_engine_suggestion import MariaDBStorageEngineSuggestionMixin
+from .substitute_type_suggestion import MariaDBSubstituteTypeSuggestionMixin
 from .text_encoding_suggestion import MariaDBTextEncodingSuggestionMixin
 from .table_constraint_change_suggestion import MariaDBTableConstraintChangeSuggestionMixin
 from .table_index_change_suggestion import MariaDBTableIndexChangeSuggestionMixin
@@ -29,8 +33,11 @@ from .table_index_change_suggestion import MariaDBTableIndexChangeSuggestionMixi
 __all__ = [
     "MARIADB_DATA_TYPE_SUGGESTIONS",
     "MariaDBColumnReorderSuggestionMixin",
+    "MariaDBColumnTypeSuggestionMixin",
     "MariaDBCreateTableLayoutSuggestionMixin",
+    "MariaDBDataAdapterSuggestionMixin",
     "MariaDBDataTypeSuggestionsMixin",
+    "MariaDBExtraDataAdapterSuggestionMixin",
     "MariaDBGeneratedValueSuggestionMixin",
     "MariaDBPartitionAddSuggestionMixin",
     "MariaDBPartitionBuildSuggestionMixin",
@@ -43,6 +50,7 @@ __all__ = [
     "MariaDBPartitionTableDropSuggestionMixin",
     "MariaDBStringConcatenationSuggestionMixin",
     "MariaDBStorageEngineSuggestionMixin",
+    "MariaDBSubstituteTypeSuggestionMixin",
     "MariaDBTextEncodingSuggestionMixin",
     "MariaDBTableConstraintChangeSuggestionMixin",
     "MariaDBTableIndexChangeSuggestionMixin",

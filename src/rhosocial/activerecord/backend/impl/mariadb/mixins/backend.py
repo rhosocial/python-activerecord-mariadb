@@ -4,7 +4,6 @@
 Provides shared non-I/O methods for both sync and async MariaDB backends.
 """
 import logging
-from datetime import date, datetime, time
 import mariadb
 from rhosocial.activerecord.backend.errors import (
     ConnectionError,
@@ -16,17 +15,13 @@ from rhosocial.activerecord.backend.errors import (
     QueryError,
     attach_diagnostics,
 )
-from decimal import Decimal
-from enum import Enum
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
-from uuid import UUID
 
-from rhosocial.activerecord.backend.suggestion.definitions import (
-    DataAdapterSuggestion,
-    ExtraDataAdapterSuggestion,
-)
 from rhosocial.activerecord.backend.type_adapter import SQLTypeAdapter
 from rhosocial.activerecord.backend.result import QueryResult
+
+from ..suggestion.data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
+from ..suggestion.extra_data_adapter_suggestion import MariaDBExtraDataAdapterSuggestionMixin
 
 if TYPE_CHECKING:
     from ..dialect import MariaDBDialect
@@ -234,7 +229,10 @@ def _outcome_from_message(error_msg: str):
     return None
 
 
-class MariaDBBackendMixin:
+class MariaDBBackendMixin(
+    MariaDBDataAdapterSuggestionMixin,
+    MariaDBExtraDataAdapterSuggestionMixin,
+):
     """MariaDB backend common functionality.
 
     Provides shared non-I/O methods for both sync and async MariaDB backends.
@@ -315,66 +313,6 @@ class MariaDBBackendMixin:
     def requires_manual_commit(self) -> bool:
         """Check if manual commit is required for this database."""
         return not getattr(self.config, 'autocommit', False)
-
-    def suggest_data_adapters(self) -> DataAdapterSuggestion:
-        """Provide type adapter suggestions for MariaDB.
-
-        The portable framework defaults are the base; MariaDB merges its own
-        pairs on top, including the neutral families it carries as TEXT/BLOB
-        text. Core no longer supplies a default table, so the portable mappings
-        are resolved against this backend's adapter registry here.
-        """
-        from rhosocial.activerecord.backend.adapters import (
-            BitString,
-            Geometry,
-            IPAddress,
-            MacAddress,
-            Multirange,
-            Range,
-            Vector,
-        )
-        from rhosocial.activerecord.backend.adapters.portable import PORTABLE_TYPE_MAPPINGS
-        from rhosocial.activerecord.backend.base.type_adaption import (
-            merge_adapter_suggestions,
-        )
-
-        base = merge_adapter_suggestions({}, PORTABLE_TYPE_MAPPINGS, self.adapter_registry)
-
-        type_mappings = [
-            (bool, int),
-            (datetime, str),
-            (date, str),
-            (time, str),
-            (Decimal, float),
-            (UUID, str),
-            (dict, str),
-            (list, str),
-            (Enum, str),
-            (set, str),
-            (frozenset, str),
-            # Neutral families: MariaDB carries them as TEXT/BLOB text.
-            (Geometry, str),
-            (Vector, str),
-            (BitString, str),
-            (Range, str),
-            (Multirange, str),
-            (MacAddress, str),
-            (IPAddress, str),
-        ]
-
-        suggestions = merge_adapter_suggestions(base, type_mappings, self.adapter_registry)
-        for py_type, db_type in type_mappings:
-            if py_type not in suggestions:
-                self.log(
-                    logging.DEBUG,
-                    f"No adapter found for ({py_type.__name__}, {db_type.__name__}). "
-                    "Suggestion will not be provided for this type.",
-                )
-        return DataAdapterSuggestion(table=suggestions)
-
-    def suggest_extra_data_adapters(self) -> ExtraDataAdapterSuggestion:
-        """No backend-owned extra adapter types."""
-        return ExtraDataAdapterSuggestion(table={})
 
     def get_type_adapters(self) -> List["SQLTypeAdapter"]:
         """Return the adapter instances this backend provides.
