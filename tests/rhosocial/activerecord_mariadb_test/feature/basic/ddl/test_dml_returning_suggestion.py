@@ -15,6 +15,7 @@ from typing import Optional, Tuple
 
 import pytest
 from rhosocial.activerecord.backend.suggestion import (
+    BatchKeyLayout,
     DMLOperation,
     DMLReturningRequest,
     DMLReturningSuggestion,
@@ -93,6 +94,9 @@ def _assert_last_insert_id(suggestion: DMLReturningSuggestion, bulk: bool) -> No
     assert suggestion.scope is (ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE)
     assert suggestion.consistency is ReturningConsistency.NONE
     assert suggestion.follow_up is None
+    assert suggestion.batch_keys is (
+        BatchKeyLayout.FROM_FIRST if bulk else BatchKeyLayout.NONE
+    )
 
 
 def _assert_follow_up(

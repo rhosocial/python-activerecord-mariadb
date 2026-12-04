@@ -20,6 +20,7 @@ The request never carries a version.
 from typing import Optional
 
 from ....suggestion import (
+    BatchKeyLayout,
     DMLOperation,
     DMLReturningRequest,
     DMLReturningSuggestion,
@@ -132,6 +133,7 @@ def _last_insert_id_plan(bulk: bool) -> DMLReturningSuggestion:
         value_type=ReturningValueType.INTEGER,
         scope=ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE,
         consistency=ReturningConsistency.NONE,
+        batch_keys=BatchKeyLayout.FROM_FIRST if bulk else BatchKeyLayout.NONE,
         property_reports=_reports(),
     )
 
