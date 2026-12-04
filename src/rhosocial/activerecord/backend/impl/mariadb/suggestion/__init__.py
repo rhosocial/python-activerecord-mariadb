@@ -7,6 +7,7 @@ only MariaDB's answers to the suggestion protocols, kept separate from
 MRO. One suggestion per file, mirroring SQLite's suggestion package.
 """
 
+from .batch_limits_suggestion import MariaDBBatchLimitsSuggestionMixin
 from .column_reorder_suggestion import MariaDBColumnReorderSuggestionMixin
 from .column_type_suggestion import MariaDBColumnTypeSuggestionMixin
 from .create_table_layout_suggestion import MariaDBCreateTableLayoutSuggestionMixin
@@ -37,6 +38,7 @@ from .table_index_change_suggestion import MariaDBTableIndexChangeSuggestionMixi
 
 __all__ = [
     "MARIADB_DATA_TYPE_SUGGESTIONS",
+    "MariaDBBatchLimitsSuggestionMixin",
     "MariaDBColumnReorderSuggestionMixin",
     "MariaDBColumnTypeSuggestionMixin",
     "MariaDBCreateTableLayoutSuggestionMixin",

@@ -161,6 +161,7 @@ from .mixins import (
 # Import MariaDB-specific backend suggestions (separate namespace: no core
 # mixin may shadow these answers; their base positions are unchanged).
 from .suggestion import (
+    MariaDBBatchLimitsSuggestionMixin,
     MariaDBColumnReorderSuggestionMixin,
     MariaDBCreateTableLayoutSuggestionMixin,
     MariaDBDataTypeSuggestionsMixin,
@@ -209,12 +210,15 @@ def _last_word(text: str) -> str:
 
 class MariaDBDialect(
     # Backend suggestions first: no core mixin may shadow their answers. The
-    # insert-return answer is listed first with the other suggestion mixins,
-    # ahead of every core mixin. Each partition suggestion point is its own
-    # mixin; they all share one base, listed last among them so C3 linearisation
-    # stays unambiguous. The four change-plan points join the same group: they
-    # answer from frozen decision points and may call the partition suggestions
-    # below for their own chains.
+    # batch-limit answer comes first: it is the ceiling bulk operations read
+    # before splitting anything, and it is a value answer with no core mixin
+    # behind it. The insert-return answer follows with the other suggestion
+    # mixins, ahead of every core mixin. Each partition suggestion point is its
+    # own mixin; they all share one base, listed last among them so C3
+    # linearisation stays unambiguous. The four change-plan points join the same
+    # group: they answer from frozen decision points and may call the partition
+    # suggestions below for their own chains.
+    MariaDBBatchLimitsSuggestionMixin,
     MariaDBDMLReturningSuggestionMixin,
     MariaDBColumnReorderSuggestionMixin,
     MariaDBTableConstraintChangeSuggestionMixin,
