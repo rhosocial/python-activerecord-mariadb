@@ -330,14 +330,39 @@ def test_missing_plan_details_refuse_instead_of_inventing_ddl():
     plan = _plan(dialect)
 
     keyless = dataclasses.replace(plan, keys=())
-    assert _suggest(dialect, "build", "RANGE", keyless).operations is False
+    refused = _suggest(dialect, "build", "RANGE", keyless)
+    assert refused.operations is False
+    assert refused.reason
 
     nameless = dataclasses.replace(plan, table=None)
     for name in ("add", "drop", "split", "retention", "table_alter", "table_drop"):
-        assert _suggest(dialect, name, "RANGE", nameless).operations is False, name
+        refused = _suggest(dialect, name, "RANGE", nameless)
+        assert refused.operations is False, name
+        assert refused.reason, name
 
     no_source = dataclasses.replace(plan, partition=None)
-    assert _suggest(dialect, "split", "RANGE", no_source).operations is False
+    refused = _suggest(dialect, "split", "RANGE", no_source)
+    assert refused.operations is False
+    assert refused.reason
 
     no_target = dataclasses.replace(plan, into=())
-    assert _suggest(dialect, "split", "RANGE", no_target).operations is False
+    refused = _suggest(dialect, "split", "RANGE", no_target)
+    assert refused.operations is False
+    assert refused.reason
+
+
+def test_unsupported_strategies_and_merge_explain_the_refusal():
+    dialect = _dialect()
+    plan = _plan(dialect)
+
+    build = _suggest(dialect, "build", "NOT A STRATEGY", plan)
+    assert build.operations is False
+    assert "unsupported" in build.reason
+
+    merge = _suggest(dialect, "merge", "RANGE", plan)
+    assert merge.operations is False
+    assert "MERGE PARTITION" in merge.reason
+
+    no_cutoff = _suggest(dialect, "retention", "RANGE", plan)
+    assert no_cutoff.operations is False
+    assert "cutoff" in no_cutoff.reason

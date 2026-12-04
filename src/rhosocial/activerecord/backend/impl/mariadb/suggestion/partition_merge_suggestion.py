@@ -30,4 +30,4 @@ class MariaDBPartitionMergeSuggestionMixin(_MariaDBPartitionSuggestionBase):
         which is already the table-alter suggestion -- it is not a merge of two
         adjacent RANGE/LIST partitions, so merge is unconditionally false.
         """
-        return PartitionMergeSuggestion(False)
+        return PartitionMergeSuggestion(False, reason="MariaDB has no MERGE PARTITION DDL")

@@ -35,17 +35,23 @@ class MariaDBPartitionTableAlterSuggestionMixin(_MariaDBPartitionSuggestionBase)
         word = _word(strategy)
         table = _table(self, plan)
         if table is None:
-            return PartitionTableAlterSuggestion(False)
+            return PartitionTableAlterSuggestion(False, reason="plan supplies no target table")
         if word in _HASH_WORDS:
             if not getattr(self, "supports_coalesce_partition", lambda: True)():
-                return PartitionTableAlterSuggestion(False)
+                return PartitionTableAlterSuggestion(
+                    False, reason="COALESCE PARTITION is unavailable on this server"
+                )
             return PartitionTableAlterSuggestion(
                 (MariaDBCoalescePartitionExpression(self, table, _count(plan)),)
             )
         if word in ("RANGE", "RANGE COLUMNS", "LIST", "LIST COLUMNS"):
             if not getattr(self, "supports_remove_partitioning", lambda: True)():
-                return PartitionTableAlterSuggestion(False)
+                return PartitionTableAlterSuggestion(
+                    False, reason="REMOVE PARTITIONING is unavailable on this server"
+                )
             return PartitionTableAlterSuggestion(
                 (MariaDBRemovePartitioningExpression(self, table),)
             )
-        return PartitionTableAlterSuggestion(False)
+        return PartitionTableAlterSuggestion(
+            False, reason=f"no in-place alteration for {word or 'this strategy'}"
+        )

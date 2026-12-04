@@ -32,9 +32,13 @@ class MariaDBPartitionDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
         """Suggest the ``ALTER TABLE ... DROP PARTITION`` statement."""
         word = _word(strategy)
         if word not in _SUPPORTED or not getattr(self, "supports_drop_partition", lambda: True)():
-            return PartitionDropSuggestion(False)
+            return PartitionDropSuggestion(
+                False, reason=f"DROP PARTITION is unavailable for {word or 'this strategy'}"
+            )
         names = _names(plan, _definitions(plan))
         table = _table(self, plan)
-        if table is None or not names:
-            return PartitionDropSuggestion(False)
+        if table is None:
+            return PartitionDropSuggestion(False, reason="plan supplies no target table")
+        if not names:
+            return PartitionDropSuggestion(False, reason="plan names no partitions to drop")
         return PartitionDropSuggestion((MariaDBDropPartitionExpression(self, table, names),))

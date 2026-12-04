@@ -35,6 +35,7 @@ def _upper_bound(definition):
         return None
     return getattr(less_than[-1], "value", None)
 
+
 if TYPE_CHECKING:  # pragma: no cover
     from ....expression.statements import PartitionByClause
 
@@ -48,12 +49,14 @@ class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
         """Suggest one DROP PARTITION per RANGE definition expired by the cutoff."""
         word = _word(strategy)
         if word not in _RANGE_WORDS or not getattr(self, "supports_drop_partition", lambda: True)():
-            return PartitionRetentionSuggestion(False)
+            return PartitionRetentionSuggestion(
+                False, reason=f"retention needs a RANGE strategy, not {word or 'none'}"
+            )
         cutoff = _field(plan, ("cutoff", "cutoff_date", "older_than"))
         if cutoff is None:
             # Retention is cutoff-driven. Dropping every bounded partition when
             # no cutoff is given would retire live data, so refuse instead.
-            return PartitionRetentionSuggestion(False)
+            return PartitionRetentionSuggestion(False, reason="retention needs a cutoff date")
         candidates = []
         for definition in _definitions(plan):
             bound = _upper_bound(definition)
@@ -70,7 +73,7 @@ class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
             return PartitionRetentionSuggestion(None)
         table = _table(self, plan)
         if table is None:
-            return PartitionRetentionSuggestion(False)
+            return PartitionRetentionSuggestion(False, reason="plan supplies no target table")
         return PartitionRetentionSuggestion(
             tuple(
                 MariaDBDropPartitionExpression(self, table, (definition.name,))

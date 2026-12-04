@@ -35,16 +35,18 @@ class MariaDBPartitionSplitSuggestionMixin(_MariaDBPartitionSuggestionBase):
             word not in _SUPPORTED
             or not getattr(self, "supports_reorganize_partition", lambda: True)()
         ):
-            return PartitionSplitSuggestion(False)
+            return PartitionSplitSuggestion(
+                False, reason=f"REORGANIZE PARTITION is unavailable for {word or 'this strategy'}"
+            )
         table = _table(self, plan)
         if table is None:
-            return PartitionSplitSuggestion(False)
+            return PartitionSplitSuggestion(False, reason="plan supplies no target table")
         target = _field(plan, ("partition", "partition_name", "source", "target"))
         into = _field(plan, ("into", "splits", "new_definitions"))
-        if not isinstance(target, str) or not target.strip() or not into:
-            # Neither a source partition nor the new definitions may be guessed
-            # from the plan's unrelated fields; a wrong REORGANIZE moves data.
-            return PartitionSplitSuggestion(False)
+        if not isinstance(target, str) or not target.strip():
+            return PartitionSplitSuggestion(False, reason="plan names no partition to split")
+        if not into:
+            return PartitionSplitSuggestion(False, reason="plan supplies no target definitions")
         return PartitionSplitSuggestion(
             (MariaDBReorganizePartitionExpression(self, table, target, tuple(into)),)
         )

@@ -33,13 +33,15 @@ class MariaDBPartitionBuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
         """Suggest the inline ``CREATE TABLE`` partition clause for ``strategy``."""
         word = _word(strategy)
         if word not in _SUPPORTED:
-            return PartitionBuildSuggestion(False)
+            return PartitionBuildSuggestion(
+                False, reason=f"unsupported partition strategy: {word or 'none'}"
+            )
         keys = _keys(self, plan)
         if not keys and word not in ("KEY", "LINEAR KEY"):
             # HASH/RANGE/LIST need a key from the caller. Inventing one would
             # declare a partition on a column nobody asked for.
-            return PartitionBuildSuggestion(False)
+            return PartitionBuildSuggestion(False, reason=f"no partition key supplied for {word}")
         clause = _clause(self, word, keys, _definitions(plan), _count(plan))
         if clause is None:
-            return PartitionBuildSuggestion(False)
+            return PartitionBuildSuggestion(False, reason=f"cannot build a {word} clause")
         return PartitionBuildSuggestion((clause,))

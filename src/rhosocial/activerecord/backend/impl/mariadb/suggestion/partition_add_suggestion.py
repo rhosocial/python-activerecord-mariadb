@@ -32,11 +32,13 @@ class MariaDBPartitionAddSuggestionMixin(_MariaDBPartitionSuggestionBase):
         """Suggest the ``ALTER TABLE ... ADD PARTITION`` statement."""
         word = _word(strategy)
         if word not in _SUPPORTED or not getattr(self, "supports_add_partition", lambda: True)():
-            return PartitionAddSuggestion(False)
+            return PartitionAddSuggestion(
+                False, reason=f"ADD PARTITION is unavailable for {word or 'this strategy'}"
+            )
         table = _table(self, plan)
         definitions = _definitions(plan)
-        if table is None or not definitions:
-            return PartitionAddSuggestion(False)
-        return PartitionAddSuggestion(
-            (MariaDBAddPartitionExpression(self, table, definitions),)
-        )
+        if table is None:
+            return PartitionAddSuggestion(False, reason="plan supplies no target table")
+        if not definitions:
+            return PartitionAddSuggestion(False, reason="plan supplies no partition definitions")
+        return PartitionAddSuggestion((MariaDBAddPartitionExpression(self, table, definitions),))
