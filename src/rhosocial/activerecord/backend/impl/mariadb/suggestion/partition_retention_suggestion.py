@@ -69,6 +69,8 @@ class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
         if not candidates:
             return PartitionRetentionSuggestion(None)
         table = _table(self, plan)
+        if table is None:
+            return PartitionRetentionSuggestion(False)
         return PartitionRetentionSuggestion(
             tuple(
                 MariaDBDropPartitionExpression(self, table, (definition.name,))

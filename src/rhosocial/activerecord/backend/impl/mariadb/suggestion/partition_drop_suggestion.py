@@ -34,6 +34,7 @@ class MariaDBPartitionDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
         if word not in _SUPPORTED or not getattr(self, "supports_drop_partition", lambda: True)():
             return PartitionDropSuggestion(False)
         names = _names(plan, _definitions(plan))
-        return PartitionDropSuggestion(
-            (MariaDBDropPartitionExpression(self, _table(self, plan), names),)
-        )
+        table = _table(self, plan)
+        if table is None or not names:
+            return PartitionDropSuggestion(False)
+        return PartitionDropSuggestion((MariaDBDropPartitionExpression(self, table, names),))

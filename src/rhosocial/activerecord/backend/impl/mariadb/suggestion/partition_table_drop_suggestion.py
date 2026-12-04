@@ -25,6 +25,8 @@ class MariaDBPartitionTableDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
     ) -> PartitionTableDropSuggestion:
         """Suggest dropping the whole table; unpartition first where possible."""
         table = _table(self, plan)
+        if table is None:
+            return PartitionTableDropSuggestion(False)
         operations = []
         if getattr(self, "supports_remove_partitioning", lambda: True)():
             operations.append(MariaDBRemovePartitioningExpression(self, table))

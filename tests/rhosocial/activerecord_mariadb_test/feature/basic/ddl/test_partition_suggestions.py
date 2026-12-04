@@ -66,6 +66,9 @@ class _Plan:
     table: str
     definitions: tuple
     cutoff: object = None
+    keys: tuple = ()
+    partition: str = "p0"
+    into: tuple = ()
 
 
 #: (method suffix, protocol, suggestion dataclass, renderer intent)
@@ -133,7 +136,8 @@ def _plan(dialect, kind="RANGE"):
                 dialect, "p1", less_than=(MariaDBPartitionValue(dialect, 20),)
             ),
         )
-    return _Plan("events", definitions)
+    keys = (Column(dialect, "id"),)
+    return _Plan("events", definitions, keys=keys, into=definitions)
 
 
 def _strategy(dialect, word):
@@ -318,3 +322,22 @@ def test_build_expression_carries_plan_keys_and_definitions():
     clause = _suggest(dialect, "build", "RANGE", plan).operations[0]
     assert [key.to_sql() for key in clause.keys] == [Column(dialect, "id").to_sql()]
     assert [definition.name for definition in clause.partitions] == ["p0", "p1"]
+
+
+def test_missing_plan_details_refuse_instead_of_inventing_ddl():
+    """No fabricated table, key, source partition or target definitions."""
+    dialect = _dialect()
+    plan = _plan(dialect)
+
+    keyless = dataclasses.replace(plan, keys=())
+    assert _suggest(dialect, "build", "RANGE", keyless).operations is False
+
+    nameless = dataclasses.replace(plan, table=None)
+    for name in ("add", "drop", "split", "retention", "table_alter", "table_drop"):
+        assert _suggest(dialect, name, "RANGE", nameless).operations is False, name
+
+    no_source = dataclasses.replace(plan, partition=None)
+    assert _suggest(dialect, "split", "RANGE", no_source).operations is False
+
+    no_target = dataclasses.replace(plan, into=())
+    assert _suggest(dialect, "split", "RANGE", no_target).operations is False

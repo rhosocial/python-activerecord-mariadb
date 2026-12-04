@@ -9,10 +9,8 @@ by the shared clause builder. An unsupported strategy answers explicit
 
 from typing import TYPE_CHECKING
 
-from ....expression import Column
 from ....suggestion import PartitionBuildSuggestion
 from ._common import (
-    _DEFAULT_KEY_NAME,
     _SUPPORTED,
     _clause,
     _count,
@@ -38,7 +36,9 @@ class MariaDBPartitionBuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
             return PartitionBuildSuggestion(False)
         keys = _keys(self, plan)
         if not keys and word not in ("KEY", "LINEAR KEY"):
-            keys = (Column(self, _DEFAULT_KEY_NAME),)
+            # HASH/RANGE/LIST need a key from the caller. Inventing one would
+            # declare a partition on a column nobody asked for.
+            return PartitionBuildSuggestion(False)
         clause = _clause(self, word, keys, _definitions(plan), _count(plan))
         if clause is None:
             return PartitionBuildSuggestion(False)

@@ -33,6 +33,10 @@ class MariaDBPartitionAddSuggestionMixin(_MariaDBPartitionSuggestionBase):
         word = _word(strategy)
         if word not in _SUPPORTED or not getattr(self, "supports_add_partition", lambda: True)():
             return PartitionAddSuggestion(False)
+        table = _table(self, plan)
+        definitions = _definitions(plan)
+        if table is None or not definitions:
+            return PartitionAddSuggestion(False)
         return PartitionAddSuggestion(
-            (MariaDBAddPartitionExpression(self, _table(self, plan), _definitions(plan)),)
+            (MariaDBAddPartitionExpression(self, table, definitions),)
         )

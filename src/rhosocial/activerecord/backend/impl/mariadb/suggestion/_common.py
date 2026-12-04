@@ -49,10 +49,6 @@ _SUPPORTED = frozenset(
 _RANGE_WORDS = frozenset({"RANGE", "RANGE COLUMNS"})
 _HASH_WORDS = frozenset({"HASH", "LINEAR HASH", "KEY", "LINEAR KEY"})
 
-#: A harmless default key for strategies that require one but get no plan key.
-#: KEY() is legal with an empty list in MariaDB, so it needs no fallback.
-_DEFAULT_KEY_NAME = "id"
-
 
 def _word(strategy: object) -> Optional[str]:
     """Return the normalised ``PARTITION BY`` word for a strategy value.
@@ -88,16 +84,20 @@ def _field(plan: object, names: Sequence[str], default: Any = None) -> Any:
     return default
 
 
-def _table(dialect: Any, plan: object) -> Table:
-    """Resolve the plan's target table to a MariaDB-owned ``Table`` object."""
+def _table(dialect: Any, plan: object) -> Optional[Table]:
+    """Resolve the plan's target table to a MariaDB-owned ``Table`` object.
+
+    A suggestion may only name a table the caller supplied. Inventing a neutral
+    table when a plan carries none would produce executable DDL against a table
+    nobody declared, so an unnamed target is reported as ``None`` and every
+    caller refuses instead.
+    """
     table = _field(plan, ("table", "table_name"))
     if isinstance(table, Table):
         return table
     if isinstance(table, str) and table.strip():
         return Table(dialect, table)
-    # A suggestion still has to name a table; a neutral placeholder keeps the
-    # expression constructible when the caller supplies no plan at all.
-    return Table(dialect, "partitioned_table")
+    return None
 
 
 def _definitions(plan: object) -> tuple:

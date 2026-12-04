@@ -13,7 +13,6 @@ from ....suggestion import PartitionSplitSuggestion
 from ..expression.operators.partition import MariaDBReorganizePartitionExpression
 from ._common import (
     _SUPPORTED,
-    _definitions,
     _field,
     _MariaDBPartitionSuggestionBase,
     _table,
@@ -37,13 +36,15 @@ class MariaDBPartitionSplitSuggestionMixin(_MariaDBPartitionSuggestionBase):
             or not getattr(self, "supports_reorganize_partition", lambda: True)()
         ):
             return PartitionSplitSuggestion(False)
-        definitions = _definitions(plan)
+        table = _table(self, plan)
+        if table is None:
+            return PartitionSplitSuggestion(False)
         target = _field(plan, ("partition", "partition_name", "source", "target"))
-        if not isinstance(target, str) or not target.strip():
-            target = definitions[-1].name if definitions else "p0"
         into = _field(plan, ("into", "splits", "new_definitions"))
-        if not into:
-            into = definitions
+        if not isinstance(target, str) or not target.strip() or not into:
+            # Neither a source partition nor the new definitions may be guessed
+            # from the plan's unrelated fields; a wrong REORGANIZE moves data.
+            return PartitionSplitSuggestion(False)
         return PartitionSplitSuggestion(
-            (MariaDBReorganizePartitionExpression(self, _table(self, plan), target, tuple(into)),)
+            (MariaDBReorganizePartitionExpression(self, table, target, tuple(into)),)
         )

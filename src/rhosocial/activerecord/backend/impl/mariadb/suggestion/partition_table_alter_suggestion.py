@@ -34,6 +34,8 @@ class MariaDBPartitionTableAlterSuggestionMixin(_MariaDBPartitionSuggestionBase)
         """Suggest COALESCE for HASH/KEY, REMOVE PARTITIONING for RANGE/LIST."""
         word = _word(strategy)
         table = _table(self, plan)
+        if table is None:
+            return PartitionTableAlterSuggestion(False)
         if word in _HASH_WORDS:
             if not getattr(self, "supports_coalesce_partition", lambda: True)():
                 return PartitionTableAlterSuggestion(False)
