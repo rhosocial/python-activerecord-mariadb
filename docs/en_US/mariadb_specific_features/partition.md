@@ -49,6 +49,7 @@ MariaDB exposes its partition capability through two backend mechanisms:
    `get_partition_state()`).
 
 ```python
+from rhosocial.activerecord.backend.suggestion import PartitionRequest
 from rhosocial.activerecord.backend.suggestion.protocols import (
     PartitionAddSuggestionSupport,
 )
@@ -61,14 +62,18 @@ dialect = MariaDBDialect()
 assert isinstance(dialect, PartitionAddSuggestionSupport)
 strategy = PartitionByRangeClause(dialect, [Column(dialect, "id")])
 
-# `plan` is caller-owned and opaque: the dialect reads `table`, `definitions`,
-# `keys`, `count`, `partition`, `into` and `partitions` by attribute or key.
-operations = partition_suggestion_operations(dialect, "add", strategy, plan)  # doctest: +SKIP
+# One explicit request carries every named field the suggestion may read:
+# `table`, `keys`, `definitions`, `names`, `source`, `target`, `cutoff`,
+# `count` and `mode`.  Build it with the intent constructor for the verb.
+request = PartitionRequest.for_add(
+    strategy, table="events", definitions=definitions
+)
+operations = partition_suggestion_operations(dialect, "add", request)  # doctest: +SKIP
 ```
 
 Planning, validation and retention policy belong to the application layer.
 The backend only supplies the MariaDB statement for each operation, so there
-is no backend-specific plan, report, executor or maintenance type to import.
+is no backend-specific report, executor or maintenance type to import.
 
 Like other DDL, partition statements are statement-level rather than
 transaction-level: MariaDB commits them implicitly.

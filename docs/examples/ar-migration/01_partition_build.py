@@ -2,12 +2,12 @@
 """MariaDB AR migration example: offline dry-run of the partition BUILD suggestion.
 
 No database and no ``ctx.apply()`` are involved.  We construct a ``MariaDBDialect``
-with no connection, build a caller-owned plan (a plain dict), ask the dialect for
+with no connection, build an explicit ``PartitionRequest``, ask the dialect for
 its build suggestion, and print the SQL rendered by each expression's ``to_sql()``.
 
 MariaDB is one of the few backends with eight distinct ``PARTITION BY`` spellings;
 this script walks all eight plus the explicit "unsupported strategy" path.  The
-plan contract is intentionally small: ``keys`` is a sequence of column names,
+request contract is intentionally small: ``keys`` is a sequence of column names,
 ``definitions`` is a sequence of ``PartitionDefinitionExpression`` nodes, and
 ``count`` drives the HASH/KEY variants. The strategy argument is a core
 ``PartitionByClause`` expression node (the COLUMNS/LINEAR spellings still
@@ -21,8 +21,12 @@ from rhosocial.activerecord.backend.expression.statements import (
     PartitionByRangeClause,
     PartitionDefinitionExpression,
 )
+from rhosocial.activerecord.backend.suggestion import PartitionRequest
+
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
-from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import MariaDBPartitionValue
+from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
+    MariaDBPartitionValue,
+)
 
 
 def _strategy(dialect, word):
@@ -70,14 +74,19 @@ def main():
     render(
         "build / RANGE",
         dialect.suggest_partition_build(
-            _strategy(dialect, "RANGE"), {"keys": ["id"], "definitions": range_defs}
+            PartitionRequest.for_build(
+                _strategy(dialect, "RANGE"), keys=["id"], definitions=range_defs
+            )
         ),
     )
     render(
         "build / RANGE COLUMNS",
         dialect.suggest_partition_build(
-            _strategy(dialect, "RANGE COLUMNS"),
-            {"keys": ["created_at"], "definitions": range_defs},
+            PartitionRequest.for_build(
+                _strategy(dialect, "RANGE COLUMNS"),
+                keys=["created_at"],
+                definitions=range_defs,
+            )
         ),
     )
 
@@ -93,13 +102,17 @@ def main():
     render(
         "build / LIST",
         dialect.suggest_partition_build(
-            _strategy(dialect, "LIST"), {"keys": ["region"], "definitions": list_defs}
+            PartitionRequest.for_build(
+                _strategy(dialect, "LIST"), keys=["region"], definitions=list_defs
+            )
         ),
     )
     render(
         "build / LIST COLUMNS",
         dialect.suggest_partition_build(
-            _strategy(dialect, "LIST COLUMNS"), {"keys": ["region"], "definitions": list_defs}
+            PartitionRequest.for_build(
+                _strategy(dialect, "LIST COLUMNS"), keys=["region"], definitions=list_defs
+            )
         ),
     )
 
@@ -108,14 +121,14 @@ def main():
         render(
             f"build / {strategy}",
             dialect.suggest_partition_build(
-                _strategy(dialect, strategy), {"keys": ["id"], "count": 4}
+                PartitionRequest.for_build(_strategy(dialect, strategy), keys=["id"], count=4)
             ),
         )
 
     # Unknown strategy: explicit unsupported tri-state, no expression and no SQL.
     render(
         "build / unknown strategy",
-        dialect.suggest_partition_build(_strategy(dialect, "NOT A STRATEGY"), None),
+        dialect.suggest_partition_build(PartitionRequest.for_build("NOT A STRATEGY")),
     )
 
 

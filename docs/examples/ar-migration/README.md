@@ -16,18 +16,23 @@ and the only SQL printed is whatever `expr.to_sql()` renders.
 ## MariaDB-specific contract
 
 - The dialect is built with no arguments: `MariaDBDialect()`.
-- The plan is a **plain dict** read by many aliases (`table`, `definitions`, `keys`,
-  `partition_names`, `partition`, `into`, `count`).  Attribute-style plans also work.
-- `build` takes a **string strategy** — one of the eight MariaDB spellings:
-  `RANGE`, `RANGE COLUMNS`, `LIST`, `LIST COLUMNS`, `HASH`, `LINEAR HASH`, `KEY`,
-  `LINEAR KEY`.  An unknown strategy returns `operations is False`.
+- Each suggestion takes **one `PartitionRequest`**, built by the matching intent
+  constructor: `for_build`, `for_add`, `for_drop`, `for_split`, `for_merge`,
+  `for_retention`, `for_table_alter` or `for_table_drop`.  Field names are
+  `table`, `keys`, `definitions`, `names`, `source`, `target`, `cutoff`, `count`
+  and `mode` — no plain plan dict and no attribute/key aliases.
+- `build` takes a **core strategy clause node** — one of the eight MariaDB
+  spellings: `RANGE`, `RANGE COLUMNS`, `LIST`, `LIST COLUMNS`, `HASH`,
+  `LINEAR HASH`, `KEY`, `LINEAR KEY`.  The COLUMNS/LINEAR spellings may also
+  travel as plain words.  An unknown strategy returns `operations is False`.
 - `RANGE`/`RANGE COLUMNS` definitions use `less_than`; `LIST`/`LIST COLUMNS` use
   `in_values`; `HASH`/`KEY` use a `count`.
-- `table_drop` needs **no plan**: it returns a 2-operation chain
-  (`REMOVE PARTITIONING` then `DROP TABLE`).
+- `table_drop` **requires a table**: it returns a 2-operation chain
+  (`REMOVE PARTITIONING` then `DROP TABLE`), or `False` when the request has none.
 - `table_alter`: HASH/KEY → `COALESCE PARTITION`; RANGE/LIST → `REMOVE PARTITIONING`.
-- `retention`: one `DROP PARTITION` per RANGE definition carrying `less_than`;
-  LIST/HASH return `False`.
+- `retention` is cutoff-driven: one `DROP PARTITION` per RANGE definition whose
+  upper bound is at or below the request's `cutoff`; a missing cutoff, or a
+  LIST/HASH strategy, returns `False`.
 - `merge` is **always** `False` — MariaDB has no `MERGE PARTITION` DDL
   (`COALESCE PARTITION` is the unrelated HASH/KEY folding operation).
 
@@ -49,16 +54,16 @@ and the only SQL printed is whatever `expr.to_sql()` renders.
 
 | Scenario | What it shows |
 |----------|---------------|
-| `table_drop / no plan` | 2-op chain: `REMOVE PARTITIONING` → `DROP TABLE` |
-| `table_drop / with plan` | same chain, targeting the plan's table |
+| `table_drop / no table` | unsupported (`operations is False`: no target table) |
+| `table_drop / with table` | 2-op chain: `REMOVE PARTITIONING` → `DROP TABLE` |
 | `table_alter / HASH → COALESCE` | `ALTER TABLE ... COALESCE PARTITION` |
 | `table_alter / RANGE → REMOVE` | `ALTER TABLE ... REMOVE PARTITIONING` |
 | `add / RANGE` | `ALTER TABLE ... ADD PARTITION` |
-| `drop / explicit partition_names` | `ALTER TABLE ... DROP PARTITION` (named in plan) |
+| `drop / explicit names` | `ALTER TABLE ... DROP PARTITION` (named in the request) |
 | `drop / names from definitions` | `DROP PARTITION` (names read from definitions) |
 | `split / RANGE` | `ALTER TABLE ... REORGANIZE PARTITION ... INTO` |
 | `merge / RANGE` | always unsupported (`operations is False`) |
-| `retention / RANGE` | one `DROP PARTITION` per `less_than` definition |
+| `retention / RANGE` | one `DROP PARTITION` per definition older than the cutoff |
 | `retention / LIST` | unsupported (`operations is False`) |
 | `{add,drop,split,table_alter} / unknown strategy` | explicit unsupported tri-state |
 
