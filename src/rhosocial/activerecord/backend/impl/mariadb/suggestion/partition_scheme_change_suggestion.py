@@ -52,8 +52,52 @@ from ..expression.query_parts.partition import (
     MariaDBPartitionMaxValue,
     MariaDBPartitionValue,
 )
-from ._change_plan_common import canonical, params_of, table_for
+from ._change_plan_common import canonical, params_of, refused, table_for
 from ._common import _HASH_WORDS, _SUPPORTED, _MariaDBPartitionSuggestionBase, _word
+
+#: The point properties this answer actually consumes.
+_REQUESTED = (
+    "table_name",
+    "old_partition_declaration",
+    "new_partition_declaration",
+)
+
+#: Why an unnamed point cannot be answered.
+NO_TABLE_REASON = (
+    "The point names no table, so there is no ALTER TABLE target on which to "
+    "change the partitioning scheme."
+)
+
+#: Why partitioning cannot be removed here.
+REMOVE_PARTITIONING_UNSUPPORTED_REASON = (
+    "This dialect cannot spell REMOVE PARTITIONING, so a scheme that drops all "
+    "partitioning has no action node to build."
+)
+
+#: Why a projection cannot be read back into real partition definitions.
+PROJECTION_UNSUPPORTED_REASON = (
+    "This point's partition projection cannot be rebuilt into real partition "
+    "definitions: a bound or a definition name is missing, so any chain built "
+    "from it would invent grammar the caller never declared."
+)
+
+#: Why a HASH/KEY definition change is not an ADD/DROP chain.
+HASH_DEFINITION_UNSUPPORTED_REASON = (
+    "MariaDB has no ADD/DROP PARTITION for HASH/KEY schemes; changing their "
+    "definitions needs a table rebuild rather than an in-place partition edit."
+)
+
+#: Why a partition chain the existing suggestions refuse stays refused.
+PARTITION_CHAIN_UNSUPPORTED_REASON = (
+    "The partition action this point needs is itself refused by the node that "
+    "would build it, so no executable chain can be returned."
+)
+
+#: Why a COALESCE answer is unavailable.
+COALESCE_UNSUPPORTED_REASON = (
+    "This HASH/KEY change cannot be expressed as COALESCE PARTITION: the old "
+    "and new partition counts are not both known, or the count does not shrink."
+)
 
 #: Why a partition missing from the new scheme cannot be dropped here.
 PARTITION_REMOVAL_UNSUPPORTED_REASON = (
@@ -180,43 +224,78 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
         """
         table = table_for(self, point.table_name)
         if table is None:
-            return PartitionSchemeChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=NO_TABLE_REASON,
+                alternatives=("supply the target table name",),
+            )
         old = params_of(point.old_partition) if point.old_partition is not None else None
         new = params_of(point.new_partition) if point.new_partition is not None else None
         if old is None and new is None:
             return PartitionSchemeChangeSuggestion(operations=None)
         if new is None:
             if not getattr(self, "supports_remove_partitioning", lambda: False)():
-                return PartitionSchemeChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=REMOVE_PARTITIONING_UNSUPPORTED_REASON,
+                    alternatives=("rebuild the table without partitioning",),
+                )
             return PartitionSchemeChangeSuggestion(
                 operations=(MariaDBRemovePartitioningExpression(self, table),)
             )
         if old is None:
-            return PartitionSchemeChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=ADD_SCHEME_UNSUPPORTED_REASON,
+                alternatives=("rebuild the table with the target partitioning",),
+            )
 
         word = _word(new.get("method"))
         if word not in _SUPPORTED or _word(old.get("method")) != word:
-            return PartitionSchemeChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=REBUILD_UNSUPPORTED_REASON,
+                alternatives=("rebuild the table with the target partitioning",),
+            )
         if _key_names(old) != _key_names(new):
-            return PartitionSchemeChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=REBUILD_UNSUPPORTED_REASON,
+                alternatives=("rebuild the table with the target partitioning",),
+            )
         if canonical(point.old_partition) == canonical(point.new_partition):
             return PartitionSchemeChangeSuggestion(operations=None)
 
         old_definitions = _definitions(self, old)
         new_definitions = _definitions(self, new)
         if old_definitions is None or new_definitions is None:
-            return PartitionSchemeChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=PROJECTION_UNSUPPORTED_REASON,
+                alternatives=("carry complete partition definitions",),
+            )
 
         old_by_name = {definition.name: definition for definition in old_definitions}
         new_by_name = {definition.name: definition for definition in new_definitions}
         dropped_names = [name for name in old_by_name if name not in new_by_name]
         added_definitions = [new_by_name[name] for name in new_by_name if name not in old_by_name]
         if not dropped_names and not added_definitions:
-            return self._count_change(old, new, word, table)
+            return self._count_change(point, old, new, word, table)
         if word not in _RANGE_LIST_WORDS:
             # MariaDB has no ADD/DROP PARTITION for HASH/KEY; folding them is
             # COALESCE, handled by the count path above.
-            return PartitionSchemeChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=HASH_DEFINITION_UNSUPPORTED_REASON,
+                alternatives=("rebuild the table with the target partitioning",),
+            )
 
         operations: List[Any] = []
         if dropped_names:
@@ -226,28 +305,59 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 # decision. Dropping the missing partitions here would discard
                 # rows the point never authorized; removing a partition needs
                 # an explicit cutoff or a data-preserving migration instead.
-                return PartitionSchemeChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=PARTITION_REMOVAL_UNSUPPORTED_REASON,
+                    alternatives=(
+                        "run a cutoff-driven retention pass",
+                        "migrate the partition's rows before dropping it",
+                    ),
+                )
             retained = self.suggest_partition_retention(
                 PartitionRequest.for_retention(
                     word, table=table, definitions=old_definitions, cutoff=cutoff
                 )
             )
             if retained.operations is False or retained.operations is None:
-                return PartitionSchemeChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=PARTITION_CHAIN_UNSUPPORTED_REASON,
+                    alternatives=(
+                        "run the retention suggestion directly with the same cutoff",
+                        "migrate the partition's rows before dropping it",
+                    ),
+                )
             operations.extend(retained.operations)
         if added_definitions:
             added = self.suggest_partition_add(
                 PartitionRequest.for_add(word, table=table, definitions=added_definitions)
             )
             if added.operations is False or added.operations is None:
-                return PartitionSchemeChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=PARTITION_CHAIN_UNSUPPORTED_REASON,
+                    alternatives=("run the add-partition suggestion directly",),
+                )
             operations.extend(added.operations)
         if not operations:
-            return PartitionSchemeChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=PARTITION_CHAIN_UNSUPPORTED_REASON,
+                alternatives=("rebuild the table with the target partitioning",),
+            )
         return PartitionSchemeChangeSuggestion(operations=tuple(operations))
 
     def _count_change(
-        self, old: Dict[str, Any], new: Dict[str, Any], word: str, table: Any
+        self,
+        point: PartitionSchemeChangeSuggestion,
+        old: Dict[str, Any],
+        new: Dict[str, Any],
+        word: str,
+        table: Any,
     ) -> PartitionSchemeChangeSuggestion:
         """Reuse COALESCE when a HASH/KEY scheme has fewer partitions."""
         old_count, new_count = _count(old), _count(new)
@@ -262,15 +372,31 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 PartitionRequest.for_table_alter(word, table=table, count=delta)
             )
             if altered.operations is False or altered.operations is None:
-                return PartitionSchemeChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=PARTITION_CHAIN_UNSUPPORTED_REASON,
+                    alternatives=("run the partition table-alter suggestion directly",),
+                )
             return PartitionSchemeChangeSuggestion(operations=tuple(altered.operations))
-        return PartitionSchemeChangeSuggestion(operations=False)
+        return refused(
+            point,
+            requested=_REQUESTED,
+            reason=COALESCE_UNSUPPORTED_REASON,
+            alternatives=("rebuild the table with the target partitioning",),
+        )
 
 
 __all__ = [
     "ADD_SCHEME_UNSUPPORTED_REASON",
+    "COALESCE_UNSUPPORTED_REASON",
+    "HASH_DEFINITION_UNSUPPORTED_REASON",
     "NON_DESTRUCTIVE_EVIDENCE",
+    "NO_TABLE_REASON",
+    "PARTITION_CHAIN_UNSUPPORTED_REASON",
     "PARTITION_REMOVAL_UNSUPPORTED_REASON",
+    "PROJECTION_UNSUPPORTED_REASON",
     "REBUILD_UNSUPPORTED_REASON",
+    "REMOVE_PARTITIONING_UNSUPPORTED_REASON",
     "MariaDBPartitionSchemeChangeSuggestionMixin",
 ]

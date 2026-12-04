@@ -35,6 +35,44 @@ from ....suggestion import (
     ReturningValueType,
     follow_up_read,
 )
+from ....suggestion.definitions import suggestion_property_reports
+
+#: Every field of ``DMLReturningRequest``; an answer reports all six.
+_REQUESTED = (
+    "object_kind",
+    "primary_key",
+    "natural_key",
+    "caller_key",
+    "bulk",
+    "operation",
+)
+
+
+def _reports():
+    """One report per request field, all honoured by the selected answer."""
+    return suggestion_property_reports(_REQUESTED, _REQUESTED)
+
+
+#: Why a view is refused instead of assumed writable.
+_NOT_WRITABLE_REASON = (
+    "A view is not assumed writable; MariaDB cannot return a row with "
+    "RETURNING from a view whose writability the point does not establish."
+)
+_NOT_WRITABLE_ALTERNATIVES = (
+    "perform the write against the base table",
+    "expose an updatable view with an INSTEAD OF trigger",
+)
+_NO_RETURN_REASON = (
+    "The request carries no key the suggestion can read back by: no RETURNING "
+    "gate is open, no single generated integer key qualifies for "
+    "LAST_INSERT_ID(), and neither a natural nor a caller-supplied key was "
+    "requested."
+)
+_NO_RETURN_ALTERNATIVES = (
+    "declare a single integer database-generated primary key for LAST_INSERT_ID()",
+    "read the row back by a natural or caller-supplied key",
+    "enable INSERT ... RETURNING on MariaDB 10.5+",
+)
 
 _NOT_WRITABLE = DMLReturningSuggestion(
     writable=False,
@@ -44,6 +82,9 @@ _NOT_WRITABLE = DMLReturningSuggestion(
     value_type=ReturningValueType.NONE,
     scope=ReturningScope.NONE,
     consistency=ReturningConsistency.NONE,
+    alternatives=_NOT_WRITABLE_ALTERNATIVES,
+    reason=_NOT_WRITABLE_REASON,
+    property_reports=_reports(),
 )
 
 _NO_RETURN = DMLReturningSuggestion(
@@ -54,6 +95,9 @@ _NO_RETURN = DMLReturningSuggestion(
     value_type=ReturningValueType.NONE,
     scope=ReturningScope.NONE,
     consistency=ReturningConsistency.NONE,
+    alternatives=_NO_RETURN_ALTERNATIVES,
+    reason=_NO_RETURN_REASON,
+    property_reports=_reports(),
 )
 
 
@@ -75,6 +119,7 @@ def _returning_plan(bulk: bool) -> DMLReturningSuggestion:
         value_type=ReturningValueType.ANY,
         scope=ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE,
         consistency=ReturningConsistency.NONE,
+        property_reports=_reports(),
     )
 
 
@@ -87,6 +132,7 @@ def _last_insert_id_plan(bulk: bool) -> DMLReturningSuggestion:
         value_type=ReturningValueType.INTEGER,
         scope=ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE,
         consistency=ReturningConsistency.NONE,
+        property_reports=_reports(),
     )
 
 
@@ -107,6 +153,7 @@ def _follow_up_plan(
         scope=ReturningScope.SINGLE,
         consistency=consistency,
         follow_up=follow_up_read(key_source, timing=timing, consistency=consistency),
+        property_reports=_reports(),
     )
 
 

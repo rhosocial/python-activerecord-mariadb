@@ -19,7 +19,6 @@ from .specific_data_adapter_suggestion import MariaDBSpecificDataAdapterSuggesti
 from .specific_data_type_suggestion import MariaDBSpecificDataTypeSuggestionMixin
 from .function_suggestion import MariaDBFunctionSuggestionMixin
 from .generated_key_suggestion import MariaDBGeneratedKeySuggestionMixin
-from .generated_value_suggestion import MariaDBGeneratedValueSuggestionMixin
 from .partition_add_suggestion import MariaDBPartitionAddSuggestionMixin
 from .partition_build_suggestion import MariaDBPartitionBuildSuggestionMixin
 from .partition_drop_suggestion import MariaDBPartitionDropSuggestionMixin
@@ -50,7 +49,6 @@ __all__ = [
     "MariaDBSpecificDataTypeSuggestionMixin",
     "MariaDBFunctionSuggestionMixin",
     "MariaDBGeneratedKeySuggestionMixin",
-    "MariaDBGeneratedValueSuggestionMixin",
     "MariaDBPartitionAddSuggestionMixin",
     "MariaDBPartitionBuildSuggestionMixin",
     "MariaDBPartitionDropSuggestionMixin",

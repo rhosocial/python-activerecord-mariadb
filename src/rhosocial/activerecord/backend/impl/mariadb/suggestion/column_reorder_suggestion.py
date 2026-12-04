@@ -27,9 +27,24 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 from ....expression.statements import AlterTableStatement
 from ....expression.statements.ddl_alter import ModifyColumnAction
 from ....suggestion import ColumnReorderSuggestion
-from ._change_plan_common import one_statement, table_for
+from ._change_plan_common import one_statement, refused, table_for
 
-#: Why a name-only point (or a dialect without MODIFY COLUMN) is unaddressable.
+#: The point properties this answer actually consumes.
+_REQUESTED = ("table_name", "old_fields", "new_fields")
+
+#: Why an unnamed point cannot be answered.
+NO_TABLE_REASON = (
+    "The point names no table, so there is no ALTER TABLE target in which to "
+    "reposition a column."
+)
+
+#: Why a dialect without MODIFY COLUMN cannot answer in place.
+NO_MODIFY_COLUMN_REASON = (
+    "This dialect cannot spell MODIFY COLUMN ... FIRST|AFTER, so it cannot "
+    "reposition a column without rebuilding the table."
+)
+
+#: Why a point missing a moved column's definition is unaddressable.
 #: Kept as one statement so callers and tests can quote the evidence directly.
 UNSUPPORTED_REASON = (
     "MODIFY COLUMN ... FIRST|AFTER needs a complete ColumnDefinition with a "
@@ -84,8 +99,20 @@ class MariaDBColumnReorderSuggestionMixin:
             return ColumnReorderSuggestion(operations=None)
 
         table = table_for(self, point.table_name)
-        if table is None or not getattr(self, "supports_modify_column", lambda: False)():
-            return ColumnReorderSuggestion(operations=False)
+        if table is None:
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=NO_TABLE_REASON,
+                alternatives=("supply the target table name",),
+            )
+        if not getattr(self, "supports_modify_column", lambda: False)():
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=NO_MODIFY_COLUMN_REASON,
+                alternatives=("rebuild the table with the target column order",),
+            )
 
         fields: Dict[str, Any] = dict(point.new_fields or {})
         old_names = set(old_order)
@@ -97,7 +124,15 @@ class MariaDBColumnReorderSuggestionMixin:
                 continue
             column = fields.get(name)
             if column is None or getattr(column, "data_type", None) is None:
-                return ColumnReorderSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=UNSUPPORTED_REASON,
+                    alternatives=(
+                        "carry a complete ColumnDefinition for every moved column",
+                        "rebuild the table with the target column order",
+                    ),
+                )
             previous: Optional[str] = new_order[index - 1] if index else None
             action = ModifyColumnAction(self, column, first=previous is None, after_column=previous)
             operations.append(one_statement(self, table, action))

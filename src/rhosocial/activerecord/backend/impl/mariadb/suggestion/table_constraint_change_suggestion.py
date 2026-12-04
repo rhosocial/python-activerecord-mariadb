@@ -40,7 +40,34 @@ from ._change_plan_common import (
     name_of,
     one_statement,
     params_of,
+    refused,
     table_for,
+)
+
+#: The point properties this answer actually consumes.
+_REQUESTED = (
+    "table_name",
+    "old_constraint_declarations",
+    "new_constraint_declarations",
+)
+
+#: Why an unnamed point cannot be answered.
+NO_TABLE_REASON = (
+    "The point names no table, so there is no ALTER TABLE target on which to "
+    "drop or add a constraint."
+)
+
+#: Why a point whose additions are not supported cannot be answered.
+NO_ADD_CONSTRAINT_REASON = (
+    "This dialect cannot spell ADD CONSTRAINT, so an added constraint has no "
+    "action node to build."
+)
+
+#: Why a removed or added constraint has no real action node.
+UNSUPPORTED_CONSTRAINT_REASON = (
+    "This point cannot be expressed as a real MariaDB constraint action: the "
+    "kind, its name or its traits cannot be carried by an existing node, and "
+    "guessing either side would change the declared constraint."
 )
 
 #: The capability probe that gates adding each kind of table constraint.
@@ -247,7 +274,12 @@ class MariaDBTableConstraintChangeSuggestionMixin:
         """Return one ALTER TABLE statement per dropped then added constraint."""
         table = table_for(self, point.table_name)
         if table is None:
-            return TableConstraintChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=NO_TABLE_REASON,
+                alternatives=("supply the target table name",),
+            )
         # The live declarations keep the branch class that ``_freeze()``
         # collapses, so prefer them: an ADD can then reuse the model's own
         # ``TableConstraint`` instead of guessing PRIMARY KEY from UNIQUE.
@@ -262,18 +294,39 @@ class MariaDBTableConstraintChangeSuggestionMixin:
         if not dropped and not added:
             return TableConstraintChangeSuggestion(operations=None)
         if added and not getattr(self, "supports_add_constraint", lambda: False)():
-            return TableConstraintChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=NO_ADD_CONSTRAINT_REASON,
+                alternatives=("declare the constraint in a migration",),
+            )
 
         operations = []
         for value in dropped:
             action = _build_drop(self, value)
             if action is None:
-                return TableConstraintChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=UNSUPPORTED_CONSTRAINT_REASON,
+                    alternatives=(
+                        "drop the constraint by its exact name in a migration",
+                        "rebuild the table with the target constraints",
+                    ),
+                )
             operations.append(one_statement(self, table, action))
         for value in added:
             action = _build_add(self, value)
             if action is None:
-                return TableConstraintChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=UNSUPPORTED_CONSTRAINT_REASON,
+                    alternatives=(
+                        "declare the constraint explicitly in a migration",
+                        "rebuild the table with the target constraints",
+                    ),
+                )
             operations.append(one_statement(self, table, action))
         return TableConstraintChangeSuggestion(operations=tuple(operations))
 

@@ -22,7 +22,37 @@ from ....expression import Column
 from ....expression.objects import Index
 from ....expression.statements import AddIndexAction, DropIndexAction, IndexDefinition
 from ....suggestion import TableIndexChangeSuggestion
-from ._change_plan_common import canonical, name_of, one_statement, params_of, table_for
+from ._change_plan_common import (
+    canonical,
+    name_of,
+    one_statement,
+    params_of,
+    refused,
+    table_for,
+)
+
+#: The point properties this answer actually consumes.
+_REQUESTED = ("table_name", "old_index_declarations", "new_index_declarations")
+
+#: Why a dialect without ALTER TABLE index actions cannot answer.
+NO_INDEX_ACTIONS_REASON = (
+    "This dialect cannot spell ADD INDEX / DROP INDEX inside ALTER TABLE, so "
+    "an index change has no action node to build."
+)
+
+#: Why an unnamed point cannot be answered.
+NO_TABLE_REASON = (
+    "The point names no table, so there is no ALTER TABLE target on which to "
+    "drop or add an index."
+)
+
+#: Why an index has no real action node.
+UNSUPPORTED_INDEX_REASON = (
+    "This point cannot be expressed as a real MariaDB index action: the index "
+    "shape (UNIQUE, USING, partial, included columns, ...) or its name cannot "
+    "be carried by an existing node, and omitting any of it would change the "
+    "index's meaning."
+)
 
 #: Fields whose meaning ``AddIndexAction`` cannot carry into its clause.
 _UNRENDERABLE_ADD_FIELDS = (
@@ -120,10 +150,20 @@ class MariaDBTableIndexChangeSuggestionMixin:
     ) -> TableIndexChangeSuggestion:
         """Return one ALTER TABLE statement per dropped then added index."""
         if not getattr(self, "supports_alter_table_index_actions", lambda: False)():
-            return TableIndexChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=NO_INDEX_ACTIONS_REASON,
+                alternatives=("run CREATE INDEX / DROP INDEX outside ALTER TABLE",),
+            )
         table = table_for(self, point.table_name)
         if table is None:
-            return TableIndexChangeSuggestion(operations=False)
+            return refused(
+                point,
+                requested=_REQUESTED,
+                reason=NO_TABLE_REASON,
+                alternatives=("supply the target table name",),
+            )
         dropped, added = _diff(tuple(point.old_indexes or ()), tuple(point.new_indexes or ()))
         if not dropped and not added:
             return TableIndexChangeSuggestion(operations=None)
@@ -132,12 +172,28 @@ class MariaDBTableIndexChangeSuggestionMixin:
         for value in dropped:
             action = _drop_action(self, value)
             if action is None:
-                return TableIndexChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=UNSUPPORTED_INDEX_REASON,
+                    alternatives=(
+                        "drop the index by its exact name in a migration",
+                        "rebuild the table with the target indexes",
+                    ),
+                )
             operations.append(one_statement(self, table, action))
         for value in added:
             action = _add_action(self, value)
             if action is None:
-                return TableIndexChangeSuggestion(operations=False)
+                return refused(
+                    point,
+                    requested=_REQUESTED,
+                    reason=UNSUPPORTED_INDEX_REASON,
+                    alternatives=(
+                        "create the index with CREATE INDEX in a migration",
+                        "rebuild the table with the target indexes",
+                    ),
+                )
             operations.append(one_statement(self, table, action))
         return TableIndexChangeSuggestion(operations=tuple(operations))
 

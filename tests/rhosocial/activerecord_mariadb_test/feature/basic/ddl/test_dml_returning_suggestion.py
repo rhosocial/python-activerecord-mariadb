@@ -14,8 +14,6 @@ DELETE must read before the write because the row is gone afterwards.
 from typing import Optional, Tuple
 
 import pytest
-
-from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.suggestion import (
     DMLOperation,
     DMLReturningRequest,
@@ -32,6 +30,8 @@ from rhosocial.activerecord.backend.suggestion import (
     ReturningScope,
     ReturningValueType,
 )
+
+from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 
 _IMPLEMENTATION_MODULE = (
     "rhosocial.activerecord.backend.impl.mariadb.suggestion.dml_returning_suggestion"
@@ -336,3 +336,75 @@ def test_before_10_5_a_delete_by_a_caller_key_reads_before_the_write():
         FollowUpKeySource.PRIMARY_KEY,
         FollowUpTiming.BEFORE_WRITE,
     )
+
+
+_REQUEST_PROPERTIES = (
+    "object_kind",
+    "primary_key",
+    "natural_key",
+    "caller_key",
+    "bulk",
+    "operation",
+)
+
+
+def _assert_request_reports(suggestion: DMLReturningSuggestion) -> None:
+    """Every answer reports all six request fields, never a silent subset."""
+    assert [report.name for report in suggestion.property_reports] == list(_REQUEST_PROPERTIES)
+    assert all(report.honoured for report in suggestion.property_reports)
+
+
+def test_every_answer_covers_all_six_request_properties():
+    returning = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(
+        _request(primary_key=_pk())
+    )
+    last_insert_id = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+        _request(primary_key=_pk())
+    )
+    follow_up = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+        _request(primary_key=_pk(integer=False, generated=False), caller_key=True)
+    )
+    no_return = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+        _request(primary_key=None)
+    )
+    view = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(
+        _request(object_kind=ObjectKind.VIEW, primary_key=_pk())
+    )
+
+    for suggestion in (returning, last_insert_id, follow_up, no_return, view):
+        _assert_request_reports(suggestion)
+
+
+def test_state_separates_a_named_mechanism_from_an_absent_one():
+    valued = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(_request(primary_key=_pk()))
+    absent = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+        _request(primary_key=None)
+    )
+
+    assert valued.state == "valued"
+    assert absent.state == "absent"
+
+
+def test_a_keyless_no_return_names_its_reason_and_alternatives():
+    suggestion = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+        _request(primary_key=None)
+    )
+
+    _assert_no_return(suggestion)
+    assert suggestion.reason
+    assert "LAST_INSERT_ID" in suggestion.reason
+    assert suggestion.alternatives
+    assert any("LAST_INSERT_ID" in alternative for alternative in suggestion.alternatives)
+
+
+def test_a_view_refusal_names_its_reason_and_alternatives():
+    suggestion = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(
+        _request(object_kind=ObjectKind.VIEW, primary_key=_pk())
+    )
+
+    assert not suggestion.writable
+    assert suggestion.mechanism is ReturningMechanism.NONE
+    assert suggestion.state == "absent"
+    assert suggestion.reason
+    assert "view" in suggestion.reason.lower()
+    assert suggestion.alternatives

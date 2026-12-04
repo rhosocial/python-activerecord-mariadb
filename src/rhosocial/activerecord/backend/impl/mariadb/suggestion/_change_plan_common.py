@@ -14,11 +14,12 @@ rendered later by the dialect, in the usual expression -> formatter direction.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from dataclasses import dataclass, replace
+from typing import Any, Dict, Optional, Sequence
 
 from ....expression.objects import Table
 from ....expression.statements import AlterTableStatement
+from ....suggestion.definitions import suggestion_property_reports
 
 
 def params_of(value: Any) -> Optional[Dict[str, Any]]:
@@ -99,6 +100,31 @@ def one_statement(dialect: Any, table: Table, action: Any) -> AlterTableStatemen
     every returned operation executable on its own.
     """
     return AlterTableStatement(dialect, table, action)
+
+
+def refused(
+    point: Any,
+    *,
+    requested: Sequence[str],
+    reason: str,
+    alternatives: Sequence[str] = (),
+) -> Any:
+    """Return ``point`` with an explicit refusal and its evidence.
+
+    ``operations=False`` says the backend cannot address the change, while
+    ``reason`` says why and ``alternatives`` names the paths a caller still
+    has. ``property_reports`` records every requested point property as not
+    honoured: on an explicit refusal none of them produced an action, and each
+    entry carries the same reason so a report cannot be read as a silent hole.
+    """
+    reports = suggestion_property_reports(requested, (), {name: reason for name in requested})
+    return replace(
+        point,
+        operations=False,
+        alternatives=tuple(alternatives),
+        reason=reason,
+        property_reports=reports,
+    )
 
 
 @dataclass(frozen=True)

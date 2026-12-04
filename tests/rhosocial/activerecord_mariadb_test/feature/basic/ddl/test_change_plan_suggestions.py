@@ -793,6 +793,206 @@ def test_enriched_partition_declarations_do_not_change_the_partition_answer():
     assert answer.operations is False
 
 
+# --- refusal evidence -------------------------------------------------------
+
+
+_METHODS = {
+    "column_reorder": "suggest_column_reorder",
+    "constraint_change": "suggest_table_constraint_change",
+    "index_change": "suggest_table_index_change",
+    "partition_scheme_change": "suggest_partition_scheme_change",
+}
+
+_REQUESTED_PROPERTIES = {
+    "column_reorder": ("table_name", "old_fields", "new_fields"),
+    "constraint_change": (
+        "table_name",
+        "old_constraint_declarations",
+        "new_constraint_declarations",
+    ),
+    "index_change": ("table_name", "old_index_declarations", "new_index_declarations"),
+    "partition_scheme_change": (
+        "table_name",
+        "old_partition_declaration",
+        "new_partition_declaration",
+    ),
+}
+
+
+def _assert_refusal(answer, label):
+    """An explicit refusal names why, what else is possible, and every property."""
+    assert answer.operations is False
+    assert answer.state == "unaddressable"
+    assert answer.reason.strip(), f"{label} refused without a reason"
+    assert answer.alternatives, f"{label} refused without naming an alternative"
+    requested = _REQUESTED_PROPERTIES[label]
+    assert [report.name for report in answer.property_reports] == list(requested)
+    assert all(report.honoured is False for report in answer.property_reports)
+    assert all(report.reason == answer.reason for report in answer.property_reports)
+
+
+def test_each_change_point_refusal_reports_the_properties_it_read():
+    dialect = _dialect()
+    cases = (
+        (
+            "column_reorder",
+            ColumnReorderSuggestion(
+                old_order=("id", "created_at"),
+                new_order=("created_at", "id"),
+            ),
+        ),
+        (
+            "column_reorder",
+            ColumnReorderSuggestion(
+                table_name="events",
+                old_order=("id", "created_at"),
+                new_order=("created_at", "id"),
+                new_fields=_columns(dialect, ("created_at",)),
+            ),
+        ),
+        (
+            "constraint_change",
+            TableConstraintChangeSuggestion(
+                table_name="events",
+                new_constraints=(_freeze(_unique(dialect, "uq_created", "created_at")),),
+            ),
+        ),
+        (
+            "constraint_change",
+            TableConstraintChangeSuggestion(
+                table_name="events",
+                old_constraints=(
+                    TableConstraint(
+                        dialect,
+                        branch=TableUniqueConstraint(dialect, ["id"]),
+                    ),
+                ),
+            ),
+        ),
+        (
+            "index_change",
+            TableIndexChangeSuggestion(
+                table_name="events",
+                new_indexes=(_freeze(IndexDefinition(dialect, "uq_idx", ["id"], unique=True)),),
+            ),
+        ),
+        (
+            "index_change",
+            TableIndexChangeSuggestion(
+                new_indexes=(_freeze(IndexDefinition(dialect, "idx_id", ["id"])),),
+            ),
+        ),
+        (
+            "partition_scheme_change",
+            PartitionSchemeChangeSuggestion(
+                table_name="events", new_partition=_partition_projection(dialect)
+            ),
+        ),
+        (
+            "partition_scheme_change",
+            PartitionSchemeChangeSuggestion(
+                table_name="events",
+                old_partition=_partition_projection(dialect, "RANGE"),
+                new_partition=_partition_projection(dialect, "HASH"),
+            ),
+        ),
+        (
+            "partition_scheme_change",
+            PartitionSchemeChangeSuggestion(
+                table_name="events",
+                old_partition=_partition_projection(dialect, definitions=(object(),)),
+                new_partition=_partition_projection(
+                    dialect, definitions=(object(), _definition(dialect, "p1", 20))
+                ),
+            ),
+        ),
+        (
+            "partition_scheme_change",
+            PartitionSchemeChangeSuggestion(
+                table_name="events",
+                old_partition=_partition_projection(
+                    dialect, method="HASH", definitions=(_definition(dialect, "p0", 10),)
+                ),
+                new_partition=_partition_projection(
+                    dialect,
+                    method="HASH",
+                    definitions=(
+                        _definition(dialect, "p0", 10),
+                        _definition(dialect, "p1", 20),
+                    ),
+                ),
+            ),
+        ),
+        (
+            "partition_scheme_change",
+            PartitionSchemeChangeSuggestion(
+                table_name="events",
+                old_partition=_partition_projection(
+                    dialect,
+                    definitions=(
+                        _definition(dialect, "p0", 10),
+                        _definition(dialect, "p1", 20),
+                    ),
+                ),
+                new_partition=_partition_projection(
+                    dialect, definitions=(_definition(dialect, "p1", 20),)
+                ),
+            ),
+        ),
+    )
+    for label, point in cases:
+        answer = getattr(dialect, _METHODS[label])(point)
+        _assert_refusal(answer, label)
+
+
+def test_change_point_capability_gates_report_refusals(monkeypatch):
+    dialect = _dialect()
+    monkeypatch.setattr(dialect, "supports_modify_column", lambda: False)
+    reorder = ColumnReorderSuggestion(
+        table_name="events",
+        old_order=("id", "created_at"),
+        new_order=("created_at", "id"),
+        new_fields=_columns(dialect, ("id", "created_at")),
+    )
+    _assert_refusal(dialect.suggest_column_reorder(reorder), "column_reorder")
+
+    monkeypatch.setattr(dialect, "supports_add_constraint", lambda: False)
+    constraint = TableConstraintChangeSuggestion(
+        table_name="events", new_constraint_declarations=(_unique(dialect, "uq_new", "x"),)
+    )
+    _assert_refusal(dialect.suggest_table_constraint_change(constraint), "constraint_change")
+
+    monkeypatch.setattr(dialect, "supports_alter_table_index_actions", lambda: False)
+    index = TableIndexChangeSuggestion(
+        table_name="events",
+        new_indexes=(_freeze(IndexDefinition(dialect, "idx_new", ["x"])),),
+    )
+    _assert_refusal(dialect.suggest_table_index_change(index), "index_change")
+
+    monkeypatch.setattr(dialect, "supports_remove_partitioning", lambda: False)
+    scheme = PartitionSchemeChangeSuggestion(
+        table_name="events",
+        old_partition=_partition_projection(dialect),
+        new_partition=None,
+    )
+    _assert_refusal(dialect.suggest_partition_scheme_change(scheme), "partition_scheme_change")
+
+
+def test_a_refusal_keeps_the_point_it_was_asked_about():
+    dialect = _dialect()
+    point = ColumnReorderSuggestion(
+        table_name="events",
+        old_order=("id", "created_at"),
+        new_order=("created_at", "id"),
+        reordered_columns=("id", "created_at"),
+    )
+    answer = dialect.suggest_column_reorder(point)
+    assert answer.table_name == point.table_name
+    assert answer.old_order == point.old_order
+    assert answer.new_order == point.new_order
+    assert answer.reordered_columns == point.reordered_columns
+
+
 # --- structural safety guard ------------------------------------------------
 
 
