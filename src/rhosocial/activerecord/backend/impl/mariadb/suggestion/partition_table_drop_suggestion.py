@@ -2,31 +2,30 @@
 """MariaDB's partition table-drop suggestion.
 
 Dropping the whole table first removes partitioning where the server supports
-it, then drops the table. The plan's target table is resolved by the shared
+it, then drops the table. The request's target table is resolved by the shared
 helper; the operation chain is real expression nodes.
 """
 
-from typing import TYPE_CHECKING
-
 from ....expression import DropTableStatement
-from ....suggestion import PartitionTableDropSuggestion
+from ....suggestion import (
+    PartitionRequest,
+    PartitionTableDropSuggestion,
+    partition_property_reports,
+)
 from ..expression.operators.partition import MariaDBRemovePartitioningExpression
-from ._common import _MariaDBPartitionSuggestionBase, _properties, _table
-
-if TYPE_CHECKING:  # pragma: no cover
-    from ....expression.statements import PartitionByClause
+from ._common import _MariaDBPartitionSuggestionBase, _table
 
 
 class MariaDBPartitionTableDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Suggest dropping the whole table; unpartition first where possible."""
 
     def suggest_partition_table_drop(
-        self, strategy: "PartitionByClause", plan: object
+        self, request: PartitionRequest
     ) -> PartitionTableDropSuggestion:
         """Suggest dropping the whole table; unpartition first where possible."""
-        table = _table(self, plan)
-        reports = _properties(
-            ("table",),
+        table = _table(self, request)
+        reports = partition_property_reports(
+            request.requested,
             ["table"] if table is not None else [],
             {"table": "plan supplies no target table"},
         )

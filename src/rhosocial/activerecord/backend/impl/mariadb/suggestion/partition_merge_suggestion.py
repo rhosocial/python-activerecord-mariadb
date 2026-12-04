@@ -8,21 +8,18 @@ is already the table-alter suggestion, not a merge of adjacent RANGE/LIST
 partitions.
 """
 
-from typing import TYPE_CHECKING
-
-from ....suggestion import PartitionMergeSuggestion
-from ._common import _MariaDBPartitionSuggestionBase, _properties
-
-if TYPE_CHECKING:  # pragma: no cover
-    from ....expression.statements import PartitionByClause
+from ....suggestion import (
+    PartitionMergeSuggestion,
+    PartitionRequest,
+    partition_property_reports,
+)
+from ._common import _MariaDBPartitionSuggestionBase
 
 
 class MariaDBPartitionMergeSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Answer MariaDB's lack of ``MERGE PARTITION`` DDL explicitly."""
 
-    def suggest_partition_merge(
-        self, strategy: "PartitionByClause", plan: object
-    ) -> PartitionMergeSuggestion:
+    def suggest_partition_merge(self, request: PartitionRequest) -> PartitionMergeSuggestion:
         """MariaDB has no ``MERGE PARTITION`` DDL; answer explicit unsupported.
 
         Core's ``MergeSupport`` is the unrelated SQL MERGE DML statement. The
@@ -33,7 +30,9 @@ class MariaDBPartitionMergeSuggestionMixin(_MariaDBPartitionSuggestionBase):
         return PartitionMergeSuggestion(
             False,
             reason="MariaDB has no MERGE PARTITION DDL",
-            property_reports=_properties(
-                ("strategy",), [], {"strategy": "MERGE PARTITION is unavailable"}
+            property_reports=partition_property_reports(
+                request.requested,
+                (),
+                {name: "MERGE PARTITION is unavailable" for name in request.requested},
             ),
         )

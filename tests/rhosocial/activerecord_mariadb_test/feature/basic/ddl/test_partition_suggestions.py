@@ -8,16 +8,6 @@ expressions must be MariaDB-owned nodes that render through the dialect.
 
 import dataclasses
 
-from rhosocial.activerecord.backend.suggestion.protocols import (
-    PartitionAddSuggestionSupport,
-    PartitionBuildSuggestionSupport,
-    PartitionDropSuggestionSupport,
-    PartitionMergeSuggestionSupport,
-    PartitionRetentionSuggestionSupport,
-    PartitionSplitSuggestionSupport,
-    PartitionTableAlterSuggestionSupport,
-    PartitionTableDropSuggestionSupport,
-)
 from rhosocial.activerecord.backend.expression import (
     BaseExpression,
     Column,
@@ -34,15 +24,27 @@ from rhosocial.activerecord.backend.suggestion import (
     PartitionBuildSuggestion,
     PartitionDropSuggestion,
     PartitionMergeSuggestion,
+    PartitionRequest,
     PartitionRetentionSuggestion,
     PartitionSplitSuggestion,
     PartitionTableAlterSuggestion,
     PartitionTableDropSuggestion,
 )
+from rhosocial.activerecord.backend.suggestion.protocols import (
+    PartitionAddSuggestionSupport,
+    PartitionBuildSuggestionSupport,
+    PartitionDropSuggestionSupport,
+    PartitionMergeSuggestionSupport,
+    PartitionRetentionSuggestionSupport,
+    PartitionSplitSuggestionSupport,
+    PartitionTableAlterSuggestionSupport,
+    PartitionTableDropSuggestionSupport,
+)
 from rhosocial.activerecord.base.derivation import (
     partition_suggestion_operations,
     partition_suggestion_outcome,
 )
+
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.operators.partition import (
     MariaDBAddPartitionExpression,
@@ -64,7 +66,7 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partitio
 
 @dataclasses.dataclass(frozen=True)
 class _Plan:
-    """Minimal caller-owned plan; suggestions read it by attribute, not type."""
+    """Minimal caller-owned plan double; converted into a request by ``_request``."""
 
     table: str
     definitions: tuple
@@ -72,6 +74,7 @@ class _Plan:
     keys: tuple = ()
     partition: str = "p0"
     into: tuple = ()
+    count: int = 1
 
 
 #: (method suffix, protocol, suggestion dataclass, renderer intent)
@@ -160,9 +163,42 @@ def _strategy(dialect, word):
     return word
 
 
+def _request(name, strategy, plan):
+    """Build the explicit request for ``name`` from the plan-shaped double.
+
+    The lifecycle suggestions take one ``PartitionRequest``; this adapter copies
+    the fields each verb accepts, mapping the double's ``partition``/``into``
+    spellings onto the request's ``source``/``target``.
+    """
+    if plan is None:
+        return getattr(PartitionRequest, f"for_{name}")(strategy)
+    names = tuple(definition.name for definition in plan.definitions)
+    if name == "build":
+        return PartitionRequest.for_build(strategy, keys=plan.keys, definitions=plan.definitions)
+    if name == "add":
+        return PartitionRequest.for_add(strategy, table=plan.table, definitions=plan.definitions)
+    if name == "drop":
+        return PartitionRequest.for_drop(strategy, table=plan.table, names=names)
+    if name == "split":
+        return PartitionRequest.for_split(
+            strategy, table=plan.table, source=plan.partition, target=plan.into
+        )
+    if name == "merge":
+        return PartitionRequest.for_merge(
+            strategy, table=plan.table, source=plan.partition, target=plan.into
+        )
+    if name == "retention":
+        return PartitionRequest.for_retention(
+            strategy, table=plan.table, definitions=plan.definitions, cutoff=plan.cutoff
+        )
+    if name == "table_alter":
+        return PartitionRequest.for_table_alter(strategy, table=plan.table, count=plan.count)
+    return PartitionRequest.for_table_drop(strategy, table=plan.table)
+
+
 def _suggest(dialect, name, strategy, plan):
     node = _strategy(dialect, strategy) if isinstance(strategy, str) else strategy
-    return getattr(dialect, f"suggest_partition_{name}")(node, plan)
+    return getattr(dialect, f"suggest_partition_{name}")(_request(name, node, plan))
 
 
 def test_dialect_satisfies_all_eight_protocols():
@@ -309,7 +345,8 @@ def test_renderer_parts_collect_the_real_expressions():
     # A cutoff makes retention produce real expired-partition drops.
     plan = dataclasses.replace(_plan(dialect), cutoff=25)
     for name, _, _, intent in POINTS:
-        result = partition_suggestion_operations(dialect, intent, _strategy(dialect, "RANGE"), plan)
+        request = _request(name, _strategy(dialect, "RANGE"), plan)
+        result = partition_suggestion_operations(dialect, intent, request)
         if name == "merge":
             assert result is None
             continue
@@ -372,20 +409,38 @@ def test_unsupported_strategies_and_merge_explain_the_refusal():
 def test_every_lifecycle_answer_reports_the_properties_it_checked():
     dialect = _dialect()
     plan = _plan(dialect)
+    # The intent constructors' default ``requested`` sets, per verb.
     expected = {
-        "build": ("strategy", "keys", "definitions"),
+        "build": ("strategy", "keys", "definitions", "count"),
         "add": ("table", "definitions"),
         "drop": ("table", "names"),
         "split": ("table", "source", "target"),
         "retention": ("strategy", "cutoff", "table", "definitions"),
-        "table_alter": ("table", "strategy"),
+        "table_alter": ("table", "strategy", "count", "mode"),
         "table_drop": ("table",),
-        "merge": ("strategy",),
+        "merge": ("strategy", "table", "source", "target"),
     }
     strategy = _strategy(dialect, "RANGE")
     for name, requested in expected.items():
-        suggestion = _suggest(dialect, name, strategy, plan)
+        request = _request(name, strategy, plan)
+        assert request.requested == requested, name
+        suggestion = getattr(dialect, f"suggest_partition_{name}")(request)
         reported = {report.name for report in suggestion.property_reports}
         assert reported == set(requested), name
-        outcome = partition_suggestion_outcome(dialect, name, strategy, plan)
+        outcome = partition_suggestion_outcome(dialect, name, request)
         assert outcome.reports_cover(requested), name
+
+
+def test_property_reports_follow_a_narrowed_request():
+    """A caller-narrowed ``requested`` is reported exactly, never the default."""
+    dialect = _dialect()
+    plan = _plan(dialect)
+    narrowed = ("table", "names")
+    request = PartitionRequest.for_drop(
+        _strategy(dialect, "RANGE"),
+        table=plan.table,
+        names=tuple(definition.name for definition in plan.definitions),
+        requested=narrowed,
+    )
+    suggestion = dialect.suggest_partition_drop(request)
+    assert [report.name for report in suggestion.property_reports] == list(narrowed)

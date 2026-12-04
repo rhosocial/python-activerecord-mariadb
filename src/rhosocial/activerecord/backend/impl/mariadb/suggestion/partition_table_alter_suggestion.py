@@ -6,9 +6,11 @@ suggests REMOVE PARTITIONING. Each is gated by the corresponding server
 support probe and answers explicit ``False`` when withdrawn or unknown.
 """
 
-from typing import TYPE_CHECKING
-
-from ....suggestion import PartitionTableAlterSuggestion
+from ....suggestion import (
+    PartitionRequest,
+    PartitionTableAlterSuggestion,
+    partition_property_reports,
+)
 from ..expression.operators.partition import (
     MariaDBCoalescePartitionExpression,
     MariaDBRemovePartitioningExpression,
@@ -17,33 +19,31 @@ from ._common import (
     _HASH_WORDS,
     _count,
     _MariaDBPartitionSuggestionBase,
-    _properties,
     _table,
     _word,
 )
-
-if TYPE_CHECKING:  # pragma: no cover
-    from ....expression.statements import PartitionByClause
 
 
 class MariaDBPartitionTableAlterSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Suggest COALESCE for HASH/KEY, REMOVE PARTITIONING for RANGE/LIST."""
 
     def suggest_partition_table_alter(
-        self, strategy: "PartitionByClause", plan: object
+        self, request: PartitionRequest
     ) -> PartitionTableAlterSuggestion:
         """Suggest COALESCE for HASH/KEY, REMOVE PARTITIONING for RANGE/LIST."""
-        word = _word(strategy)
-        table = _table(self, plan)
+        word = _word(request.strategy)
+        table = _table(self, request)
         supported_word = word in _HASH_WORDS or word in (
             "RANGE",
             "RANGE COLUMNS",
             "LIST",
             "LIST COLUMNS",
         )
-        reports = _properties(
-            ("table", "strategy"),
-            (["table"] if table is not None else []) + (["strategy"] if supported_word else []),
+        reports = partition_property_reports(
+            request.requested,
+            (["table"] if table is not None else [])
+            + (["strategy"] if supported_word else [])
+            + (["count"] if word in _HASH_WORDS else []),
             {
                 "table": "plan supplies no target table",
                 "strategy": f"no in-place alteration for {word or 'this strategy'}",
@@ -61,7 +61,7 @@ class MariaDBPartitionTableAlterSuggestionMixin(_MariaDBPartitionSuggestionBase)
                     property_reports=reports,
                 )
             return PartitionTableAlterSuggestion(
-                (MariaDBCoalescePartitionExpression(self, table, _count(plan)),),
+                (MariaDBCoalescePartitionExpression(self, table, _count(request)),),
                 property_reports=reports,
             )
         if word in ("RANGE", "RANGE COLUMNS", "LIST", "LIST COLUMNS"):

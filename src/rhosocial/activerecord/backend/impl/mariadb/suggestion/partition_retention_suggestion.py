@@ -3,22 +3,23 @@
 
 Retention retires partitions *older than a cutoff*. For RANGE strategies the
 answer is one ``DROP PARTITION`` per definition whose upper bound is at or below
-the plan's cutoff. Without a cutoff the mechanism is declined (``False``): blanket
-dropping of every partition carrying a bound would delete live data, so retention
-must be bounded. A non-RANGE strategy answers ``False``; a RANGE plan whose
-partitions are all newer than the cutoff answers ``None`` (nothing to expire).
+the request's cutoff. Without a cutoff the mechanism is declined (``False``):
+blanket dropping of every partition carrying a bound would delete live data, so
+retention must be bounded. A non-RANGE strategy answers ``False``; a RANGE
+request whose partitions are all newer than the cutoff answers ``None`` (nothing
+to expire).
 """
 
-from typing import TYPE_CHECKING
-
-from ....suggestion import PartitionRetentionSuggestion
+from ....suggestion import (
+    PartitionRequest,
+    PartitionRetentionSuggestion,
+    partition_property_reports,
+)
 from ..expression.operators.partition import MariaDBDropPartitionExpression
 from ._common import (
     _RANGE_WORDS,
     _definitions,
-    _field,
     _MariaDBPartitionSuggestionBase,
-    _properties,
     _table,
     _word,
 )
@@ -37,23 +38,19 @@ def _upper_bound(definition):
     return getattr(less_than[-1], "value", None)
 
 
-if TYPE_CHECKING:  # pragma: no cover
-    from ....expression.statements import PartitionByClause
-
-
 class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Suggest one DROP PARTITION per expired RANGE definition."""
 
     def suggest_partition_retention(
-        self, strategy: "PartitionByClause", plan: object
+        self, request: PartitionRequest
     ) -> PartitionRetentionSuggestion:
         """Suggest one DROP PARTITION per RANGE definition expired by the cutoff."""
-        word = _word(strategy)
-        cutoff = _field(plan, ("cutoff", "cutoff_date", "older_than"))
-        table = _table(self, plan)
-        definitions = _definitions(plan)
-        reports = _properties(
-            ("strategy", "cutoff", "table", "definitions"),
+        word = _word(request.strategy)
+        cutoff = request.cutoff
+        table = _table(self, request)
+        definitions = _definitions(request)
+        reports = partition_property_reports(
+            request.requested,
             (["strategy"] if word in _RANGE_WORDS else [])
             + (["cutoff"] if cutoff is not None else [])
             + (["table"] if table is not None else [])

@@ -1,47 +1,45 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/suggestion/partition_build_suggestion.py
 """MariaDB's partition build suggestion.
 
-Suggests the inline ``CREATE TABLE`` ``PARTITION BY`` clause for a strategy.
-MariaDB spells eight partition words; each one is a real expression node built
-by the shared clause builder. An unsupported strategy answers explicit
-``False``.
+Suggests the inline ``CREATE TABLE`` ``PARTITION BY`` clause for a request's
+strategy. MariaDB spells eight partition words; each one is a real expression
+node built by the shared clause builder. An unsupported strategy answers
+explicit ``False``.
 """
 
-from typing import TYPE_CHECKING
-
-from ....suggestion import PartitionBuildSuggestion
+from ....suggestion import (
+    PartitionBuildSuggestion,
+    PartitionRequest,
+    partition_property_reports,
+)
 from ._common import (
+    _HASH_WORDS,
     _SUPPORTED,
     _clause,
     _count,
     _definitions,
     _keys,
-    _properties,
     _MariaDBPartitionSuggestionBase,
     _word,
 )
-
-if TYPE_CHECKING:  # pragma: no cover
-    from ....expression.statements import PartitionByClause
 
 
 class MariaDBPartitionBuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Suggest the inline ``CREATE TABLE`` partition clause."""
 
-    def suggest_partition_build(
-        self, strategy: "PartitionByClause", plan: object
-    ) -> PartitionBuildSuggestion:
-        """Suggest the inline ``CREATE TABLE`` partition clause for ``strategy``."""
-        word = _word(strategy)
-        keys = _keys(self, plan)
-        definitions = _definitions(plan)
+    def suggest_partition_build(self, request: PartitionRequest) -> PartitionBuildSuggestion:
+        """Suggest the inline ``CREATE TABLE`` partition clause for the request."""
+        word = _word(request.strategy)
+        keys = _keys(self, request)
+        definitions = _definitions(request)
         supported = word in _SUPPORTED
         keys_ok = bool(keys) or word in ("KEY", "LINEAR KEY")
-        reports = _properties(
-            ("strategy", "keys", "definitions"),
+        reports = partition_property_reports(
+            request.requested,
             (["strategy"] if supported else [])
             + (["keys"] if keys_ok else [])
-            + (["definitions"] if definitions else []),
+            + (["definitions"] if definitions else [])
+            + (["count"] if word in _HASH_WORDS else []),
             {
                 "strategy": f"unsupported partition strategy: {word or 'none'}",
                 "keys": f"no partition key supplied for {word}",
@@ -62,7 +60,7 @@ class MariaDBPartitionBuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
                 reason=f"no partition key supplied for {word}",
                 property_reports=reports,
             )
-        clause = _clause(self, word, keys, definitions, _count(plan))
+        clause = _clause(self, word, keys, definitions, _count(request))
         if clause is None:
             return PartitionBuildSuggestion(
                 False,

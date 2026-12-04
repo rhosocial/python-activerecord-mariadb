@@ -44,15 +44,15 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from ....expression.statements import PartitionDefinitionExpression
-from ....suggestion import PartitionSchemeChangeSuggestion
+from ....suggestion import PartitionRequest, PartitionSchemeChangeSuggestion
+from ..expression.operators.partition import (
+    MariaDBRemovePartitioningExpression,
+)
 from ..expression.query_parts.partition import (
     MariaDBPartitionMaxValue,
     MariaDBPartitionValue,
 )
-from ..expression.operators.partition import (
-    MariaDBRemovePartitioningExpression,
-)
-from ._change_plan_common import _PartitionPlan, canonical, params_of, table_for
+from ._change_plan_common import canonical, params_of, table_for
 from ._common import _HASH_WORDS, _SUPPORTED, _MariaDBPartitionSuggestionBase, _word
 
 #: Why a partition missing from the new scheme cannot be dropped here.
@@ -227,14 +227,18 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 # rows the point never authorized; removing a partition needs
                 # an explicit cutoff or a data-preserving migration instead.
                 return PartitionSchemeChangeSuggestion(operations=False)
-            plan = _PartitionPlan(table, old_definitions, cutoff)
-            retained = self.suggest_partition_retention(word, plan)
+            retained = self.suggest_partition_retention(
+                PartitionRequest.for_retention(
+                    word, table=table, definitions=old_definitions, cutoff=cutoff
+                )
+            )
             if retained.operations is False or retained.operations is None:
                 return PartitionSchemeChangeSuggestion(operations=False)
             operations.extend(retained.operations)
         if added_definitions:
-            plan = _PartitionPlan(table, added_definitions)
-            added = self.suggest_partition_add(word, plan)
+            added = self.suggest_partition_add(
+                PartitionRequest.for_add(word, table=table, definitions=added_definitions)
+            )
             if added.operations is False or added.operations is None:
                 return PartitionSchemeChangeSuggestion(operations=False)
             operations.extend(added.operations)
@@ -255,7 +259,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
         ):
             delta = old_count - new_count
             altered = self.suggest_partition_table_alter(
-                word, _PartitionPlan(table, (), count=delta)
+                PartitionRequest.for_table_alter(word, table=table, count=delta)
             )
             if altered.operations is False or altered.operations is None:
                 return PartitionSchemeChangeSuggestion(operations=False)

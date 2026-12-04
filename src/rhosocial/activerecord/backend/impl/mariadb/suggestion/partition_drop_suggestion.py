@@ -2,41 +2,50 @@
 """MariaDB's partition drop suggestion.
 
 Suggests ``ALTER TABLE ... DROP PARTITION`` for a supported strategy, naming
-the partitions from the plan or its definitions. An unsupported strategy (or
-withdrawn server support) answers explicit ``False``.
+the partitions from the request or its definitions. An unsupported strategy
+(or withdrawn server support) answers explicit ``False``.
 """
 
-from typing import TYPE_CHECKING
-
-from ....suggestion import PartitionDropSuggestion
+from ....suggestion import (
+    PartitionDropSuggestion,
+    PartitionRequest,
+    partition_property_reports,
+)
 from ..expression.operators.partition import MariaDBDropPartitionExpression
 from ._common import (
     _SUPPORTED,
     _definitions,
     _MariaDBPartitionSuggestionBase,
-    _names,
-    _properties,
     _table,
     _word,
 )
 
-if TYPE_CHECKING:  # pragma: no cover
-    from ....expression.statements import PartitionByClause
+
+def _names(request: PartitionRequest, definitions: tuple) -> tuple:
+    """The partitions to drop: the request's names, else its definitions'."""
+    result = []
+    for name in request.names:
+        if isinstance(name, str):
+            result.append(name)
+        elif getattr(name, "name", None):
+            result.append(name.name)
+    if result:
+        return tuple(result)
+    return tuple(definition.name for definition in definitions if getattr(definition, "name", None))
 
 
 class MariaDBPartitionDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Suggest the ``ALTER TABLE ... DROP PARTITION`` statement."""
 
-    def suggest_partition_drop(
-        self, strategy: "PartitionByClause", plan: object
-    ) -> PartitionDropSuggestion:
+    def suggest_partition_drop(self, request: PartitionRequest) -> PartitionDropSuggestion:
         """Suggest the ``ALTER TABLE ... DROP PARTITION`` statement."""
-        word = _word(strategy)
-        names = _names(plan, _definitions(plan))
-        table = _table(self, plan)
+        word = _word(request.strategy)
+        definitions = _definitions(request)
+        names = _names(request, definitions)
+        table = _table(self, request)
         supported = word in _SUPPORTED and getattr(self, "supports_drop_partition", lambda: True)()
-        reports = _properties(
-            ("table", "names"),
+        reports = partition_property_reports(
+            request.requested,
             (["table"] if table is not None else []) + (["names"] if names else []),
             {
                 "table": "plan supplies no target table",
