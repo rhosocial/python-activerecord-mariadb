@@ -23,7 +23,8 @@ separate parameter tuple, never interpolated into the SQL text.
 `AUTO_INCREMENT` is rendered on integer primary-key columns. To retrieve a
 database-generated key:
 
-- use the backend's `RETURNING` support (MariaDB 10.5+) where applicable, or
+- use the backend's `RETURNING` support where applicable (DELETE from 10.2,
+  INSERT/REPLACE from 10.5), or
 - read `QueryResult.last_insert_id`, which is backed by `LAST_INSERT_ID()`.
 
 `RETURNING` for `UPDATE` is a later addition (13.0) and is gated separately from
@@ -31,14 +32,15 @@ INSERT/DELETE/REPLACE.
 
 The dialect's `suggest_dml_returning` mirrors this split:
 
-- MariaDB 10.5+ INSERT/REPLACE → `RETURNING`; a bulk write is `PER_ROW`, so every
-  inserted row can be handed back.
+- MariaDB 10.5+ INSERT/REPLACE and 10.2+ DELETE → `RETURNING`; a bulk write is
+  `PER_ROW`, so every affected row can be handed back.
 - Older versions → `LAST_INSERT_ID` only for a single, integer,
-  database-generated key. Bulk is `FIRST_OF_BATCH`: only the first id is
-  reliable, and `first + j` is a contiguous-id assumption rather than a
-  guarantee.
+  database-generated key. Bulk is `FIRST_OF_BATCH`: the driver reports only the
+  first id, and the declared `FROM_FIRST` layout says later keys advance by the
+  session's `auto_increment_increment`. When the session step was not recorded,
+  no batch layout is declared and the caller must not derive the other keys.
 - With any other key shape, a natural or caller-supplied key gives `FOLLOW_UP`
-  (same-session read after the write); otherwise the answer is `NONE`.
+  (a read in the write's transaction); otherwise the answer is `NONE`.
 
 The answer is operation-aware, because a row is not observable at the same
 moment for every statement:
@@ -46,19 +48,22 @@ moment for every statement:
 - `INSERT` and `UPDATE` read back **after** the write: an INSERT by the key it
   has just been given (`PRIMARY_KEY` for a caller-supplied key, `NATURAL_KEY`
   for a declared natural key), an UPDATE by the predicate that selected the row
-  (`WRITE_PREDICATE`), so the `consistency` is `SAME_SESSION`.
+  (`WRITE_PREDICATE`). Every follow-up shares the write's transaction
+  (`SAME_TRANSACTION`), so the read observes the version the write produced.
 - `DELETE` reads back **before** the write: once the row is deleted no later
-  read can find it, so the plan carries `BEFORE_WRITE` and demands
-  `SAME_TRANSACTION`.
+  read can find it, so the plan carries `BEFORE_WRITE`, demands
+  `SAME_TRANSACTION`, and takes a row lock (`lock=ROW`) so another transaction
+  cannot replace the row between the read and the delete.
 - The follow-up is always a single-row `FollowUpReadPlan` (`scope=SINGLE`); a
   batch runs it once per row. It is attached only when the mechanism is
   `FOLLOW_UP` — a `RETURNING`, `LAST_INSERT_ID` or `NONE` answer never carries
   one.
 
-The version gates stay separate per operation: `INSERT`/`DELETE` `RETURNING`
-arrives at 10.5, `UPDATE RETURNING` only at 13.0 (single-table UPDATE), so a
-pre-13.0 server answers an UPDATE with `FOLLOW_UP` even while it happily
-returns INSERT rows.
+The version gates stay separate per operation: `DELETE RETURNING` arrives at
+10.2, `INSERT`/`REPLACE RETURNING` at 10.5, and `UPDATE RETURNING` only at 13.0
+(single-table UPDATE). Sharing one key would either refuse DELETE on 10.2-10.4
+or admit INSERT there, so a pre-13.0 server answers an UPDATE with `FOLLOW_UP`
+even while it happily returns INSERT and DELETE rows.
 
 See the core
 [DML write-back](https://github.com/rhosocial/python-activerecord/blob/main/docs/en_US/backend/dml_returning.md)

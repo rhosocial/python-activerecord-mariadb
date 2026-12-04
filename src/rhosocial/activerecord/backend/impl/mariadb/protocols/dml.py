@@ -81,7 +81,7 @@ class MariaDBDMLOperationSupport(Protocol):
         ...
 
     def supports_returning_for_delete(self) -> bool:
-        """Whether RETURNING is supported for DELETE (MariaDB 10.5+)."""
+        """Whether RETURNING is supported for DELETE (MariaDB 10.2+)."""
         ...
 
     def supports_returning_for_replace(self) -> bool:

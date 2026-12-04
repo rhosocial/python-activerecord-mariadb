@@ -12,7 +12,7 @@ MariaDB version-specific features:
 - INTERSECT/EXCEPT (since 10.3)
 - SEQUENCE (since 10.3)
 - System-versioned tables (since 10.3)
-- RETURNING clause (since 10.5)
+- RETURNING clause (DELETE since 10.2, INSERT/REPLACE since 10.5, UPDATE since 13.0)
 - JSON functions (since 10.2.3)
 - JSON arrow operators (since 10.2.7)
 - EXPLAIN FORMAT (since 10.6)
@@ -416,7 +416,7 @@ class MariaDBDialect(
     - INTERSECT/EXCEPT (since 10.3)
     - SEQUENCE (since 10.3)
     - System-versioned tables (since 10.3)
-    - RETURNING clause (since 10.5)
+    - RETURNING clause (DELETE since 10.2, INSERT/REPLACE since 10.5, UPDATE since 13.0)
     """
     # Answers no single capability question; holds members of finer domains.
     __capability_kind__ = "container"
@@ -486,6 +486,25 @@ class MariaDBDialect(
     def server_parameters(self) -> dict:
         """Every recorded value, keyed by its MariaDB variable name."""
         return dict(self._server_parameters)
+
+    def session_auto_increment_step(self) -> Optional[int]:
+        """The session's ``auto_increment_increment``, when it was recorded.
+
+        A batch reports one ``LAST_INSERT_ID`` value; deriving the other keys
+        needs the gap between consecutive values. The gap is session state
+        (``auto_increment_increment``), not a capability, so it is read from
+        the parameters recorded during adaptation. An unrecorded or unusable
+        value answers ``None``: the caller must not invent keys from an
+        increment it never read.
+        """
+        recorded = self._server_parameters.get("auto_increment_increment")
+        if recorded is None:
+            return None
+        try:
+            step = int(str(recorded).strip())
+        except ValueError:
+            return None
+        return step if step > 0 else None
 
     def explicit_defaults_for_timestamp(self) -> bool:
         """Whether TIMESTAMP columns hold only what a statement wrote.

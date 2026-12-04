@@ -1,8 +1,8 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/returning.py
 """MariaDB RETURNING clause mixin.
 
-MariaDB 10.5+ supports RETURNING clause for INSERT, DELETE, and REPLACE statements.
-This is a MariaDB-specific feature not available in MySQL.
+MariaDB supports RETURNING for DELETE from 10.2, and for INSERT/REPLACE from
+10.5. This is a MariaDB-specific feature not available in MySQL.
 """
 from typing import Tuple, TYPE_CHECKING
 
@@ -15,8 +15,8 @@ if TYPE_CHECKING:
 class MariaDBReturningMixin:
     """MariaDB RETURNING clause support mixin.
 
-    MariaDB 10.5+ supports RETURNING clause for INSERT, DELETE, and
-    REPLACE statements, returning data from affected rows.
+    MariaDB supports RETURNING for DELETE from 10.2, and for INSERT/REPLACE
+    from 10.5, returning data from affected rows.
 
     Features:
     - RETURNING *: Return all columns
@@ -29,11 +29,13 @@ class MariaDBReturningMixin:
     - https://mariadb.com/kb/en/replace/
 
     Version Requirements:
-    - MariaDB 10.5.0+
+    - DELETE: MariaDB 10.2.0+
+    - INSERT / REPLACE: MariaDB 10.5.0+
+    - UPDATE: MariaDB 13.0.0+
 
     Comparison with PostgreSQL:
     - PostgreSQL supports RETURNING for INSERT, UPDATE, DELETE, MERGE
-    - MariaDB supports RETURNING for INSERT, DELETE, REPLACE (not UPDATE)
+    - MariaDB supports RETURNING for INSERT, DELETE, REPLACE; UPDATE from 13.0
     - MariaDB supports RETURNING with ON DUPLICATE KEY UPDATE
 
     Example:
@@ -75,10 +77,14 @@ class MariaDBReturningMixin:
     def supports_returning_for_delete(self) -> bool:
         """Whether RETURNING is supported for DELETE.
 
+        ``DELETE ... RETURNING`` predates ``INSERT ... RETURNING``: it was
+        measured accepted from 10.2.44, so the DELETE gate must not reuse the
+        INSERT key.
+
         Returns:
-            True if MariaDB version >= 10.5.0.
+            True if MariaDB version >= 10.2.0.
         """
-        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_DELETE'])
 
     def supports_returning_for_replace(self) -> bool:
         """Whether RETURNING is supported for REPLACE.
@@ -112,8 +118,8 @@ class MariaDBReturningMixin:
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
 
     def supports_returning_delete(self) -> bool:
-        """Whether RETURNING clause is supported for DELETE."""
-        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
+        """Whether RETURNING clause is supported for DELETE (10.2+)."""
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_DELETE'])
 
     def supports_returning_update(self) -> bool:
         """Whether RETURNING clause is supported for UPDATE.

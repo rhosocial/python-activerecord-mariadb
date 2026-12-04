@@ -27,13 +27,15 @@ class MariaDBDMLOperationMixin:
     - INSERT IGNORE: Silently ignore rows that would cause errors
     - REPLACE INTO: Delete and re-insert on duplicate key
     - LOAD DATA INFILE: High-performance bulk data import
-    - RETURNING clause: Return data from affected rows (10.5+)
+    - RETURNING clause: Return data from affected rows (per statement)
 
     Version Requirements:
     - INSERT IGNORE: All MariaDB versions
     - REPLACE INTO: All MariaDB versions
     - LOAD DATA INFILE: All MariaDB versions
-    - RETURNING: MariaDB 10.5+
+    - DELETE ... RETURNING: MariaDB 10.2+
+    - INSERT / REPLACE ... RETURNING: MariaDB 10.5+
+    - UPDATE ... RETURNING: MariaDB 13.0+
     """
     # Answers no single capability question; holds members of finer domains.
     __capability_kind__ = "container"
@@ -81,12 +83,13 @@ class MariaDBDMLOperationMixin:
     def supports_returning_for_delete(self) -> bool:
         """Whether RETURNING is supported for DELETE.
 
-        MariaDB 10.5+ supports RETURNING for DELETE.
+        ``DELETE ... RETURNING`` was measured accepted from 10.2, three
+        release lines before INSERT grew the clause.
 
         Returns:
-            True if MariaDB version >= 10.5.0.
+            True if MariaDB version >= 10.2.0.
         """
-        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_DELETE'])
 
     def supports_returning_for_replace(self) -> bool:
         """Whether RETURNING is supported for REPLACE.

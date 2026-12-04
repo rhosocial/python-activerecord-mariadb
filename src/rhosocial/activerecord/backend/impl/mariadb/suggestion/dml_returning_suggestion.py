@@ -8,13 +8,17 @@ other key needs a follow-up read.
 
 A follow-up read is operation-aware: INSERT and UPDATE read after the write,
 by the key or the write predicate; DELETE must read before the write, because
-the row no longer exists afterwards.
+the row no longer exists afterwards. That pre-read takes a row lock: without
+one another transaction can replace the row between the read and the delete.
 
-The version gates are the dialect's own ``supports_returning_*``. INSERT and
-DELETE arrived in 10.5.0, while UPDATE grew its own ``RETURNING`` as late as
-13.0.0 (``RETURNING_UPDATE``), so reading the UPDATE gate for an INSERT would
-answer "no RETURNING" for every 10.5-12.x server that accepts INSERT RETURNING.
-The request never carries a version.
+Every follow-up shares the write's transaction. A read outside it could miss
+the version the write produced, so it is not a read-back at all.
+
+The version gates are the dialect's own ``supports_returning_*``, because each
+statement has its own threshold: DELETE accepts ``RETURNING`` from 10.2.0,
+INSERT/REPLACE from 10.5.0, and UPDATE only from 13.0.0 (``RETURNING_UPDATE``).
+Reading one statement's gate for another would answer "no RETURNING" for
+servers that accept it. The request never carries a version.
 """
 
 from typing import Optional
@@ -25,6 +29,7 @@ from ....suggestion import (
     DMLReturningRequest,
     DMLReturningSuggestion,
     FollowUpKeySource,
+    FollowUpLock,
     FollowUpTiming,
     ObjectKind,
     PrimaryKeyShape,
@@ -124,7 +129,20 @@ def _returning_plan(bulk: bool) -> DMLReturningSuggestion:
     )
 
 
-def _last_insert_id_plan(bulk: bool) -> DMLReturningSuggestion:
+def _last_insert_id_plan(bulk: bool, step: Optional[int]) -> DMLReturningSuggestion:
+    """The scalar plan, with a batch layout only when the step was read.
+
+    ``LAST_INSERT_ID`` reports the batch's first key. The other keys follow
+    only when consecutive values are ``step`` apart, and the step is session
+    state rather than a constant, so an unread step leaves the layout ``NONE``
+    instead of assuming 1.
+    """
+    if bulk and step is not None:
+        batch_keys = BatchKeyLayout.FROM_FIRST
+        batch_key_step = step
+    else:
+        batch_keys = BatchKeyLayout.NONE
+        batch_key_step = 1
     return DMLReturningSuggestion(
         writable=True,
         mechanism=ReturningMechanism.LAST_INSERT_ID,
@@ -133,7 +151,8 @@ def _last_insert_id_plan(bulk: bool) -> DMLReturningSuggestion:
         value_type=ReturningValueType.INTEGER,
         scope=ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE,
         consistency=ReturningConsistency.NONE,
-        batch_keys=BatchKeyLayout.FROM_FIRST if bulk else BatchKeyLayout.NONE,
+        batch_keys=batch_keys,
+        batch_key_step=batch_key_step,
         property_reports=_reports(),
     )
 
@@ -141,10 +160,8 @@ def _last_insert_id_plan(bulk: bool) -> DMLReturningSuggestion:
 def _follow_up_plan(
     key_source: FollowUpKeySource, *, timing: FollowUpTiming
 ) -> DMLReturningSuggestion:
-    consistency = (
-        ReturningConsistency.SAME_TRANSACTION
-        if timing is FollowUpTiming.BEFORE_WRITE
-        else ReturningConsistency.SAME_SESSION
+    lock = (
+        FollowUpLock.ROW if timing is FollowUpTiming.BEFORE_WRITE else FollowUpLock.NONE
     )
     return DMLReturningSuggestion(
         writable=True,
@@ -153,8 +170,13 @@ def _follow_up_plan(
         columns=ReturningColumns.ANY,
         value_type=ReturningValueType.ANY,
         scope=ReturningScope.SINGLE,
-        consistency=consistency,
-        follow_up=follow_up_read(key_source, timing=timing, consistency=consistency),
+        consistency=ReturningConsistency.SAME_TRANSACTION,
+        follow_up=follow_up_read(
+            key_source,
+            timing=timing,
+            consistency=ReturningConsistency.SAME_TRANSACTION,
+            lock=lock,
+        ),
         property_reports=_reports(),
     )
 
@@ -180,7 +202,9 @@ class MariaDBDMLReturningSuggestionMixin:
             if self.supports_returning_insert():
                 return _returning_plan(request.bulk)
             if _has_single_generated_integer_key(request.primary_key):
-                return _last_insert_id_plan(request.bulk)
+                return _last_insert_id_plan(
+                    request.bulk, self.session_auto_increment_step()
+                )
             key_source = _insert_follow_up_key(request)
             if key_source is not None:
                 return _follow_up_plan(key_source, timing=FollowUpTiming.AFTER_WRITE)

@@ -33,10 +33,11 @@ and every gate reads from it:
 |---------|-------|
 | Window functions, CTEs | 10.2 |
 | JSON functions / JSON arrows | 10.2.3 / 10.2.7 |
+| `RETURNING` for DELETE | 10.2 |
 | CHECK constraints | 10.2.1 |
 | INTERSECT / EXCEPT, sequences, system versioning | 10.3 |
 | INSTEAD OF triggers | 10.4 |
-| `RETURNING` (INSERT/DELETE/REPLACE) | 10.5 |
+| `RETURNING` for INSERT/REPLACE | 10.5 |
 | `FORMAT=JSON` for EXPLAIN, `JSON_TABLE`, `SKIP LOCKED` | 10.6 |
 | UUID data type | 10.7 |
 | `EXCHANGE PARTITION` validation | 11.4 |
@@ -46,6 +47,10 @@ and every gate reads from it:
 Two gates deliberately carry *separate* floors: `FOR UPDATE NOWAIT` (10.3) and
 `FOR UPDATE SKIP LOCKED` (10.6) are not accepted by the same server range, so a
 shared probe would have admitted statements the server rejects.
+
+`RETURNING` is split the same way per statement: DELETE at 10.2, INSERT/REPLACE
+at 10.5, and UPDATE at 13.0. One shared key would either refuse DELETE on
+10.2-10.4 or admit INSERT/UPDATE there.
 
 See [Version gates](../mariadb_specific_features/version_gates.md) for how to
 ask a probe at runtime.

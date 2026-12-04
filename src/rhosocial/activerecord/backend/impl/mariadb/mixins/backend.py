@@ -45,6 +45,12 @@ MARIADB_VERSION_BOUNDARIES = {
     'INTERSECT_EXCEPT': (10, 3, 0),
     'SEQUENCE': (10, 3, 0),
     'SYSTEM_VERSIONING': (10, 3, 0),
+    # Each statement has its own RETURNING threshold, measured on the live
+    # 10.2-13.1 grid: DELETE accepts the clause from 10.2, INSERT from 10.5,
+    # and UPDATE only from 13.0 (see ``RETURNING_UPDATE``). Reading one key
+    # for all three would either refuse DELETE on 10.2-10.4 or admit INSERT
+    # on the same servers.
+    'RETURNING_DELETE': (10, 2, 0),
     'RETURNING': (10, 5, 0),
     'EXPLAIN_FORMAT': (10, 6, 0),
     'INSTEAD_OF_TRIGGER': (10, 4, 0),

@@ -17,8 +17,14 @@ import pytest
 from rhosocial.activerecord.backend.impl.mariadb.introspection.type_parser import MariaDBTypeParser
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from rhosocial.activerecord.backend.errors import DatabaseError
-from rhosocial.activerecord.backend.expression import LockStrength
+from rhosocial.activerecord.backend.expression import (
+    Column,
+    ComparisonPredicate,
+    LockStrength,
+    Parameter,
+)
 from rhosocial.activerecord.backend.expression.query_parts import ForUpdateClause
+from rhosocial.activerecord.backend.options import DeleteOptions
 from rhosocial.activerecord.backend.impl.mariadb import dialect as dialect_mod
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.mixins import backend as backend_mixin_mod
@@ -110,6 +116,10 @@ class TestBoundaryTableIsSingleSource:
     @pytest.mark.parametrize(
         "key,expected",
         [
+            # One RETURNING threshold per statement: DELETE 10.2,
+            # INSERT/REPLACE 10.5, UPDATE 13.0.
+            ("RETURNING_DELETE", (10, 2, 0)),
+            ("RETURNING", (10, 5, 0)),
             ("RETURNING_UPDATE", (13, 0, 0)),
             ("DENY", (13, 1, 0)),
             ("IS_JSON_PREDICATE", (12, 3, 0)),
@@ -213,6 +223,26 @@ class TestUpdateReturning:
         )
         sql, _ = dialect.format_update_statement(expr)
         assert sql.endswith("RETURNING `id`")
+
+
+class TestDeleteReturning:
+    """``DELETE ... RETURNING`` arrived in MariaDB 10.2, before INSERT's 10.5."""
+
+    @pytest.mark.parametrize("version,expected", [
+        ((10, 1, 48), False),
+        ((10, 2, 44), True),
+        ((10, 4, 34), True),
+        ((10, 5, 29), True),
+        (OLD, True),
+        (RC_131, True),
+    ])
+    def test_delete_gate_is_not_the_insert_gate(self, version, expected):
+        dialect = _dialect(version)
+        assert dialect.supports_returning_delete() is expected
+        assert dialect.supports_returning_for_delete() is expected
+        # INSERT stayed at 10.5; sharing the key would admit it on 10.2-10.4.
+        assert dialect.supports_returning_insert() is (version >= (10, 5, 0))
+        assert dialect.supports_returning_for_insert() is (version >= (10, 5, 0))
 
 
 class TestJsonTableAndArrows:
@@ -680,6 +710,38 @@ class TestGatesMatchLiveServer:
             mariadb_backend.execute("DROP TABLE IF EXISTS t_gate_ret")
         # The observed behaviour above must be what the boundary table says.
         assert gate is (version >= MARIADB_VERSION_BOUNDARIES["RETURNING_UPDATE"])
+
+    def test_delete_returning_gate_matches_server(self, mariadb_backend):
+        version = _parse_version(_server_version(mariadb_backend))
+        gate = mariadb_backend.dialect.supports_returning_delete()
+        mariadb_backend.execute("DROP TABLE IF EXISTS t_gate_ret_del")
+        mariadb_backend.execute(
+            "CREATE TABLE t_gate_ret_del (id INT PRIMARY KEY, v INT)"
+        )
+        mariadb_backend.execute("INSERT INTO t_gate_ret_del VALUES (1, 10)")
+        dialect = mariadb_backend.dialect
+        where = ComparisonPredicate(
+            dialect, "=", Column(dialect, "id"), Parameter(dialect, 1)
+        )
+        options = DeleteOptions(
+            table="t_gate_ret_del", where=where, returning_columns=["id", "v"]
+        )
+        try:
+            if gate:
+                result = mariadb_backend.delete(options)
+                assert result.data == [{"id": 1, "v": 10}]
+                assert mariadb_backend.fetch_one(
+                    "SELECT COUNT(*) AS c FROM t_gate_ret_del"
+                )["c"] == 0
+            else:
+                # The formatter refuses before the statement reaches the
+                # server, which is the gate's own answer.
+                with pytest.raises(UnsupportedFeatureError):
+                    mariadb_backend.delete(options)
+        finally:
+            mariadb_backend.execute("DROP TABLE IF EXISTS t_gate_ret_del")
+        # The observed behaviour above must be what the boundary table says.
+        assert gate is (version >= MARIADB_VERSION_BOUNDARIES["RETURNING_DELETE"])
 
     def test_deny_gate_matches_server(self, mariadb_backend):
         gate = mariadb_backend.dialect.supports_deny()

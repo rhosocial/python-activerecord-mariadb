@@ -29,11 +29,11 @@ print(dialect.version_at_least((10, 6, 0)))  # JSON_TABLE, EXPLAIN FORMAT=JSON, 
 
 | Feature | Floor |
 |---------|-------|
-| Window functions, CTEs, CHECK constraints | 10.2 (CHECK: 10.2.1) |
+| Window functions, CTEs, CHECK constraints, `RETURNING` for DELETE | 10.2 (CHECK: 10.2.1) |
 | JSON functions / JSON arrows | 10.2.3 / 10.2.7 |
 | INTERSECT / EXCEPT, sequences, system versioning | 10.3 |
 | INSTEAD OF triggers | 10.4 |
-| `RETURNING` (INSERT/DELETE/REPLACE), rename-if-exists | 10.5 |
+| `RETURNING` for INSERT/REPLACE, rename-if-exists | 10.5 |
 | `FORMAT=JSON`, `JSON_TABLE`, `SKIP LOCKED` | 10.6 |
 | UUID data type | 10.7 |
 | `EXCHANGE PARTITION` validation | 11.4 |

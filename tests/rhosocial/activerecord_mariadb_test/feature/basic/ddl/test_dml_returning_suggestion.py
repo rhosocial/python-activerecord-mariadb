@@ -1,14 +1,18 @@
 # tests/rhosocial/activerecord_mariadb_test/feature/basic/ddl/test_dml_returning_suggestion.py
-"""MariaDB's DML-return suggestion, around the 10.5 and 13.0 RETURNING gates.
+"""MariaDB's DML-return suggestion, around the per-statement RETURNING gates.
 
 The suggestion answers how a write hands the affected row (or its generated
-identity) back. MariaDB 10.5.0 added ``INSERT ... RETURNING`` and
-``DELETE ... RETURNING``; ``UPDATE ... RETURNING`` waited until 13.0.0. Before
-a gate only a single-column generated integer key of an INSERT has a scalar
-answer, and anything else needs a follow-up read.
+identity) back. Each statement has its own threshold: ``DELETE ... RETURNING``
+was measured accepted from 10.2, ``INSERT ... RETURNING`` from 10.5, and
+``UPDATE ... RETURNING`` only from 13.0. Before a gate only a single-column
+generated integer key of an INSERT has a scalar answer, and anything else needs
+a follow-up read.
 
 A follow-up read is operation-aware: INSERT and UPDATE read after the write,
-DELETE must read before the write because the row is gone afterwards.
+DELETE must read before the write because the row is gone afterwards. The
+DELETE pre-read takes a row lock so another transaction cannot replace the row
+between the read and the delete; every follow-up shares the write's
+transaction, because a weaker read cannot promise the row that was written.
 """
 
 from typing import Optional, Tuple
@@ -21,6 +25,7 @@ from rhosocial.activerecord.backend.suggestion import (
     DMLReturningSuggestion,
     DMLReturningSuggestionSupport,
     FollowUpKeySource,
+    FollowUpLock,
     FollowUpTiming,
     ObjectKind,
     PrimaryKeyShape,
@@ -40,8 +45,12 @@ _IMPLEMENTATION_MODULE = (
 
 pytestmark = [pytest.mark.feature]
 
-BEFORE_RETURNING = (10, 4, 34)
-AT_RETURNING = (10, 5, 29)
+# One version on each side of a statement's own gate: DELETE 10.2,
+# INSERT 10.5, UPDATE 13.0.
+BEFORE_DELETE_RETURNING = (10, 1, 48)
+AT_DELETE_RETURNING = (10, 2, 44)
+BEFORE_INSERT_RETURNING = (10, 4, 34)
+AT_INSERT_RETURNING = (10, 5, 29)
 # An LTS release between the INSERT gate (10.5) and the UPDATE gate (13.0):
 # INSERT/DELETE RETURNING is accepted here while UPDATE RETURNING is not.
 BETWEEN_GATES = (12, 3, 3)
@@ -53,7 +62,9 @@ def _pk(
     integer: bool = True,
     generated: bool = True,
 ) -> PrimaryKeyShape:
-    return PrimaryKeyShape(columns=columns, integer=integer, database_generated=generated)
+    return PrimaryKeyShape(
+        columns=columns, integer=integer, database_generated=generated
+    )
 
 
 def _request(
@@ -80,23 +91,32 @@ def _assert_returning(suggestion: DMLReturningSuggestion, bulk: bool) -> None:
     assert suggestion.result is ReturningResult.ROW
     assert suggestion.columns is ReturningColumns.ANY
     assert suggestion.value_type is ReturningValueType.ANY
-    assert suggestion.scope is (ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE)
+    assert suggestion.scope is (
+        ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE
+    )
     assert suggestion.consistency is ReturningConsistency.NONE
     assert suggestion.follow_up is None
 
 
-def _assert_last_insert_id(suggestion: DMLReturningSuggestion, bulk: bool) -> None:
+def _assert_last_insert_id(
+    suggestion: DMLReturningSuggestion,
+    bulk: bool,
+    *,
+    batch_keys: BatchKeyLayout = BatchKeyLayout.NONE,
+    batch_key_step: int = 1,
+) -> None:
     assert suggestion.writable
     assert suggestion.mechanism is ReturningMechanism.LAST_INSERT_ID
     assert suggestion.result is ReturningResult.SCALAR
     assert suggestion.columns is ReturningColumns.PRIMARY_KEY_ONLY
     assert suggestion.value_type is ReturningValueType.INTEGER
-    assert suggestion.scope is (ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE)
+    assert suggestion.scope is (
+        ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE
+    )
     assert suggestion.consistency is ReturningConsistency.NONE
     assert suggestion.follow_up is None
-    assert suggestion.batch_keys is (
-        BatchKeyLayout.FROM_FIRST if bulk else BatchKeyLayout.NONE
-    )
+    assert suggestion.batch_keys is batch_keys
+    assert suggestion.batch_key_step == batch_key_step
 
 
 def _assert_follow_up(
@@ -104,18 +124,14 @@ def _assert_follow_up(
     key_source: FollowUpKeySource,
     timing: FollowUpTiming,
 ) -> None:
-    consistency = (
-        ReturningConsistency.SAME_TRANSACTION
-        if timing is FollowUpTiming.BEFORE_WRITE
-        else ReturningConsistency.SAME_SESSION
-    )
+    lock = FollowUpLock.ROW if timing is FollowUpTiming.BEFORE_WRITE else FollowUpLock.NONE
     assert suggestion.writable
     assert suggestion.mechanism is ReturningMechanism.FOLLOW_UP
     assert suggestion.result is ReturningResult.ROW
     assert suggestion.columns is ReturningColumns.ANY
     assert suggestion.value_type is ReturningValueType.ANY
     assert suggestion.scope is ReturningScope.SINGLE
-    assert suggestion.consistency is consistency
+    assert suggestion.consistency is ReturningConsistency.SAME_TRANSACTION
 
     plan = suggestion.follow_up
     assert plan is not None
@@ -123,7 +139,8 @@ def _assert_follow_up(
     assert plan.key_source is key_source
     assert plan.columns is ReturningColumns.ANY
     assert plan.scope is ReturningScope.SINGLE
-    assert plan.consistency is consistency
+    assert plan.consistency is ReturningConsistency.SAME_TRANSACTION
+    assert plan.lock is lock
 
 
 def _assert_no_return(suggestion: DMLReturningSuggestion) -> None:
@@ -138,17 +155,22 @@ def _assert_no_return(suggestion: DMLReturningSuggestion) -> None:
 
 
 def test_the_dialect_implements_the_protocol():
-    assert isinstance(MariaDBDialect(version=AT_RETURNING), DMLReturningSuggestionSupport)
+    dialect = MariaDBDialect(version=AT_INSERT_RETURNING)
+
+    assert isinstance(dialect, DMLReturningSuggestionSupport)
 
 
 def test_the_answer_comes_from_the_backend_suggestion_package():
-    dialect = MariaDBDialect(version=AT_RETURNING)
+    dialect = MariaDBDialect(version=AT_INSERT_RETURNING)
 
     assert dialect.suggest_dml_returning.__module__ == _IMPLEMENTATION_MODULE
     assert type(dialect).suggest_dml_returning.__module__ == _IMPLEMENTATION_MODULE
 
 
-@pytest.mark.parametrize("version", [BEFORE_RETURNING, AT_RETURNING, BETWEEN_GATES])
+@pytest.mark.parametrize(
+    "version",
+    [BEFORE_DELETE_RETURNING, BEFORE_INSERT_RETURNING, AT_INSERT_RETURNING, BETWEEN_GATES],
+)
 def test_a_view_is_not_writable_in_any_version(version):
     suggestion = MariaDBDialect(version=version).suggest_dml_returning(
         _request(object_kind=ObjectKind.VIEW, primary_key=_pk())
@@ -166,7 +188,7 @@ def test_a_view_is_not_writable_in_any_version(version):
 
 @pytest.mark.parametrize("bulk", [False, True])
 def test_at_or_after_10_5_an_insert_uses_returning(bulk):
-    dialect = MariaDBDialect(version=AT_RETURNING)
+    dialect = MariaDBDialect(version=AT_INSERT_RETURNING)
     suggestion = dialect.suggest_dml_returning(_request(primary_key=_pk(), bulk=bulk))
 
     _assert_returning(suggestion, bulk)
@@ -191,7 +213,7 @@ def test_between_the_gates_the_insert_switch_not_the_update_switch_decides(bulk)
 
 @pytest.mark.parametrize("bulk", [False, True])
 def test_before_10_5_a_generated_integer_key_uses_last_insert_id(bulk):
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(
             primary_key=_pk(integer=True, generated=True),
@@ -200,12 +222,53 @@ def test_before_10_5_a_generated_integer_key_uses_last_insert_id(bulk):
         )
     )
 
+    # No session step was recorded on this dialect, so a batch declares no
+    # derivable key layout even though LAST_INSERT_ID reports the first key.
     _assert_last_insert_id(suggestion, bulk)
+
+
+def test_a_bulk_last_insert_id_uses_the_recorded_session_step():
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
+    dialect.set_server_parameters({"auto_increment_increment": "3"})
+
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), bulk=True, operation=DMLOperation.INSERT)
+    )
+
+    _assert_last_insert_id(
+        suggestion,
+        bulk=True,
+        batch_keys=BatchKeyLayout.FROM_FIRST,
+        batch_key_step=3,
+    )
+
+
+@pytest.mark.parametrize("recorded", ["0", "-1", "not-a-number", ""])
+def test_an_unusable_recorded_step_leaves_no_batch_layout(recorded):
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
+    dialect.set_server_parameters({"auto_increment_increment": recorded})
+
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), bulk=True, operation=DMLOperation.INSERT)
+    )
+
+    _assert_last_insert_id(suggestion, bulk=True)
+
+
+def test_a_single_insert_states_no_batch_layout_even_with_a_session_step():
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
+    dialect.set_server_parameters({"auto_increment_increment": "3"})
+
+    suggestion = dialect.suggest_dml_returning(
+        _request(primary_key=_pk(), bulk=False, operation=DMLOperation.INSERT)
+    )
+
+    _assert_last_insert_id(suggestion, bulk=False)
 
 
 @pytest.mark.parametrize("bulk", [False, True])
 def test_before_10_5_a_string_key_reads_back_by_its_natural_key(bulk):
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(
             primary_key=_pk(columns=("code",), integer=False, generated=False),
@@ -225,7 +288,7 @@ def test_before_10_5_a_string_key_reads_back_by_its_natural_key(bulk):
 
 
 def test_before_10_5_a_caller_supplied_integer_key_reads_back_by_its_key():
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(
             primary_key=_pk(integer=True, generated=False),
@@ -242,7 +305,7 @@ def test_before_10_5_a_caller_supplied_integer_key_reads_back_by_its_key():
 
 
 def test_before_10_5_a_composite_key_reads_back_by_its_key():
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(
             primary_key=_pk(columns=("tenant", "code"), integer=False),
@@ -259,7 +322,7 @@ def test_before_10_5_a_composite_key_reads_back_by_its_key():
 
 
 def test_before_10_5_a_keyless_table_is_writable_without_a_return():
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(primary_key=None, operation=DMLOperation.INSERT)
     )
@@ -277,7 +340,9 @@ def test_at_or_after_13_0_an_update_uses_returning(bulk):
     _assert_returning(suggestion, bulk)
 
 
-@pytest.mark.parametrize("version", [BEFORE_RETURNING, AT_RETURNING, BETWEEN_GATES])
+@pytest.mark.parametrize(
+    "version", [BEFORE_INSERT_RETURNING, AT_INSERT_RETURNING, BETWEEN_GATES]
+)
 def test_before_13_0_an_update_reads_back_after_the_write(version):
     dialect = MariaDBDialect(version=version)
     assert not dialect.supports_returning_update()
@@ -306,9 +371,33 @@ def test_before_13_0_an_update_by_a_caller_key_reads_back_by_its_key():
     )
 
 
+@pytest.mark.parametrize(
+    "version,insert,delete",
+    [
+        (BEFORE_DELETE_RETURNING, False, False),
+        (AT_DELETE_RETURNING, False, True),
+        (BEFORE_INSERT_RETURNING, False, True),
+        (AT_INSERT_RETURNING, True, True),
+        (AT_UPDATE_RETURNING, True, True),
+    ],
+)
+def test_insert_and_delete_do_not_share_a_version_gate(version, insert, delete):
+    dialect = MariaDBDialect(version=version)
+
+    # DELETE RETURNING arrived in 10.2, INSERT only in 10.5. One shared key
+    # would either refuse DELETE on 10.2-10.4 or admit INSERT there.
+    assert dialect.supports_returning_insert() is insert
+    assert dialect.supports_returning_delete() is delete
+    assert dialect.supports_returning_for_delete() is delete
+
+
+@pytest.mark.parametrize(
+    "version",
+    [AT_DELETE_RETURNING, BEFORE_INSERT_RETURNING, AT_INSERT_RETURNING, BETWEEN_GATES],
+)
 @pytest.mark.parametrize("bulk", [False, True])
-def test_at_or_after_10_5_a_delete_uses_returning(bulk):
-    dialect = MariaDBDialect(version=AT_RETURNING)
+def test_at_or_after_10_2_a_delete_uses_returning(version, bulk):
+    dialect = MariaDBDialect(version=version)
     suggestion = dialect.suggest_dml_returning(
         _request(primary_key=_pk(), bulk=bulk, operation=DMLOperation.DELETE)
     )
@@ -316,8 +405,8 @@ def test_at_or_after_10_5_a_delete_uses_returning(bulk):
     _assert_returning(suggestion, bulk)
 
 
-def test_before_10_5_a_delete_reads_before_the_write():
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+def test_before_10_2_a_delete_reads_before_the_write_with_a_row_lock():
+    dialect = MariaDBDialect(version=BEFORE_DELETE_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(primary_key=_pk(), operation=DMLOperation.DELETE)
     )
@@ -329,8 +418,8 @@ def test_before_10_5_a_delete_reads_before_the_write():
     )
 
 
-def test_before_10_5_a_delete_by_a_caller_key_reads_before_the_write():
-    dialect = MariaDBDialect(version=BEFORE_RETURNING)
+def test_before_10_2_a_delete_by_a_caller_key_reads_before_the_write_with_a_row_lock():
+    dialect = MariaDBDialect(version=BEFORE_DELETE_RETURNING)
     suggestion = dialect.suggest_dml_returning(
         _request(primary_key=_pk(), caller_key=True, operation=DMLOperation.DELETE)
     )
@@ -354,24 +443,26 @@ _REQUEST_PROPERTIES = (
 
 def _assert_request_reports(suggestion: DMLReturningSuggestion) -> None:
     """Every answer reports all six request fields, never a silent subset."""
-    assert [report.name for report in suggestion.property_reports] == list(_REQUEST_PROPERTIES)
+    assert [report.name for report in suggestion.property_reports] == list(
+        _REQUEST_PROPERTIES
+    )
     assert all(report.honoured for report in suggestion.property_reports)
 
 
 def test_every_answer_covers_all_six_request_properties():
-    returning = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(
+    returning = MariaDBDialect(version=AT_INSERT_RETURNING).suggest_dml_returning(
         _request(primary_key=_pk())
     )
-    last_insert_id = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
-        _request(primary_key=_pk())
-    )
-    follow_up = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+    last_insert_id = MariaDBDialect(
+        version=BEFORE_INSERT_RETURNING
+    ).suggest_dml_returning(_request(primary_key=_pk()))
+    follow_up = MariaDBDialect(version=BEFORE_INSERT_RETURNING).suggest_dml_returning(
         _request(primary_key=_pk(integer=False, generated=False), caller_key=True)
     )
-    no_return = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+    no_return = MariaDBDialect(version=BEFORE_INSERT_RETURNING).suggest_dml_returning(
         _request(primary_key=None)
     )
-    view = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(
+    view = MariaDBDialect(version=AT_INSERT_RETURNING).suggest_dml_returning(
         _request(object_kind=ObjectKind.VIEW, primary_key=_pk())
     )
 
@@ -380,8 +471,10 @@ def test_every_answer_covers_all_six_request_properties():
 
 
 def test_state_separates_a_named_mechanism_from_an_absent_one():
-    valued = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(_request(primary_key=_pk()))
-    absent = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+    valued = MariaDBDialect(version=AT_INSERT_RETURNING).suggest_dml_returning(
+        _request(primary_key=_pk())
+    )
+    absent = MariaDBDialect(version=BEFORE_INSERT_RETURNING).suggest_dml_returning(
         _request(primary_key=None)
     )
 
@@ -390,7 +483,7 @@ def test_state_separates_a_named_mechanism_from_an_absent_one():
 
 
 def test_a_keyless_no_return_names_its_reason_and_alternatives():
-    suggestion = MariaDBDialect(version=BEFORE_RETURNING).suggest_dml_returning(
+    suggestion = MariaDBDialect(version=BEFORE_INSERT_RETURNING).suggest_dml_returning(
         _request(primary_key=None)
     )
 
@@ -402,7 +495,7 @@ def test_a_keyless_no_return_names_its_reason_and_alternatives():
 
 
 def test_a_view_refusal_names_its_reason_and_alternatives():
-    suggestion = MariaDBDialect(version=AT_RETURNING).suggest_dml_returning(
+    suggestion = MariaDBDialect(version=AT_INSERT_RETURNING).suggest_dml_returning(
         _request(object_kind=ObjectKind.VIEW, primary_key=_pk())
     )
 
