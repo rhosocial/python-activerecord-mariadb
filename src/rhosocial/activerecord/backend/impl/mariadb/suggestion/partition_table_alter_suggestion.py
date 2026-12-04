@@ -17,6 +17,7 @@ from ._common import (
     _HASH_WORDS,
     _count,
     _MariaDBPartitionSuggestionBase,
+    _properties,
     _table,
     _word,
 )
@@ -34,24 +35,48 @@ class MariaDBPartitionTableAlterSuggestionMixin(_MariaDBPartitionSuggestionBase)
         """Suggest COALESCE for HASH/KEY, REMOVE PARTITIONING for RANGE/LIST."""
         word = _word(strategy)
         table = _table(self, plan)
+        supported_word = word in _HASH_WORDS or word in (
+            "RANGE",
+            "RANGE COLUMNS",
+            "LIST",
+            "LIST COLUMNS",
+        )
+        reports = _properties(
+            ("table", "strategy"),
+            (["table"] if table is not None else []) + (["strategy"] if supported_word else []),
+            {
+                "table": "plan supplies no target table",
+                "strategy": f"no in-place alteration for {word or 'this strategy'}",
+            },
+        )
         if table is None:
-            return PartitionTableAlterSuggestion(False, reason="plan supplies no target table")
+            return PartitionTableAlterSuggestion(
+                False, reason="plan supplies no target table", property_reports=reports
+            )
         if word in _HASH_WORDS:
             if not getattr(self, "supports_coalesce_partition", lambda: True)():
                 return PartitionTableAlterSuggestion(
-                    False, reason="COALESCE PARTITION is unavailable on this server"
+                    False,
+                    reason="COALESCE PARTITION is unavailable on this server",
+                    property_reports=reports,
                 )
             return PartitionTableAlterSuggestion(
-                (MariaDBCoalescePartitionExpression(self, table, _count(plan)),)
+                (MariaDBCoalescePartitionExpression(self, table, _count(plan)),),
+                property_reports=reports,
             )
         if word in ("RANGE", "RANGE COLUMNS", "LIST", "LIST COLUMNS"):
             if not getattr(self, "supports_remove_partitioning", lambda: True)():
                 return PartitionTableAlterSuggestion(
-                    False, reason="REMOVE PARTITIONING is unavailable on this server"
+                    False,
+                    reason="REMOVE PARTITIONING is unavailable on this server",
+                    property_reports=reports,
                 )
             return PartitionTableAlterSuggestion(
-                (MariaDBRemovePartitioningExpression(self, table),)
+                (MariaDBRemovePartitioningExpression(self, table),),
+                property_reports=reports,
             )
         return PartitionTableAlterSuggestion(
-            False, reason=f"no in-place alteration for {word or 'this strategy'}"
+            False,
+            reason=f"no in-place alteration for {word or 'this strategy'}",
+            property_reports=reports,
         )

@@ -15,6 +15,7 @@ from ._common import (
     _definitions,
     _MariaDBPartitionSuggestionBase,
     _names,
+    _properties,
     _table,
     _word,
 )
@@ -31,14 +32,32 @@ class MariaDBPartitionDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
     ) -> PartitionDropSuggestion:
         """Suggest the ``ALTER TABLE ... DROP PARTITION`` statement."""
         word = _word(strategy)
-        if word not in _SUPPORTED or not getattr(self, "supports_drop_partition", lambda: True)():
-            return PartitionDropSuggestion(
-                False, reason=f"DROP PARTITION is unavailable for {word or 'this strategy'}"
-            )
         names = _names(plan, _definitions(plan))
         table = _table(self, plan)
+        supported = word in _SUPPORTED and getattr(self, "supports_drop_partition", lambda: True)()
+        reports = _properties(
+            ("table", "names"),
+            (["table"] if table is not None else []) + (["names"] if names else []),
+            {
+                "table": "plan supplies no target table",
+                "names": "plan names no partitions to drop",
+            },
+        )
+        if not supported:
+            return PartitionDropSuggestion(
+                False,
+                reason=f"DROP PARTITION is unavailable for {word or 'this strategy'}",
+                property_reports=reports,
+            )
         if table is None:
-            return PartitionDropSuggestion(False, reason="plan supplies no target table")
+            return PartitionDropSuggestion(
+                False, reason="plan supplies no target table", property_reports=reports
+            )
         if not names:
-            return PartitionDropSuggestion(False, reason="plan names no partitions to drop")
-        return PartitionDropSuggestion((MariaDBDropPartitionExpression(self, table, names),))
+            return PartitionDropSuggestion(
+                False, reason="plan names no partitions to drop", property_reports=reports
+            )
+        return PartitionDropSuggestion(
+            (MariaDBDropPartitionExpression(self, table, names),),
+            property_reports=reports,
+        )

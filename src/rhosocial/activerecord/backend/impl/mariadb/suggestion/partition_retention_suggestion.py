@@ -18,6 +18,7 @@ from ._common import (
     _definitions,
     _field,
     _MariaDBPartitionSuggestionBase,
+    _properties,
     _table,
     _word,
 )
@@ -48,17 +49,36 @@ class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
     ) -> PartitionRetentionSuggestion:
         """Suggest one DROP PARTITION per RANGE definition expired by the cutoff."""
         word = _word(strategy)
+        cutoff = _field(plan, ("cutoff", "cutoff_date", "older_than"))
+        table = _table(self, plan)
+        definitions = _definitions(plan)
+        reports = _properties(
+            ("strategy", "cutoff", "table", "definitions"),
+            (["strategy"] if word in _RANGE_WORDS else [])
+            + (["cutoff"] if cutoff is not None else [])
+            + (["table"] if table is not None else [])
+            + (["definitions"] if definitions else []),
+            {
+                "strategy": f"retention needs a RANGE strategy, not {word or 'none'}",
+                "cutoff": "retention needs a cutoff date",
+                "table": "plan supplies no target table",
+                "definitions": "plan supplies no partition definitions",
+            },
+        )
         if word not in _RANGE_WORDS or not getattr(self, "supports_drop_partition", lambda: True)():
             return PartitionRetentionSuggestion(
-                False, reason=f"retention needs a RANGE strategy, not {word or 'none'}"
+                False,
+                reason=f"retention needs a RANGE strategy, not {word or 'none'}",
+                property_reports=reports,
             )
-        cutoff = _field(plan, ("cutoff", "cutoff_date", "older_than"))
         if cutoff is None:
             # Retention is cutoff-driven. Dropping every bounded partition when
             # no cutoff is given would retire live data, so refuse instead.
-            return PartitionRetentionSuggestion(False, reason="retention needs a cutoff date")
+            return PartitionRetentionSuggestion(
+                False, reason="retention needs a cutoff date", property_reports=reports
+            )
         candidates = []
-        for definition in _definitions(plan):
+        for definition in definitions:
             bound = _upper_bound(definition)
             if bound is None:
                 continue
@@ -70,13 +90,15 @@ class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
             if expired:
                 candidates.append(definition)
         if not candidates:
-            return PartitionRetentionSuggestion(None)
-        table = _table(self, plan)
+            return PartitionRetentionSuggestion(None, property_reports=reports)
         if table is None:
-            return PartitionRetentionSuggestion(False, reason="plan supplies no target table")
+            return PartitionRetentionSuggestion(
+                False, reason="plan supplies no target table", property_reports=reports
+            )
         return PartitionRetentionSuggestion(
             tuple(
                 MariaDBDropPartitionExpression(self, table, (definition.name,))
                 for definition in candidates
-            )
+            ),
+            property_reports=reports,
         )

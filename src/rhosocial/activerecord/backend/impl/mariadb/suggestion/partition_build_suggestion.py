@@ -16,6 +16,7 @@ from ._common import (
     _count,
     _definitions,
     _keys,
+    _properties,
     _MariaDBPartitionSuggestionBase,
     _word,
 )
@@ -32,16 +33,40 @@ class MariaDBPartitionBuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
     ) -> PartitionBuildSuggestion:
         """Suggest the inline ``CREATE TABLE`` partition clause for ``strategy``."""
         word = _word(strategy)
-        if word not in _SUPPORTED:
-            return PartitionBuildSuggestion(
-                False, reason=f"unsupported partition strategy: {word or 'none'}"
-            )
         keys = _keys(self, plan)
+        definitions = _definitions(plan)
+        supported = word in _SUPPORTED
+        keys_ok = bool(keys) or word in ("KEY", "LINEAR KEY")
+        reports = _properties(
+            ("strategy", "keys", "definitions"),
+            (["strategy"] if supported else [])
+            + (["keys"] if keys_ok else [])
+            + (["definitions"] if definitions else []),
+            {
+                "strategy": f"unsupported partition strategy: {word or 'none'}",
+                "keys": f"no partition key supplied for {word}",
+                "definitions": f"no partition definitions supplied for {word}",
+            },
+        )
+        if not supported:
+            return PartitionBuildSuggestion(
+                False,
+                reason=f"unsupported partition strategy: {word or 'none'}",
+                property_reports=reports,
+            )
         if not keys and word not in ("KEY", "LINEAR KEY"):
             # HASH/RANGE/LIST need a key from the caller. Inventing one would
             # declare a partition on a column nobody asked for.
-            return PartitionBuildSuggestion(False, reason=f"no partition key supplied for {word}")
-        clause = _clause(self, word, keys, _definitions(plan), _count(plan))
+            return PartitionBuildSuggestion(
+                False,
+                reason=f"no partition key supplied for {word}",
+                property_reports=reports,
+            )
+        clause = _clause(self, word, keys, definitions, _count(plan))
         if clause is None:
-            return PartitionBuildSuggestion(False, reason=f"cannot build a {word} clause")
-        return PartitionBuildSuggestion((clause,))
+            return PartitionBuildSuggestion(
+                False,
+                reason=f"cannot build a {word} clause",
+                property_reports=reports,
+            )
+        return PartitionBuildSuggestion((clause,), property_reports=reports)

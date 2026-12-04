@@ -11,7 +11,7 @@ partitions.
 from typing import TYPE_CHECKING
 
 from ....suggestion import PartitionMergeSuggestion
-from ._common import _MariaDBPartitionSuggestionBase
+from ._common import _MariaDBPartitionSuggestionBase, _properties
 
 if TYPE_CHECKING:  # pragma: no cover
     from ....expression.statements import PartitionByClause
@@ -30,4 +30,10 @@ class MariaDBPartitionMergeSuggestionMixin(_MariaDBPartitionSuggestionBase):
         which is already the table-alter suggestion -- it is not a merge of two
         adjacent RANGE/LIST partitions, so merge is unconditionally false.
         """
-        return PartitionMergeSuggestion(False, reason="MariaDB has no MERGE PARTITION DDL")
+        return PartitionMergeSuggestion(
+            False,
+            reason="MariaDB has no MERGE PARTITION DDL",
+            property_reports=_properties(
+                ("strategy",), [], {"strategy": "MERGE PARTITION is unavailable"}
+            ),
+        )

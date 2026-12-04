@@ -39,7 +39,10 @@ from rhosocial.activerecord.backend.suggestion import (
     PartitionTableAlterSuggestion,
     PartitionTableDropSuggestion,
 )
-from rhosocial.activerecord.base.derivation import partition_suggestion_operations
+from rhosocial.activerecord.base.derivation import (
+    partition_suggestion_operations,
+    partition_suggestion_outcome,
+)
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.operators.partition import (
     MariaDBAddPartitionExpression,
@@ -306,9 +309,7 @@ def test_renderer_parts_collect_the_real_expressions():
     # A cutoff makes retention produce real expired-partition drops.
     plan = dataclasses.replace(_plan(dialect), cutoff=25)
     for name, _, _, intent in POINTS:
-        result = partition_suggestion_operations(
-            dialect, intent, _strategy(dialect, "RANGE"), plan
-        )
+        result = partition_suggestion_operations(dialect, intent, _strategy(dialect, "RANGE"), plan)
         if name == "merge":
             assert result is None
             continue
@@ -366,3 +367,25 @@ def test_unsupported_strategies_and_merge_explain_the_refusal():
     no_cutoff = _suggest(dialect, "retention", "RANGE", plan)
     assert no_cutoff.operations is False
     assert "cutoff" in no_cutoff.reason
+
+
+def test_every_lifecycle_answer_reports_the_properties_it_checked():
+    dialect = _dialect()
+    plan = _plan(dialect)
+    expected = {
+        "build": ("strategy", "keys", "definitions"),
+        "add": ("table", "definitions"),
+        "drop": ("table", "names"),
+        "split": ("table", "source", "target"),
+        "retention": ("strategy", "cutoff", "table", "definitions"),
+        "table_alter": ("table", "strategy"),
+        "table_drop": ("table",),
+        "merge": ("strategy",),
+    }
+    strategy = _strategy(dialect, "RANGE")
+    for name, requested in expected.items():
+        suggestion = _suggest(dialect, name, strategy, plan)
+        reported = {report.name for report in suggestion.property_reports}
+        assert reported == set(requested), name
+        outcome = partition_suggestion_outcome(dialect, name, strategy, plan)
+        assert outcome.reports_cover(requested), name

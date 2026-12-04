@@ -15,6 +15,7 @@ from ._common import (
     _SUPPORTED,
     _field,
     _MariaDBPartitionSuggestionBase,
+    _properties,
     _table,
     _word,
 )
@@ -31,22 +32,43 @@ class MariaDBPartitionSplitSuggestionMixin(_MariaDBPartitionSuggestionBase):
     ) -> PartitionSplitSuggestion:
         """Suggest the ``ALTER TABLE ... REORGANIZE PARTITION ... INTO`` statement."""
         word = _word(strategy)
-        if (
-            word not in _SUPPORTED
-            or not getattr(self, "supports_reorganize_partition", lambda: True)()
-        ):
-            return PartitionSplitSuggestion(
-                False, reason=f"REORGANIZE PARTITION is unavailable for {word or 'this strategy'}"
-            )
         table = _table(self, plan)
-        if table is None:
-            return PartitionSplitSuggestion(False, reason="plan supplies no target table")
         target = _field(plan, ("partition", "partition_name", "source", "target"))
         into = _field(plan, ("into", "splits", "new_definitions"))
-        if not isinstance(target, str) or not target.strip():
-            return PartitionSplitSuggestion(False, reason="plan names no partition to split")
+        supported = (
+            word in _SUPPORTED and getattr(self, "supports_reorganize_partition", lambda: True)()
+        )
+        has_source = isinstance(target, str) and bool(target.strip())
+        reports = _properties(
+            ("table", "source", "target"),
+            (["table"] if table is not None else [])
+            + (["source"] if has_source else [])
+            + (["target"] if into else []),
+            {
+                "table": "plan supplies no target table",
+                "source": "plan names no partition to split",
+                "target": "plan supplies no target definitions",
+            },
+        )
+        if not supported:
+            return PartitionSplitSuggestion(
+                False,
+                reason=f"REORGANIZE PARTITION is unavailable for {word or 'this strategy'}",
+                property_reports=reports,
+            )
+        if table is None:
+            return PartitionSplitSuggestion(
+                False, reason="plan supplies no target table", property_reports=reports
+            )
+        if not has_source:
+            return PartitionSplitSuggestion(
+                False, reason="plan names no partition to split", property_reports=reports
+            )
         if not into:
-            return PartitionSplitSuggestion(False, reason="plan supplies no target definitions")
+            return PartitionSplitSuggestion(
+                False, reason="plan supplies no target definitions", property_reports=reports
+            )
         return PartitionSplitSuggestion(
-            (MariaDBReorganizePartitionExpression(self, table, target, tuple(into)),)
+            (MariaDBReorganizePartitionExpression(self, table, target, tuple(into)),),
+            property_reports=reports,
         )

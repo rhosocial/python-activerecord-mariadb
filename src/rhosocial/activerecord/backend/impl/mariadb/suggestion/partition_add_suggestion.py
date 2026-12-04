@@ -14,6 +14,7 @@ from ..expression.operators.partition import MariaDBAddPartitionExpression
 from ._common import (
     _SUPPORTED,
     _definitions,
+    _properties,
     _MariaDBPartitionSuggestionBase,
     _table,
     _word,
@@ -31,14 +32,32 @@ class MariaDBPartitionAddSuggestionMixin(_MariaDBPartitionSuggestionBase):
     ) -> PartitionAddSuggestion:
         """Suggest the ``ALTER TABLE ... ADD PARTITION`` statement."""
         word = _word(strategy)
-        if word not in _SUPPORTED or not getattr(self, "supports_add_partition", lambda: True)():
-            return PartitionAddSuggestion(
-                False, reason=f"ADD PARTITION is unavailable for {word or 'this strategy'}"
-            )
         table = _table(self, plan)
         definitions = _definitions(plan)
+        supported = word in _SUPPORTED and getattr(self, "supports_add_partition", lambda: True)()
+        reports = _properties(
+            ("table", "definitions"),
+            (["table"] if table is not None else []) + (["definitions"] if definitions else []),
+            {
+                "table": "plan supplies no target table",
+                "definitions": "plan supplies no partition definitions",
+            },
+        )
+        if not supported:
+            return PartitionAddSuggestion(
+                False,
+                reason=f"ADD PARTITION is unavailable for {word or 'this strategy'}",
+                property_reports=reports,
+            )
         if table is None:
-            return PartitionAddSuggestion(False, reason="plan supplies no target table")
+            return PartitionAddSuggestion(
+                False, reason="plan supplies no target table", property_reports=reports
+            )
         if not definitions:
-            return PartitionAddSuggestion(False, reason="plan supplies no partition definitions")
-        return PartitionAddSuggestion((MariaDBAddPartitionExpression(self, table, definitions),))
+            return PartitionAddSuggestion(
+                False, reason="plan supplies no partition definitions", property_reports=reports
+            )
+        return PartitionAddSuggestion(
+            (MariaDBAddPartitionExpression(self, table, definitions),),
+            property_reports=reports,
+        )

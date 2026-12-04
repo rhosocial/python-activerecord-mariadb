@@ -19,10 +19,11 @@ method's dedicated imports. Behaviour is unchanged by the split.
 
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
 
 from ....expression import Column
 from ....expression.objects import Table
+from ....suggestion.definitions import partition_property_reports
 from ..expression.query_parts.partition import (
     MariaDBPartitionByHash,
     MariaDBPartitionByKey,
@@ -82,6 +83,15 @@ def _field(plan: object, names: Sequence[str], default: Any = None) -> Any:
         if value is not None:
             return value
     return default
+
+
+def _properties(
+    requested: Sequence[str],
+    honoured: Sequence[str],
+    reasons: Optional[Mapping[str, str]] = None,
+):
+    """Build one report per requested plan property, in request order."""
+    return partition_property_reports(requested, honoured, reasons)
 
 
 def _table(dialect: Any, plan: object) -> Optional[Table]:
