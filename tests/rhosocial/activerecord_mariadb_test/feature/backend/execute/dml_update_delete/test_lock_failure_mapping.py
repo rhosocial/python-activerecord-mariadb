@@ -30,11 +30,9 @@ from rhosocial.activerecord.backend.suggestion import (
     FollowUpReadPlan,
     FollowUpTiming,
     ReturningColumns,
-    ReturningConsistency,
     ReturningMechanism,
     ReturningResult,
     ReturningScope,
-    ReturningValueType,
 )
 from rhosocial.activerecord.base import FieldProxy
 from rhosocial.activerecord.field import IntegerPKMixin
@@ -195,15 +193,10 @@ def test_a_held_row_makes_a_delete_report_a_lock_error(
         mechanism=ReturningMechanism.FOLLOW_UP,
         result=ReturningResult.ROW,
         columns=ReturningColumns.ANY,
-        value_type=ReturningValueType.ANY,
         scope=ReturningScope.SINGLE,
-        consistency=ReturningConsistency.SAME_TRANSACTION,
         follow_up=FollowUpReadPlan(
             timing=FollowUpTiming.BEFORE_WRITE,
             key_source=FollowUpKeySource.PRIMARY_KEY,
-            columns=ReturningColumns.ANY,
-            scope=ReturningScope.SINGLE,
-            consistency=ReturningConsistency.SAME_TRANSACTION,
             lock=FollowUpLock.ROW,
         ),
     )

@@ -34,11 +34,9 @@ from ....suggestion import (
     ObjectKind,
     PrimaryKeyShape,
     ReturningColumns,
-    ReturningConsistency,
     ReturningMechanism,
     ReturningResult,
     ReturningScope,
-    ReturningValueType,
     follow_up_read,
 )
 from ....suggestion.definitions import suggestion_property_reports
@@ -85,9 +83,7 @@ _NOT_WRITABLE = DMLReturningSuggestion(
     mechanism=ReturningMechanism.NONE,
     result=ReturningResult.NONE,
     columns=ReturningColumns.NONE,
-    value_type=ReturningValueType.NONE,
     scope=ReturningScope.NONE,
-    consistency=ReturningConsistency.NONE,
     alternatives=_NOT_WRITABLE_ALTERNATIVES,
     reason=_NOT_WRITABLE_REASON,
     property_reports=_reports(),
@@ -98,9 +94,7 @@ _NO_RETURN = DMLReturningSuggestion(
     mechanism=ReturningMechanism.NONE,
     result=ReturningResult.NONE,
     columns=ReturningColumns.NONE,
-    value_type=ReturningValueType.NONE,
     scope=ReturningScope.NONE,
-    consistency=ReturningConsistency.NONE,
     alternatives=_NO_RETURN_ALTERNATIVES,
     reason=_NO_RETURN_REASON,
     property_reports=_reports(),
@@ -119,12 +113,10 @@ def _has_single_generated_integer_key(
 def _returning_plan(bulk: bool) -> DMLReturningSuggestion:
     return DMLReturningSuggestion(
         writable=True,
-        mechanism=ReturningMechanism.RETURNING,
+        mechanism=ReturningMechanism.IMMEDIATE,
         result=ReturningResult.ROW,
         columns=ReturningColumns.ANY,
-        value_type=ReturningValueType.ANY,
         scope=ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE,
-        consistency=ReturningConsistency.NONE,
         property_reports=_reports(),
     )
 
@@ -145,12 +137,10 @@ def _last_insert_id_plan(bulk: bool, step: Optional[int]) -> DMLReturningSuggest
         batch_key_step = 1
     return DMLReturningSuggestion(
         writable=True,
-        mechanism=ReturningMechanism.LAST_INSERT_ID,
+        mechanism=ReturningMechanism.IMMEDIATE,
         result=ReturningResult.SCALAR,
-        columns=ReturningColumns.PRIMARY_KEY_ONLY,
-        value_type=ReturningValueType.INTEGER,
-        scope=ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE,
-        consistency=ReturningConsistency.NONE,
+        columns=ReturningColumns.KEY_ONLY,
+        scope=ReturningScope.BATCH_SCALAR if bulk else ReturningScope.SINGLE,
         batch_keys=batch_keys,
         batch_key_step=batch_key_step,
         property_reports=_reports(),
@@ -168,13 +158,10 @@ def _follow_up_plan(
         mechanism=ReturningMechanism.FOLLOW_UP,
         result=ReturningResult.ROW,
         columns=ReturningColumns.ANY,
-        value_type=ReturningValueType.ANY,
         scope=ReturningScope.SINGLE,
-        consistency=ReturningConsistency.SAME_TRANSACTION,
         follow_up=follow_up_read(
             key_source,
             timing=timing,
-            consistency=ReturningConsistency.SAME_TRANSACTION,
             lock=lock,
         ),
         property_reports=_reports(),

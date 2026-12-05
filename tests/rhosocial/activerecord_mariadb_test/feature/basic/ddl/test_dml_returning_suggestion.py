@@ -30,11 +30,9 @@ from rhosocial.activerecord.backend.suggestion import (
     ObjectKind,
     PrimaryKeyShape,
     ReturningColumns,
-    ReturningConsistency,
     ReturningMechanism,
     ReturningResult,
     ReturningScope,
-    ReturningValueType,
 )
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
@@ -87,14 +85,12 @@ def _request(
 
 def _assert_returning(suggestion: DMLReturningSuggestion, bulk: bool) -> None:
     assert suggestion.writable
-    assert suggestion.mechanism is ReturningMechanism.RETURNING
+    assert suggestion.mechanism is ReturningMechanism.IMMEDIATE
     assert suggestion.result is ReturningResult.ROW
     assert suggestion.columns is ReturningColumns.ANY
-    assert suggestion.value_type is ReturningValueType.ANY
     assert suggestion.scope is (
         ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE
     )
-    assert suggestion.consistency is ReturningConsistency.NONE
     assert suggestion.follow_up is None
 
 
@@ -106,14 +102,12 @@ def _assert_last_insert_id(
     batch_key_step: int = 1,
 ) -> None:
     assert suggestion.writable
-    assert suggestion.mechanism is ReturningMechanism.LAST_INSERT_ID
+    assert suggestion.mechanism is ReturningMechanism.IMMEDIATE
     assert suggestion.result is ReturningResult.SCALAR
-    assert suggestion.columns is ReturningColumns.PRIMARY_KEY_ONLY
-    assert suggestion.value_type is ReturningValueType.INTEGER
+    assert suggestion.columns is ReturningColumns.KEY_ONLY
     assert suggestion.scope is (
-        ReturningScope.FIRST_OF_BATCH if bulk else ReturningScope.SINGLE
+        ReturningScope.BATCH_SCALAR if bulk else ReturningScope.SINGLE
     )
-    assert suggestion.consistency is ReturningConsistency.NONE
     assert suggestion.follow_up is None
     assert suggestion.batch_keys is batch_keys
     assert suggestion.batch_key_step == batch_key_step
@@ -129,17 +123,12 @@ def _assert_follow_up(
     assert suggestion.mechanism is ReturningMechanism.FOLLOW_UP
     assert suggestion.result is ReturningResult.ROW
     assert suggestion.columns is ReturningColumns.ANY
-    assert suggestion.value_type is ReturningValueType.ANY
     assert suggestion.scope is ReturningScope.SINGLE
-    assert suggestion.consistency is ReturningConsistency.SAME_TRANSACTION
 
     plan = suggestion.follow_up
     assert plan is not None
     assert plan.timing is timing
     assert plan.key_source is key_source
-    assert plan.columns is ReturningColumns.ANY
-    assert plan.scope is ReturningScope.SINGLE
-    assert plan.consistency is ReturningConsistency.SAME_TRANSACTION
     assert plan.lock is lock
 
 
@@ -148,9 +137,7 @@ def _assert_no_return(suggestion: DMLReturningSuggestion) -> None:
     assert suggestion.mechanism is ReturningMechanism.NONE
     assert suggestion.result is ReturningResult.NONE
     assert suggestion.columns is ReturningColumns.NONE
-    assert suggestion.value_type is ReturningValueType.NONE
     assert suggestion.scope is ReturningScope.NONE
-    assert suggestion.consistency is ReturningConsistency.NONE
     assert suggestion.follow_up is None
 
 
@@ -180,9 +167,7 @@ def test_a_view_is_not_writable_in_any_version(version):
     assert suggestion.mechanism is ReturningMechanism.NONE
     assert suggestion.result is ReturningResult.NONE
     assert suggestion.columns is ReturningColumns.NONE
-    assert suggestion.value_type is ReturningValueType.NONE
     assert suggestion.scope is ReturningScope.NONE
-    assert suggestion.consistency is ReturningConsistency.NONE
     assert suggestion.follow_up is None
 
 
