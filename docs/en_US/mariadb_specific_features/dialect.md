@@ -68,6 +68,16 @@ The version gates stay separate per operation: `DELETE RETURNING` arrives at
 or admit INSERT there, so a pre-13.0 server answers an UPDATE with `FOLLOW_UP`
 even while it happily returns INSERT and DELETE rows.
 
+An answer that returns neither a row nor a key is an explicit refusal, not a
+silent `none`: `writable=False` names a view that is not assumed writable, and
+`mechanism=NONE` names a writable object with no read-back route. Either way
+`alternatives` names the mechanism kind a caller still has -- writing through
+the view's base table (`WRITABLE_OBJECT`), supplying a key (`SUPPLY_KEY`),
+reading the row back separately (`FOLLOW_UP_READ`), or a newer server
+(`NEWER_VERSION`). The words stay in `reason`, so a historical caller that
+compared the old free text still matches, because each member is a `str`-Enum
+whose value is that same word.
+
 See the core
 [DML write-back](https://github.com/rhosocial/python-activerecord/blob/main/docs/en_US/backend/dml_returning.md)
 chapter for the full decision flow.

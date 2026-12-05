@@ -12,6 +12,10 @@ has no slot for UNIQUE, USING, partial or included columns; silently omitting
 any of them would change the index's meaning, so such an addition is refused
 rather than downgraded. ``DROP INDEX IF EXISTS`` is likewise only used when the
 dialect's probe allows it.
+
+A refusal names its mechanism in ``alternatives`` with a ``ChangePointFallback``
+kind -- the closed vocabulary an operator-facing caller can act on -- and the
+prose that named the concrete path stays in ``reason``.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from typing import Any, List, Optional, Tuple
 from ....expression import Column
 from ....expression.objects import Index
 from ....expression.statements import AddIndexAction, DropIndexAction, IndexDefinition
-from ....suggestion import TableIndexChangeSuggestion
+from ....suggestion import ChangePointFallback, TableIndexChangeSuggestion
 from ._change_plan_common import (
     canonical,
     name_of,
@@ -37,13 +41,14 @@ _REQUESTED = ("table_name", "old_index_declarations", "new_index_declarations")
 #: Why a dialect without ALTER TABLE index actions cannot answer.
 NO_INDEX_ACTIONS_REASON = (
     "This dialect cannot spell ADD INDEX / DROP INDEX inside ALTER TABLE, so "
-    "an index change has no action node to build."
+    "an index change has no action node to build. Run CREATE INDEX / DROP "
+    "INDEX outside ALTER TABLE instead."
 )
 
 #: Why an unnamed point cannot be answered.
 NO_TABLE_REASON = (
     "The point names no table, so there is no ALTER TABLE target on which to "
-    "drop or add an index."
+    "drop or add an index. Supply the target table name to get an answer."
 )
 
 #: Why an index has no real action node.
@@ -51,7 +56,9 @@ UNSUPPORTED_INDEX_REASON = (
     "This point cannot be expressed as a real MariaDB index action: the index "
     "shape (UNIQUE, USING, partial, included columns, ...) or its name cannot "
     "be carried by an existing node, and omitting any of it would change the "
-    "index's meaning."
+    "index's meaning. Drop the index by its exact name in a migration and "
+    "create the index with CREATE INDEX in a migration, or rebuild the table "
+    "with the target indexes."
 )
 
 #: Fields whose meaning ``AddIndexAction`` cannot carry into its clause.
@@ -154,7 +161,7 @@ class MariaDBTableIndexChangeSuggestionMixin:
                 point,
                 requested=_REQUESTED,
                 reason=NO_INDEX_ACTIONS_REASON,
-                alternatives=("run CREATE INDEX / DROP INDEX outside ALTER TABLE",),
+                alternatives=(ChangePointFallback.SEPARATE_STATEMENT,),
             )
         table = table_for(self, point.table_name)
         if table is None:
@@ -162,7 +169,7 @@ class MariaDBTableIndexChangeSuggestionMixin:
                 point,
                 requested=_REQUESTED,
                 reason=NO_TABLE_REASON,
-                alternatives=("supply the target table name",),
+                alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
         dropped, added = _diff(tuple(point.old_indexes or ()), tuple(point.new_indexes or ()))
         if not dropped and not added:
@@ -177,8 +184,8 @@ class MariaDBTableIndexChangeSuggestionMixin:
                     requested=_REQUESTED,
                     reason=UNSUPPORTED_INDEX_REASON,
                     alternatives=(
-                        "drop the index by its exact name in a migration",
-                        "rebuild the table with the target indexes",
+                        ChangePointFallback.MIGRATION,
+                        ChangePointFallback.REBUILD,
                     ),
                 )
             operations.append(one_statement(self, table, action))
@@ -190,8 +197,8 @@ class MariaDBTableIndexChangeSuggestionMixin:
                     requested=_REQUESTED,
                     reason=UNSUPPORTED_INDEX_REASON,
                     alternatives=(
-                        "create the index with CREATE INDEX in a migration",
-                        "rebuild the table with the target indexes",
+                        ChangePointFallback.SEPARATE_STATEMENT,
+                        ChangePointFallback.REBUILD,
                     ),
                 )
             operations.append(one_statement(self, table, action))

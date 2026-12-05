@@ -21,6 +21,7 @@ import pytest
 from rhosocial.activerecord.backend.suggestion import (
     BatchKeyLayout,
     DMLOperation,
+    DMLReturningFallback,
     DMLReturningRequest,
     DMLReturningSuggestion,
     DMLReturningSuggestionSupport,
@@ -60,9 +61,7 @@ def _pk(
     integer: bool = True,
     generated: bool = True,
 ) -> PrimaryKeyShape:
-    return PrimaryKeyShape(
-        columns=columns, integer=integer, database_generated=generated
-    )
+    return PrimaryKeyShape(columns=columns, integer=integer, database_generated=generated)
 
 
 def _request(
@@ -88,9 +87,7 @@ def _assert_returning(suggestion: DMLReturningSuggestion, bulk: bool) -> None:
     assert suggestion.mechanism is ReturningMechanism.IMMEDIATE
     assert suggestion.result is ReturningResult.ROW
     assert suggestion.columns is ReturningColumns.ANY
-    assert suggestion.scope is (
-        ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE
-    )
+    assert suggestion.scope is (ReturningScope.PER_ROW if bulk else ReturningScope.SINGLE)
     assert suggestion.follow_up is None
 
 
@@ -105,9 +102,7 @@ def _assert_last_insert_id(
     assert suggestion.mechanism is ReturningMechanism.IMMEDIATE
     assert suggestion.result is ReturningResult.SCALAR
     assert suggestion.columns is ReturningColumns.KEY_ONLY
-    assert suggestion.scope is (
-        ReturningScope.BATCH_SCALAR if bulk else ReturningScope.SINGLE
-    )
+    assert suggestion.scope is (ReturningScope.BATCH_SCALAR if bulk else ReturningScope.SINGLE)
     assert suggestion.follow_up is None
     assert suggestion.batch_keys is batch_keys
     assert suggestion.batch_key_step == batch_key_step
@@ -325,9 +320,7 @@ def test_at_or_after_13_0_an_update_uses_returning(bulk):
     _assert_returning(suggestion, bulk)
 
 
-@pytest.mark.parametrize(
-    "version", [BEFORE_INSERT_RETURNING, AT_INSERT_RETURNING, BETWEEN_GATES]
-)
+@pytest.mark.parametrize("version", [BEFORE_INSERT_RETURNING, AT_INSERT_RETURNING, BETWEEN_GATES])
 def test_before_13_0_an_update_reads_back_after_the_write(version):
     dialect = MariaDBDialect(version=version)
     assert not dialect.supports_returning_update()
@@ -428,9 +421,7 @@ _REQUEST_PROPERTIES = (
 
 def _assert_request_reports(suggestion: DMLReturningSuggestion) -> None:
     """Every answer reports all six request fields, never a silent subset."""
-    assert [report.name for report in suggestion.property_reports] == list(
-        _REQUEST_PROPERTIES
-    )
+    assert [report.name for report in suggestion.property_reports] == list(_REQUEST_PROPERTIES)
     assert all(report.honoured for report in suggestion.property_reports)
 
 
@@ -438,9 +429,9 @@ def test_every_answer_covers_all_six_request_properties():
     returning = MariaDBDialect(version=AT_INSERT_RETURNING).suggest_dml_returning(
         _request(primary_key=_pk())
     )
-    last_insert_id = MariaDBDialect(
-        version=BEFORE_INSERT_RETURNING
-    ).suggest_dml_returning(_request(primary_key=_pk()))
+    last_insert_id = MariaDBDialect(version=BEFORE_INSERT_RETURNING).suggest_dml_returning(
+        _request(primary_key=_pk())
+    )
     follow_up = MariaDBDialect(version=BEFORE_INSERT_RETURNING).suggest_dml_returning(
         _request(primary_key=_pk(integer=False, generated=False), caller_key=True)
     )
@@ -475,8 +466,15 @@ def test_a_keyless_no_return_names_its_reason_and_alternatives():
     _assert_no_return(suggestion)
     assert suggestion.reason
     assert "LAST_INSERT_ID" in suggestion.reason
-    assert suggestion.alternatives
-    assert any("LAST_INSERT_ID" in alternative for alternative in suggestion.alternatives)
+    # A refusal names the mechanism kind, and the prose survives in the reason.
+    assert suggestion.alternatives == (
+        DMLReturningFallback.SUPPLY_KEY,
+        DMLReturningFallback.FOLLOW_UP_READ,
+        DMLReturningFallback.NEWER_VERSION,
+    )
+    assert "Declare a single integer database-generated primary key" in suggestion.reason
+    assert "read the row back by a natural or caller-supplied key" in suggestion.reason
+    assert "enable INSERT ... RETURNING on MariaDB 10.5+" in suggestion.reason
 
 
 def test_a_view_refusal_names_its_reason_and_alternatives():
@@ -489,4 +487,26 @@ def test_a_view_refusal_names_its_reason_and_alternatives():
     assert suggestion.state == "absent"
     assert suggestion.reason
     assert "view" in suggestion.reason.lower()
-    assert suggestion.alternatives
+    # Writing through the view's base table is the one route the object allows.
+    assert suggestion.alternatives == (DMLReturningFallback.WRITABLE_OBJECT,) * 2
+    assert "Perform the write against the base table" in suggestion.reason
+    assert "updatable view with an INSTEAD OF trigger" in suggestion.reason
+
+
+def test_a_refusal_only_names_enumerated_fallbacks():
+    """Every DML-return refusal stays inside the closed fallback vocabulary."""
+    dialect = MariaDBDialect(version=BEFORE_INSERT_RETURNING)
+    for request in (
+        # No key at all: no mechanism can hand the row back.
+        _request(primary_key=None),
+        _request(primary_key=None, natural_key=False, caller_key=False, bulk=True),
+        # A view is not assumed writable, in any version.
+        _request(object_kind=ObjectKind.VIEW, primary_key=None),
+        _request(object_kind=ObjectKind.VIEW, primary_key=_pk()),
+    ):
+        suggestion = dialect.suggest_dml_returning(request)
+        assert suggestion.state == "absent", request.object_kind
+        assert suggestion.alternatives
+        assert all(
+            isinstance(alternative, DMLReturningFallback) for alternative in suggestion.alternatives
+        )
