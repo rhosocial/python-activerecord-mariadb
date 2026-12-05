@@ -10,9 +10,10 @@ A RANGE/LIST request may additionally carry a ``subpartition`` declaration; the
 backend's own ``SUBPARTITION BY`` node is then appended to the parent clause.
 The gates are MariaDB's grammar and its capability probe: only a RANGE/LIST
 parent has a ``SUBPARTITION BY`` slot, only a server that reports
-subpartitioning can take one, and the clause node renders exactly one key
-expression. A request that asks for subpartitioning without one of those
-answers explicit ``False`` rather than a node the dialect would reject.
+subpartitioning can take one, and the declaration must name at least one key
+(the node renders the whole column list). A request that asks for
+subpartitioning without one of those answers explicit ``False`` rather than a
+node the dialect would reject.
 """
 
 from typing import Any, Optional
@@ -44,9 +45,10 @@ def _subpartition_refusal(
     """Why the request's subpartition cannot be appended, or ``None`` if it can.
 
     MariaDB spells ``SUBPARTITION BY`` only after a RANGE or LIST parent, only
-    on a server that reports subpartitioning, and the clause node carries one
-    key expression. Refusing here keeps an unusable declaration from becoming
-    a node that raises when the caller renders it.
+    on a server that reports subpartitioning, and the clause node needs at
+    least one key expression (it renders the whole column list). Refusing here
+    keeps an unusable declaration from becoming a node that raises when the
+    caller renders it.
     """
     if spec is None:
         return None
@@ -54,8 +56,8 @@ def _subpartition_refusal(
         return f"subpartitioning needs a RANGE or LIST parent, not {word or 'this strategy'}"
     if not getattr(dialect, "supports_subpartitioning", lambda: True)():
         return "this server does not support subpartitioning"
-    if len(keys) != 1:
-        return "a subpartition clause needs exactly one key expression"
+    if not keys:
+        return "a subpartition clause needs at least one key column"
     return None
 
 

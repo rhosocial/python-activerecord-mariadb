@@ -127,6 +127,7 @@ class MariaDBSubpartitionClause(BaseExpression):
         strategy: MariaDBSubpartitionStrategy,
         *,
         expression: Optional[BaseExpression] = None,
+        keys: Optional[Sequence[BaseExpression]] = None,
         count: Optional[int] = None,
         definitions: Optional[Sequence[SubpartitionDefinitionExpression]] = None,
     ):
@@ -138,15 +139,23 @@ class MariaDBSubpartitionClause(BaseExpression):
             # Collect only: an unrecognised word is carried as the word it is,
             # and the formatter refuses it by name at render time.
             self.strategy = word
-        self.expression = expression
+        collected = (
+            list(keys)
+            if keys is not None
+            else ([expression] if expression is not None else [])
+        )
+        self.keys = tuple(collected)
+        self.expression = self.keys[0] if self.keys else None
         self.count = count
         self.definitions = list(definitions) if definitions else None
 
     def check_renderable(self) -> None:
         """The clause needs a column list and a positive subpartition count."""
-        if not isinstance(self.expression, BaseExpression):
+        if not self.keys or not all(
+            isinstance(item, BaseExpression) for item in self.keys
+        ):
             raise TypeError(
-                f"{type(self).__name__} requires an expression (column list), got "
+                f"{type(self).__name__} requires a key expression (column list), got "
                 f"{type(self.expression).__name__}"
             )
         if self.count is not None and (not isinstance(self.count, int) or self.count <= 0):
