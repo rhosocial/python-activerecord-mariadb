@@ -19,6 +19,10 @@ statement has its own threshold: DELETE accepts ``RETURNING`` from 10.2.0,
 INSERT/REPLACE from 10.5.0, and UPDATE only from 13.0.0 (``RETURNING_UPDATE``).
 Reading one statement's gate for another would answer "no RETURNING" for
 servers that accept it. The request never carries a version.
+
+A refusal names its mechanism in ``alternatives`` with a
+``DMLReturningFallback`` kind -- the closed vocabulary an operator-facing caller
+can act on -- and the prose that named the concrete path stays in ``reason``.
 """
 
 from typing import Optional
@@ -26,6 +30,7 @@ from typing import Optional
 from ....suggestion import (
     BatchKeyLayout,
     DMLOperation,
+    DMLReturningFallback,
     DMLReturningRequest,
     DMLReturningSuggestion,
     FollowUpKeySource,
@@ -60,22 +65,28 @@ def _reports():
 #: Why a view is refused instead of assumed writable.
 _NOT_WRITABLE_REASON = (
     "A view is not assumed writable; MariaDB cannot return a row with "
-    "RETURNING from a view whose writability the point does not establish."
+    "RETURNING from a view whose writability the point does not establish. "
+    "Perform the write against the base table, or expose an updatable view "
+    "with an INSTEAD OF trigger."
 )
+#: Two routes, one mechanism kind: the base table, or a view made updatable.
+#: Both spell what each one is in the reason above.
 _NOT_WRITABLE_ALTERNATIVES = (
-    "perform the write against the base table",
-    "expose an updatable view with an INSTEAD OF trigger",
+    DMLReturningFallback.WRITABLE_OBJECT,
+    DMLReturningFallback.WRITABLE_OBJECT,
 )
 _NO_RETURN_REASON = (
     "The request carries no key the suggestion can read back by: no RETURNING "
     "gate is open, no single generated integer key qualifies for "
     "LAST_INSERT_ID(), and neither a natural nor a caller-supplied key was "
-    "requested."
+    "requested. Declare a single integer database-generated primary key for "
+    "LAST_INSERT_ID(), read the row back by a natural or caller-supplied key, "
+    "or enable INSERT ... RETURNING on MariaDB 10.5+."
 )
 _NO_RETURN_ALTERNATIVES = (
-    "declare a single integer database-generated primary key for LAST_INSERT_ID()",
-    "read the row back by a natural or caller-supplied key",
-    "enable INSERT ... RETURNING on MariaDB 10.5+",
+    DMLReturningFallback.SUPPLY_KEY,
+    DMLReturningFallback.FOLLOW_UP_READ,
+    DMLReturningFallback.NEWER_VERSION,
 )
 
 _NOT_WRITABLE = DMLReturningSuggestion(

@@ -32,7 +32,9 @@ from rhosocial.activerecord.backend.expression.statements.ddl_alter import Modif
 from rhosocial.activerecord.backend.expression.statements.ddl_partition import PartitionClause
 from rhosocial.activerecord.backend.expression.types import IntegerType
 from rhosocial.activerecord.backend.suggestion import (
+    ChangePointFallback,
     ColumnReorderSuggestion,
+    PartitionFallback,
     PartitionRequest,
     PartitionSchemeChangeSuggestion,
     PartitionStrategy,
@@ -57,6 +59,12 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partitio
     MariaDBPartitionValue,
 )
 from rhosocial.activerecord.backend.impl.mariadb.suggestion.column_reorder_suggestion import (
+    NO_MODIFY_COLUMN_REASON as REORDER_NO_MODIFY_COLUMN_REASON,
+)
+from rhosocial.activerecord.backend.impl.mariadb.suggestion.column_reorder_suggestion import (
+    NO_TABLE_REASON as REORDER_NO_TABLE_REASON,
+)
+from rhosocial.activerecord.backend.impl.mariadb.suggestion.column_reorder_suggestion import (
     UNSUPPORTED_REASON as REORDER_REASON,
 )
 from rhosocial.activerecord.backend.impl.mariadb.suggestion.partition_scheme_change_suggestion import (
@@ -67,6 +75,22 @@ from rhosocial.activerecord.backend.impl.mariadb.suggestion.partition_scheme_cha
 )
 from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_constraint_change_suggestion import (
     AMBIGUOUS_BRANCH_REASON,
+    NO_ADD_CONSTRAINT_REASON,
+)
+from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_constraint_change_suggestion import (
+    NO_TABLE_REASON as CONSTRAINT_NO_TABLE_REASON,
+)
+from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_constraint_change_suggestion import (
+    UNSUPPORTED_CONSTRAINT_REASON,
+)
+from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_index_change_suggestion import (
+    NO_INDEX_ACTIONS_REASON,
+)
+from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_index_change_suggestion import (
+    NO_TABLE_REASON as INDEX_NO_TABLE_REASON,
+)
+from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_index_change_suggestion import (
+    UNSUPPORTED_INDEX_REASON,
 )
 
 
@@ -151,6 +175,12 @@ def test_column_reorder_is_explicitly_unaddressable():
     answer = dialect.suggest_column_reorder(point)
     assert answer.operations is False
     assert answer.state == "unaddressable"
+    # A refusal names the mechanism kind, and the prose survives in the reason.
+    assert answer.alternatives == (
+        ChangePointFallback.SUPPLY_DECLARATION,
+        ChangePointFallback.REBUILD,
+    )
+    assert answer.reason == REORDER_REASON
 
 
 def test_column_reorder_refusal_evidence_is_the_missing_column_definition():
@@ -239,6 +269,13 @@ def test_column_reorder_without_a_definition_for_a_moved_column_is_refused():
     answer = _reorder(dialect, ("id", "created_at"), ("created_at", "id"), fields)
     assert answer.operations is False
     assert answer.state == "unaddressable"
+    assert answer.alternatives == (
+        ChangePointFallback.SUPPLY_DECLARATION,
+        ChangePointFallback.REBUILD,
+    )
+    # The prose that named both concrete paths stays in the reason.
+    assert "Carry a complete ColumnDefinition" in answer.reason
+    assert "rebuild the table with the target column order" in answer.reason
 
 
 def test_column_reorder_with_no_position_change_is_absent():
@@ -336,12 +373,16 @@ def test_constraint_kinds_mariDB_has_no_add_node_for_are_refused():
         branch=TableExcludeConstraint(dialect, ["id"]),
         name="ex_id",
     )
-    assert (
-        dialect.suggest_table_constraint_change(
-            TableConstraintChangeSuggestion(table_name="events", new_constraints=(exclude,))
-        ).operations
-        is False
+    refused = dialect.suggest_table_constraint_change(
+        TableConstraintChangeSuggestion(table_name="events", new_constraints=(exclude,))
     )
+    assert refused.operations is False
+    assert refused.alternatives == (
+        ChangePointFallback.MIGRATION,
+        ChangePointFallback.REBUILD,
+    )
+    assert "declare the constraint explicitly in a migration" in refused.reason
+    assert "rebuild the table with the target constraints" in refused.reason
 
     frozen_check = _projection(
         dialect,
@@ -350,12 +391,15 @@ def test_constraint_kinds_mariDB_has_no_add_node_for_are_refused():
             "branch": _projection(dialect, {"condition": _freeze("id > 0")}),
         },
     )
-    assert (
-        dialect.suggest_table_constraint_change(
-            TableConstraintChangeSuggestion(table_name="events", new_constraints=(frozen_check,))
-        ).operations
-        is False
+    refused = dialect.suggest_table_constraint_change(
+        TableConstraintChangeSuggestion(table_name="events", new_constraints=(frozen_check,))
     )
+    assert refused.operations is False
+    assert refused.alternatives == (
+        ChangePointFallback.MIGRATION,
+        ChangePointFallback.REBUILD,
+    )
+    assert "declare the constraint explicitly in a migration" in refused.reason
 
 
 def test_constraint_traits_mariDB_cannot_spell_are_refused():
@@ -364,12 +408,15 @@ def test_constraint_traits_mariDB_cannot_spell_are_refused():
         dialect, branch=TableUniqueConstraint(dialect, ["id"]), name="uq_id", deferrable=True
     )
     assert dialect.supports_deferrable_constraint() is False
-    assert (
-        dialect.suggest_table_constraint_change(
-            TableConstraintChangeSuggestion(table_name="events", new_constraints=(deferrable,))
-        ).operations
-        is False
+    refused = dialect.suggest_table_constraint_change(
+        TableConstraintChangeSuggestion(table_name="events", new_constraints=(deferrable,))
     )
+    assert refused.operations is False
+    assert refused.alternatives == (
+        ChangePointFallback.MIGRATION,
+        ChangePointFallback.REBUILD,
+    )
+    assert refused.reason == UNSUPPORTED_CONSTRAINT_REASON
 
 
 def test_no_constraint_change_returns_none():
@@ -550,6 +597,13 @@ def test_unique_index_add_is_refused_because_add_index_action_ignores_unique():
     # silently downgrade a unique index to a plain one.
     sql, _ = AddIndexAction(dialect, IndexDefinition(dialect, "x", ["id"], unique=True)).to_sql()
     assert sql == "ADD INDEX `x` (`id`)"
+    assert answer.alternatives == (
+        ChangePointFallback.SEPARATE_STATEMENT,
+        ChangePointFallback.REBUILD,
+    )
+    assert answer.reason == UNSUPPORTED_INDEX_REASON
+    assert "create the index with CREATE INDEX in a migration" in answer.reason
+    assert "rebuild the table with the target indexes" in answer.reason
 
 
 def test_drop_index_if_exists_follows_the_dialect_probe():
@@ -581,6 +635,9 @@ def test_index_change_is_gated_by_alter_table_index_actions(monkeypatch):
         )
     )
     assert answer.operations is False
+    assert answer.alternatives == (ChangePointFallback.SEPARATE_STATEMENT,)
+    assert answer.reason == NO_INDEX_ACTIONS_REASON
+    assert "Run CREATE INDEX / DROP INDEX outside ALTER TABLE" in answer.reason
 
 
 def test_enriched_index_declarations_do_not_change_the_index_answer():
@@ -821,6 +878,14 @@ _REQUESTED_PROPERTIES = {
     ),
 }
 
+#: The closed ``alternatives`` vocabulary each point speaks.
+_ALTERNATIVE_TYPES = {
+    "column_reorder": ChangePointFallback,
+    "constraint_change": ChangePointFallback,
+    "index_change": ChangePointFallback,
+    "partition_scheme_change": PartitionFallback,
+}
+
 
 def _assert_refusal(answer, label):
     """An explicit refusal names why, what else is possible, and every property."""
@@ -828,6 +893,11 @@ def _assert_refusal(answer, label):
     assert answer.state == "unaddressable"
     assert answer.reason.strip(), f"{label} refused without a reason"
     assert answer.alternatives, f"{label} refused without naming an alternative"
+    # ``alternatives`` is a closed vocabulary; a refusal never names free text.
+    fallback = _ALTERNATIVE_TYPES[label]
+    assert all(
+        isinstance(alternative, fallback) for alternative in answer.alternatives
+    ), f"{label} named an alternative outside the enumerated vocabulary"
     requested = _REQUESTED_PROPERTIES[label]
     assert [report.name for report in answer.property_reports] == list(requested)
     assert all(report.honoured is False for report in answer.property_reports)
@@ -957,7 +1027,11 @@ def test_change_point_capability_gates_report_refusals(monkeypatch):
         new_order=("created_at", "id"),
         new_fields=_columns(dialect, ("id", "created_at")),
     )
-    _assert_refusal(dialect.suggest_column_reorder(reorder), "column_reorder")
+    refused = dialect.suggest_column_reorder(reorder)
+    assert refused.alternatives == (ChangePointFallback.REBUILD,)
+    assert refused.reason == REORDER_NO_MODIFY_COLUMN_REASON
+    assert "Rebuild the table with the target column order" in REORDER_NO_MODIFY_COLUMN_REASON
+    _assert_refusal(refused, "column_reorder")
 
     monkeypatch.setattr(dialect, "supports_add_constraint", lambda: False)
     constraint = TableConstraintChangeSuggestion(
@@ -994,6 +1068,100 @@ def test_a_refusal_keeps_the_point_it_was_asked_about():
     assert answer.old_order == point.old_order
     assert answer.new_order == point.new_order
     assert answer.reordered_columns == point.reordered_columns
+
+
+def test_an_unnamed_point_names_the_supply_field_fallback():
+    """A missing table name is a missing named fact, not a rebuild."""
+    dialect = _dialect()
+    for answer, label, reason in (
+        (
+            dialect.suggest_column_reorder(
+                ColumnReorderSuggestion(
+                    old_order=("id", "created_at"), new_order=("created_at", "id")
+                )
+            ),
+            "column_reorder",
+            REORDER_NO_TABLE_REASON,
+        ),
+        (
+            dialect.suggest_table_constraint_change(
+                TableConstraintChangeSuggestion(
+                    new_constraint_declarations=(_unique(dialect, "uq_new", "x"),)
+                )
+            ),
+            "constraint_change",
+            CONSTRAINT_NO_TABLE_REASON,
+        ),
+        (
+            dialect.suggest_table_index_change(
+                TableIndexChangeSuggestion(
+                    new_indexes=(_freeze(IndexDefinition(dialect, "idx_new", ["x"])),)
+                )
+            ),
+            "index_change",
+            INDEX_NO_TABLE_REASON,
+        ),
+    ):
+        assert answer.operations is False, label
+        assert answer.alternatives == (ChangePointFallback.SUPPLY_FIELD,), label
+        assert answer.reason == reason, label
+        assert "Supply the target table name" in reason, label
+
+
+def test_an_unrenderable_drop_names_the_migration_fallback():
+    """A drop the node set cannot render points at a migration step."""
+    dialect = _dialect()
+    # DROP INDEX needs a name, and ``IF EXISTS`` only when the dialect allows it.
+    nameless = _freeze(IndexDefinition(dialect, "", ["id"]))
+    answer = dialect.suggest_table_index_change(
+        TableIndexChangeSuggestion(table_name="events", old_indexes=(nameless,))
+    )
+    assert answer.operations is False
+    assert answer.alternatives == (ChangePointFallback.MIGRATION, ChangePointFallback.REBUILD)
+    assert "Drop the index by its exact name in a migration" in answer.reason
+    assert "create the index with CREATE INDEX in a migration" in answer.reason
+    assert "rebuild the table with the target indexes" in answer.reason
+
+    # A FOREIGN KEY removal below the DROP CONSTRAINT floor has no node at all.
+    reference = _projection(
+        dialect,
+        {
+            "name": "fk_x",
+            "branch": _projection(
+                dialect,
+                {
+                    "columns": ["x"],
+                    "references": [
+                        _projection(dialect, {"name": "others"}),
+                        ["id"],
+                    ],
+                },
+            ),
+        },
+    )
+    old_floor = _dialect(version=(10, 2, 0))
+    assert old_floor.supports_drop_constraint() is False
+    answer = old_floor.suggest_table_constraint_change(
+        TableConstraintChangeSuggestion(table_name="events", old_constraints=(reference,))
+    )
+    assert answer.operations is False
+    assert answer.alternatives == (ChangePointFallback.MIGRATION, ChangePointFallback.REBUILD)
+    assert "Drop the constraint by its exact name in a migration" in answer.reason
+    assert "rebuild the table with the target constraints" in answer.reason
+
+
+def test_a_constraint_add_the_dialect_cannot_spell_is_refused(monkeypatch):
+    dialect = _dialect()
+    monkeypatch.setattr(dialect, "supports_add_constraint", lambda: False)
+    answer = dialect.suggest_table_constraint_change(
+        TableConstraintChangeSuggestion(
+            table_name="events", new_constraint_declarations=(_unique(dialect, "uq_new", "x"),)
+        )
+    )
+    assert answer.operations is False
+    assert answer.alternatives == (ChangePointFallback.MIGRATION,)
+    assert answer.reason == NO_ADD_CONSTRAINT_REASON
+    assert "Declare the constraint in a migration" in NO_ADD_CONSTRAINT_REASON
 
 
 # --- structural safety guard ------------------------------------------------

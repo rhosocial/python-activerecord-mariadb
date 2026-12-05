@@ -18,6 +18,10 @@ order) are left untouched; every column that actually moves gets one
 A point that does not carry a complete definition for a moved column (an older
 caller that supplies only names), or a dialect that cannot spell MODIFY COLUMN,
 is still refused explicitly rather than guessed.
+
+A refusal names its mechanism in ``alternatives`` with a ``ChangePointFallback``
+kind -- the closed vocabulary an operator-facing caller can act on -- and the
+prose that named the concrete path stays in ``reason``.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from ....expression.statements import AlterTableStatement
 from ....expression.statements.ddl_alter import ModifyColumnAction
-from ....suggestion import ColumnReorderSuggestion
+from ....suggestion import ChangePointFallback, ColumnReorderSuggestion
 from ._change_plan_common import one_statement, refused, table_for
 
 #: The point properties this answer actually consumes.
@@ -35,13 +39,14 @@ _REQUESTED = ("table_name", "old_fields", "new_fields")
 #: Why an unnamed point cannot be answered.
 NO_TABLE_REASON = (
     "The point names no table, so there is no ALTER TABLE target in which to "
-    "reposition a column."
+    "reposition a column. Supply the target table name to get an answer."
 )
 
 #: Why a dialect without MODIFY COLUMN cannot answer in place.
 NO_MODIFY_COLUMN_REASON = (
     "This dialect cannot spell MODIFY COLUMN ... FIRST|AFTER, so it cannot "
-    "reposition a column without rebuilding the table."
+    "reposition a column without rebuilding the table. Rebuild the table with "
+    "the target column order instead."
 )
 
 #: Why a point missing a moved column's definition is unaddressable.
@@ -49,7 +54,9 @@ NO_MODIFY_COLUMN_REASON = (
 UNSUPPORTED_REASON = (
     "MODIFY COLUMN ... FIRST|AFTER needs a complete ColumnDefinition with a "
     "DataType; a point that carries only column names cannot build the node, "
-    "and Drop + add would destroy data, so such a point is refused."
+    "and Drop + add would destroy data, so such a point is refused. Carry a "
+    "complete ColumnDefinition for every moved column, or rebuild the table "
+    "with the target column order."
 )
 
 
@@ -104,14 +111,14 @@ class MariaDBColumnReorderSuggestionMixin:
                 point,
                 requested=_REQUESTED,
                 reason=NO_TABLE_REASON,
-                alternatives=("supply the target table name",),
+                alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
         if not getattr(self, "supports_modify_column", lambda: False)():
             return refused(
                 point,
                 requested=_REQUESTED,
                 reason=NO_MODIFY_COLUMN_REASON,
-                alternatives=("rebuild the table with the target column order",),
+                alternatives=(ChangePointFallback.REBUILD,),
             )
 
         fields: Dict[str, Any] = dict(point.new_fields or {})
@@ -129,8 +136,8 @@ class MariaDBColumnReorderSuggestionMixin:
                     requested=_REQUESTED,
                     reason=UNSUPPORTED_REASON,
                     alternatives=(
-                        "carry a complete ColumnDefinition for every moved column",
-                        "rebuild the table with the target column order",
+                        ChangePointFallback.SUPPLY_DECLARATION,
+                        ChangePointFallback.REBUILD,
                     ),
                 )
             previous: Optional[str] = new_order[index - 1] if index else None

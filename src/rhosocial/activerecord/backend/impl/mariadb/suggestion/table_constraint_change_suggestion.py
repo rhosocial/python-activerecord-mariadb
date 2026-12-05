@@ -16,6 +16,10 @@ action reuses that exact node and preserves its branch class (PRIMARY KEY,
 UNIQUE, FOREIGN KEY or CHECK) instead of guessing. A caller that supplies only
 the frozen projections falls back to conservative reconstruction; a
 columns-only projection has no class tag and is refused rather than guessed.
+
+A refusal names its mechanism in ``alternatives`` with a ``ChangePointFallback``
+kind -- the closed vocabulary an operator-facing caller can act on -- and the
+prose that named the concrete path stays in ``reason``.
 """
 
 from __future__ import annotations
@@ -34,7 +38,7 @@ from ....expression.statements import (
     TablePrimaryKeyConstraint,
     TableUniqueConstraint,
 )
-from ....suggestion import TableConstraintChangeSuggestion
+from ....suggestion import ChangePointFallback, TableConstraintChangeSuggestion
 from ._change_plan_common import (
     canonical,
     name_of,
@@ -54,20 +58,23 @@ _REQUESTED = (
 #: Why an unnamed point cannot be answered.
 NO_TABLE_REASON = (
     "The point names no table, so there is no ALTER TABLE target on which to "
-    "drop or add a constraint."
+    "drop or add a constraint. Supply the target table name to get an answer."
 )
 
 #: Why a point whose additions are not supported cannot be answered.
 NO_ADD_CONSTRAINT_REASON = (
     "This dialect cannot spell ADD CONSTRAINT, so an added constraint has no "
-    "action node to build."
+    "action node to build. Declare the constraint in a migration instead."
 )
 
 #: Why a removed or added constraint has no real action node.
 UNSUPPORTED_CONSTRAINT_REASON = (
     "This point cannot be expressed as a real MariaDB constraint action: the "
     "kind, its name or its traits cannot be carried by an existing node, and "
-    "guessing either side would change the declared constraint."
+    "guessing either side would change the declared constraint. Drop the "
+    "constraint by its exact name in a migration, or declare the constraint "
+    "explicitly in a migration, or rebuild the table with the target "
+    "constraints."
 )
 
 #: The capability probe that gates adding each kind of table constraint.
@@ -278,7 +285,7 @@ class MariaDBTableConstraintChangeSuggestionMixin:
                 point,
                 requested=_REQUESTED,
                 reason=NO_TABLE_REASON,
-                alternatives=("supply the target table name",),
+                alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
         # The live declarations keep the branch class that ``_freeze()``
         # collapses, so prefer them: an ADD can then reuse the model's own
@@ -298,7 +305,7 @@ class MariaDBTableConstraintChangeSuggestionMixin:
                 point,
                 requested=_REQUESTED,
                 reason=NO_ADD_CONSTRAINT_REASON,
-                alternatives=("declare the constraint in a migration",),
+                alternatives=(ChangePointFallback.MIGRATION,),
             )
 
         operations = []
@@ -310,8 +317,8 @@ class MariaDBTableConstraintChangeSuggestionMixin:
                     requested=_REQUESTED,
                     reason=UNSUPPORTED_CONSTRAINT_REASON,
                     alternatives=(
-                        "drop the constraint by its exact name in a migration",
-                        "rebuild the table with the target constraints",
+                        ChangePointFallback.MIGRATION,
+                        ChangePointFallback.REBUILD,
                     ),
                 )
             operations.append(one_statement(self, table, action))
@@ -323,8 +330,8 @@ class MariaDBTableConstraintChangeSuggestionMixin:
                     requested=_REQUESTED,
                     reason=UNSUPPORTED_CONSTRAINT_REASON,
                     alternatives=(
-                        "declare the constraint explicitly in a migration",
-                        "rebuild the table with the target constraints",
+                        ChangePointFallback.MIGRATION,
+                        ChangePointFallback.REBUILD,
                     ),
                 )
             operations.append(one_statement(self, table, action))
