@@ -39,21 +39,6 @@ class MariaDBTransactionMixin:
         """
         return f"SP_{level}"
 
-    def _validate_isolation_level(self, level: IsolationLevel) -> None:
-        """Validate that the isolation level is supported by MariaDB.
-
-        Args:
-            level: The isolation level to validate.
-
-        Raises:
-            TransactionError: If the isolation level is not supported.
-        """
-        if level not in self._ISOLATION_LEVELS:
-            error_msg = f"Unsupported isolation level: {level}"
-            if hasattr(self, "log"):
-                self.log(logging.DEBUG, error_msg)
-            raise TransactionError(error_msg)
-
     def _check_no_active_transaction(self) -> None:
         """Check that no transaction is active before changing isolation level.
 

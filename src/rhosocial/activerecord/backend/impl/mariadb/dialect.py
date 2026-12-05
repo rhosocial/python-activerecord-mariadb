@@ -1126,6 +1126,16 @@ class MariaDBDialect(
 
     # region TransactionControlSupport protocol implementation (MariaDB)
 
+    # MariaDB needs no per-level isolation switch overrides: its
+    # ``SET TRANSACTION ISOLATION LEVEL`` grammar accepts exactly the generic
+    # four -- ``ISOLATION LEVEL {REPEATABLE READ | READ COMMITTED |
+    # READ UNCOMMITTED | SERIALIZABLE}`` -- and has no ``SNAPSHOT`` spelling.
+    # ``SNAPSHOT`` is not a level here: MariaDB's snapshot behaviour is
+    # ``innodb_snapshot_isolation`` (a system variable) and ``START TRANSACTION
+    # WITH CONSISTENT SNAPSHOT`` (a modifier). There is no version gate, so the
+    # inherited switches and their derived suggestion answer as they stand.
+    # Source: https://mariadb.com/kb/en/set-transaction/
+
     def supports_transaction_mode(self) -> bool:
         return self.version_at_least((10, 2, 0))
 

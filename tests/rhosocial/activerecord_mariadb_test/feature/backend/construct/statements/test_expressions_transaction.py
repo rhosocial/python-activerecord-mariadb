@@ -9,6 +9,7 @@ MariaDB Transaction Behavior:
 """
 import pytest
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+from rhosocial.activerecord.backend.errors import UnsupportedIsolationLevelError
 from rhosocial.activerecord.backend.expression.statements.transaction import (
     BeginTransactionStatement,
     CommitStatement,
@@ -18,6 +19,7 @@ from rhosocial.activerecord.backend.expression.statements.transaction import (
     SetTransactionStatement,
 )
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
+from rhosocial.activerecord.backend.impl.mariadb.transaction import MariaDBTransactionManager
 from rhosocial.activerecord.backend.transaction import IsolationLevel
 
 
@@ -165,6 +167,23 @@ class TestMariaDBTransactionCapabilities:
         """Test MariaDB does not support isolation level in BEGIN."""
         assert not mariadb_dialect.supports_isolation_level_in_begin()
 
+    def test_isolation_level_switches_match_mariadb_grammar(self, mariadb_dialect):
+        """The per-level switches answer MariaDB's SET TRANSACTION grammar."""
+        assert mariadb_dialect.supports_isolation_level_read_uncommitted() is True
+        assert mariadb_dialect.supports_isolation_level_read_committed() is True
+        assert mariadb_dialect.supports_isolation_level_repeatable_read() is True
+        assert mariadb_dialect.supports_isolation_level_serializable() is True
+        assert mariadb_dialect.supports_isolation_level_snapshot() is False
+
+    def test_suggested_isolation_levels_are_the_four_standard_ones(self, mariadb_dialect):
+        """The derived suggestion lists the four spellings MariaDB accepts."""
+        assert mariadb_dialect.suggest_isolation_levels().levels == (
+            IsolationLevel.READ_UNCOMMITTED,
+            IsolationLevel.READ_COMMITTED,
+            IsolationLevel.REPEATABLE_READ,
+            IsolationLevel.SERIALIZABLE,
+        )
+
     def test_supports_read_only_transaction(self, mariadb_dialect):
         """Test MariaDB supports READ ONLY transactions."""
         assert mariadb_dialect.supports_read_only_transaction()
@@ -224,3 +243,29 @@ class TestMariaDBDeferrableIsConsumed:
         assert sql.endswith(" DEFERRABLE"), sql
         sql, _ = BeginTransactionStatement(dialect, not_deferrable=True).to_sql()
         assert sql.endswith(" NOT DEFERRABLE"), sql
+
+
+class _DialectOnlyBackend:
+    """Minimal backend stand-in: the manager's setter needs only the dialect."""
+
+    def __init__(self, dialect):
+        self.dialect = dialect
+
+
+class TestMariaDBIsolationLevelGate:
+    """The manager applies the dialect's answer instead of downgrading."""
+
+    def _manager(self) -> MariaDBTransactionManager:
+        return MariaDBTransactionManager(_DialectOnlyBackend(MariaDBDialect((10, 6, 0))))
+
+    def test_setter_accepts_a_supported_level(self):
+        manager = self._manager()
+        manager.isolation_level = IsolationLevel.REPEATABLE_READ
+        assert manager.isolation_level is IsolationLevel.REPEATABLE_READ
+
+    def test_setter_refuses_snapshot_and_leaves_level_unchanged(self):
+        manager = self._manager()
+        manager.isolation_level = IsolationLevel.SERIALIZABLE
+        with pytest.raises(UnsupportedIsolationLevelError, match="SNAPSHOT"):
+            manager.isolation_level = IsolationLevel.SNAPSHOT
+        assert manager.isolation_level is IsolationLevel.SERIALIZABLE
