@@ -166,7 +166,9 @@ from .suggestion import (
     MariaDBCreateTableLayoutSuggestionMixin,
     MariaDBDataTypeSuggestionsMixin,
     MariaDBDMLReturningSuggestionMixin,
+    MariaDBExplainFormatSuggestionMixin,
     MariaDBGeneratedKeySuggestionMixin,
+    MariaDBIndexSuggestionMixin,
     MariaDBPartitionAddSuggestionMixin,
     MariaDBPartitionBuildSuggestionMixin,
     MariaDBPartitionDropSuggestionMixin,
@@ -243,6 +245,11 @@ class MariaDBDialect(
     # words they return against the dialect's own whitelists.
     MariaDBTextEncodingSuggestionMixin,
     MariaDBStorageEngineSuggestionMixin,
+    # The two recommendation values the EXPLAIN and index layers read:
+    # MariaDB's machine-readable plan format, and the types its ``USING``
+    # clause accepts. Both are plain value answers.
+    MariaDBExplainFormatSuggestionMixin,
+    MariaDBIndexSuggestionMixin,
     MariaDBSubstituteTypeSuggestionMixin,
     # The bases below come in bundles: a backend mixin, then the core bundle
     # it stands in for. The backend's answer has to come first -- a mixin

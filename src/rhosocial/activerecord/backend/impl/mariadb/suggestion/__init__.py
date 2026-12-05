@@ -15,11 +15,13 @@ from .data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
 from .data_type_suggestion import MariaDBDataTypeSuggestionMixin
 from .data_type_suggestions import MARIADB_DATA_TYPE_SUGGESTIONS, MariaDBDataTypeSuggestionsMixin
 from .dml_returning_suggestion import MariaDBDMLReturningSuggestionMixin
+from .explain_format_suggestion import MariaDBExplainFormatSuggestionMixin
 from .specific_column_type_suggestion import MariaDBSpecificColumnTypeSuggestionMixin
 from .specific_data_adapter_suggestion import MariaDBSpecificDataAdapterSuggestionMixin
 from .specific_data_type_suggestion import MariaDBSpecificDataTypeSuggestionMixin
 from .function_suggestion import MariaDBFunctionSuggestionMixin
 from .generated_key_suggestion import MariaDBGeneratedKeySuggestionMixin
+from .index_suggestion import MariaDBIndexSuggestionMixin
 from .partition_add_suggestion import MariaDBPartitionAddSuggestionMixin
 from .partition_build_suggestion import MariaDBPartitionBuildSuggestionMixin
 from .partition_drop_suggestion import MariaDBPartitionDropSuggestionMixin
@@ -46,11 +48,13 @@ __all__ = [
     "MariaDBDataTypeSuggestionMixin",
     "MariaDBDataTypeSuggestionsMixin",
     "MariaDBDMLReturningSuggestionMixin",
+    "MariaDBExplainFormatSuggestionMixin",
     "MariaDBSpecificColumnTypeSuggestionMixin",
     "MariaDBSpecificDataAdapterSuggestionMixin",
     "MariaDBSpecificDataTypeSuggestionMixin",
     "MariaDBFunctionSuggestionMixin",
     "MariaDBGeneratedKeySuggestionMixin",
+    "MariaDBIndexSuggestionMixin",
     "MariaDBPartitionAddSuggestionMixin",
     "MariaDBPartitionBuildSuggestionMixin",
     "MariaDBPartitionDropSuggestionMixin",

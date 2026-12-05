@@ -11,10 +11,14 @@ constructed statement (no raw SQL, per the REV2 rule):
   renders ``EXPLAIN [ANALYZE] [FORMAT=<TYPE>] ...`` with an equals sign
   (MariaDB's spelling, unlike core's ``FORMAT <TYPE>``), and raises for an
   option MariaDB has no spelling for rather than dropping it.
-* Execution level (real DB in CI): the default tabular plan yields opaque dict
-  rows keyed by MariaDB's columns -- ``select_type`` / ``table`` / ``type`` /
+* Execution level (real DB in CI): the tabular plan yields opaque dict rows
+  keyed by MariaDB's columns -- ``select_type`` / ``table`` / ``type`` /
   ``key`` / ``Extra`` ... -- from which scan-vs-index evidence is read. The
   public ``Model.query().explain(...).aggregate()`` path is used throughout.
+  Because ``Model.query().explain()`` now resolves the dialect's JSON
+  recommendation on 10.6+, these tabular readers ask for
+  ``FORMAT=TRADITIONAL`` explicitly; below 10.6 there is no ``FORMAT`` clause
+  and the plain plan is already tabular.
 
 Two DB-level cases deliberately do **not** appear here:
 
@@ -103,6 +107,19 @@ def _col(plan: List[Dict[str, Any]], name: str) -> List[Any]:
         if value is not None:
             values.append(value)
     return values
+
+
+def _tabular_options(dialect) -> Dict[str, Any]:
+    """Ask for the tabular plan where MariaDB can spell it.
+
+    ``Model.query().explain()`` resolves to ``FORMAT=JSON`` on 10.6+, so a
+    reader of the tabular columns must request ``TRADITIONAL`` explicitly.
+    Below 10.6 the grammar has no ``FORMAT`` clause; the plain plan already
+    has those columns.
+    """
+    if dialect.supports_explain_format_traditional():
+        return {"format": ExplainFormat.TRADITIONAL}
+    return {}
 
 
 @pytest.mark.mariadb
@@ -290,8 +307,8 @@ class TestMariaDBExplainDeepSync:
 
     def test_tabular_plan_shape(self, order_fixtures):
         User, _, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = User.query().explain(**_tabular_options(dialect)).aggregate()
         assert isinstance(plan, list) and plan, "EXPLAIN must return a non-empty plan"
         assert _cell(plan[0], "select_type") is not None, "expected MariaDB tabular columns"
         assert _cell(plan[0], "type") is not None, "expected the access-type column"
@@ -300,8 +317,8 @@ class TestMariaDBExplainDeepSync:
     def test_full_scan_on_unindexed_column(self, order_fixtures):
         """users.age has no index, so a range filter plans as a full scan."""
         User, _, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().where(User.c.age > 30).explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = User.query().where(User.c.age > 30).explain(**_tabular_options(dialect)).aggregate()
         types = [str(t).upper() for t in _col(plan, "type")]
         assert "ALL" in types, f"expected a full scan (type=ALL), got {types}"
 
@@ -312,10 +329,15 @@ class TestMariaDBExplainDeepSync:
         ``Impossible WHERE`` and reports no access type / key at all.
         """
         User, _, _ = order_fixtures
-        self._require_explain(User)
+        dialect = self._require_explain(User)
         user = User(username="explain_pk_user", email="explain_pk@example.com", age=30)
         user.save()
-        plan = User.query().where(User.c.id == user.id).explain().aggregate()
+        plan = (
+            User.query()
+            .where(User.c.id == user.id)
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         types = [str(t).upper() for t in _col(plan, "type")]
         assert any(t in ("CONST", "REF", "EQ_REF") for t in types), types
         keys = [str(k).upper() for k in _col(plan, "key")]
@@ -324,8 +346,13 @@ class TestMariaDBExplainDeepSync:
     def test_join_plan_references_both_tables(self, order_fixtures):
         """A two-table JOIN produces one plan row per table."""
         User, Order, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().join(Order, on=(User.c.id == Order.c.user_id)).explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = (
+            User.query()
+            .join(Order, on=(User.c.id == Order.c.user_id))
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         tables = [str(t).lower() for t in _col(plan, "table")]
         assert any("users" in t for t in tables), tables
         assert any("orders" in t for t in tables), tables
@@ -333,10 +360,10 @@ class TestMariaDBExplainDeepSync:
     def test_explain_last_call_wins(self, order_fixtures):
         """A later explain() overrides earlier options (last call wins)."""
         User, _, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().explain(analyze=True).explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = User.query().explain(analyze=True).explain(**_tabular_options(dialect)).aggregate()
         assert plan
-        assert _cell(plan[0], "select_type") is not None, "last plain explain -> tabular plan"
+        assert _cell(plan[0], "select_type") is not None, "last explain -> tabular plan"
 
     def test_format_json_when_supported(self, order_fixtures):
         User, _, _ = order_fixtures
@@ -362,8 +389,8 @@ class TestMariaDBExplainDeepAsync:
 
     async def test_tabular_plan_shape(self, async_order_fixtures):
         AsyncUser, _, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
-        plan = await AsyncUser.query().explain().aggregate()
+        dialect = self._require_explain(AsyncUser)
+        plan = await AsyncUser.query().explain(**_tabular_options(dialect)).aggregate()
         assert isinstance(plan, list) and plan
         assert _cell(plan[0], "select_type") is not None
         assert _cell(plan[0], "type") is not None
@@ -371,19 +398,29 @@ class TestMariaDBExplainDeepAsync:
 
     async def test_full_scan_on_unindexed_column(self, async_order_fixtures):
         AsyncUser, _, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
-        plan = await AsyncUser.query().where(AsyncUser.c.age > 30).explain().aggregate()
+        dialect = self._require_explain(AsyncUser)
+        plan = (
+            await AsyncUser.query()
+            .where(AsyncUser.c.age > 30)
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         types = [str(t).upper() for t in _col(plan, "type")]
         assert "ALL" in types, f"expected a full scan (type=ALL), got {types}"
 
     async def test_primary_key_lookup_uses_index(self, async_order_fixtures):
         AsyncUser, _, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
+        dialect = self._require_explain(AsyncUser)
         user = AsyncUser(
             username="explain_pk_user_async", email="explain_pk_async@example.com", age=30
         )
         await user.save()
-        plan = await AsyncUser.query().where(AsyncUser.c.id == user.id).explain().aggregate()
+        plan = (
+            await AsyncUser.query()
+            .where(AsyncUser.c.id == user.id)
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         types = [str(t).upper() for t in _col(plan, "type")]
         assert any(t in ("CONST", "REF", "EQ_REF") for t in types), types
         keys = [str(k).upper() for k in _col(plan, "key")]
@@ -391,11 +428,11 @@ class TestMariaDBExplainDeepAsync:
 
     async def test_join_plan_references_both_tables(self, async_order_fixtures):
         AsyncUser, AsyncOrder, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
+        dialect = self._require_explain(AsyncUser)
         plan = (
             await AsyncUser.query()
             .join(AsyncOrder, on=(AsyncUser.c.id == AsyncOrder.c.user_id))
-            .explain()
+            .explain(**_tabular_options(dialect))
             .aggregate()
         )
         tables = [str(t).lower() for t in _col(plan, "table")]
