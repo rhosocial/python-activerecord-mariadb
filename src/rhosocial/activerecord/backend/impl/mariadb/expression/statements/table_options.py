@@ -13,7 +13,7 @@ These live on ``MariaDBCreateTableOptions`` (deriving the generic
 independently of MySQL; the two backends never share table-option classes.
 """
 
-from typing import Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING
 
 from ..value_types.table_options import MariaDBRowFormat
 
@@ -67,6 +67,28 @@ class MariaDBCreateTableOptions(CreateTableOptions):
         self.auto_increment = auto_increment
         self.row_format = self._normalize_row_format(row_format)
         self.with_system_versioning = bool(with_system_versioning)
+
+    @classmethod
+    def recommended(
+        cls, dialect: "SQLDialectBase", **kwargs: Any
+    ) -> "MariaDBCreateTableOptions":
+        """Build options seeded with the dialect's own engine/charset answers.
+
+        ``engine`` comes from ``suggest_storage_engine()`` and
+        ``charset``/``collate`` from ``suggest_text_encoding()``. Any keyword
+        passed here overrides the corresponding suggestion, so this is the
+        explicit constructor with three defaults filled in -- the constructor
+        itself keeps meaning exactly what it meant before.
+        """
+        engine = dialect.suggest_storage_engine()  # type: ignore[attr-defined]
+        encoding = dialect.suggest_text_encoding()  # type: ignore[attr-defined]
+        seeded = {
+            "engine": engine.engine,
+            "charset": encoding.charset,
+            "collate": encoding.collation,
+        }
+        seeded.update(kwargs)
+        return cls(dialect, **seeded)
 
     @staticmethod
     def _normalize_row_format(value: Optional[object]) -> Optional[str]:
