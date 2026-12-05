@@ -8,6 +8,8 @@ expressions must be MariaDB-owned nodes that render through the dialect.
 
 import dataclasses
 
+import pytest
+from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from rhosocial.activerecord.backend.expression import (
     BaseExpression,
     Column,
@@ -18,15 +20,19 @@ from rhosocial.activerecord.backend.expression.statements import (
     PartitionByListClause,
     PartitionByRangeClause,
     PartitionDefinitionExpression,
+    SubpartitionDefinitionExpression,
 )
 from rhosocial.activerecord.backend.suggestion import (
     PartitionAddSuggestion,
     PartitionBuildSuggestion,
     PartitionDropSuggestion,
     PartitionMergeSuggestion,
+    PartitionProperty,
     PartitionRequest,
     PartitionRetentionSuggestion,
     PartitionSplitSuggestion,
+    PartitionStrategy,
+    PartitionSubpartition,
     PartitionTableAlterSuggestion,
     PartitionTableDropSuggestion,
 )
@@ -61,6 +67,8 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partitio
     MariaDBPartitionByRange,
     MariaDBPartitionByRangeColumns,
     MariaDBPartitionValue,
+    MariaDBSubpartitionClause,
+    MariaDBSubpartitionStrategy,
 )
 
 
@@ -104,17 +112,22 @@ POINTS = (
     ),
 )
 
-RANGE_PLAN_KINDS = ("RANGE", "RANGE COLUMNS")
-HASH_PLAN_KINDS = ("HASH", "LINEAR HASH", "KEY", "LINEAR KEY")
+RANGE_PLAN_KINDS = (PartitionStrategy.RANGE, PartitionStrategy.RANGE_COLUMNS)
+HASH_PLAN_KINDS = (
+    PartitionStrategy.HASH,
+    PartitionStrategy.LINEAR_HASH,
+    PartitionStrategy.KEY,
+    PartitionStrategy.LINEAR_KEY,
+)
 ALL_KINDS = (
-    "RANGE",
-    "RANGE COLUMNS",
-    "LIST",
-    "LIST COLUMNS",
-    "HASH",
-    "LINEAR HASH",
-    "KEY",
-    "LINEAR KEY",
+    PartitionStrategy.RANGE,
+    PartitionStrategy.RANGE_COLUMNS,
+    PartitionStrategy.LIST,
+    PartitionStrategy.LIST_COLUMNS,
+    PartitionStrategy.HASH,
+    PartitionStrategy.LINEAR_HASH,
+    PartitionStrategy.KEY,
+    PartitionStrategy.LINEAR_KEY,
 )
 
 
@@ -124,7 +137,7 @@ def _dialect():
 
 def _plan(dialect, kind="RANGE"):
     """Build a small real RANGE plan; LIST/HASH share its definitions/tail."""
-    if kind.startswith("LIST"):
+    if kind in (PartitionStrategy.LIST, PartitionStrategy.LIST_COLUMNS):
         definitions = (
             PartitionDefinitionExpression(
                 dialect, "p_east", in_values=(MariaDBPartitionValue(dialect, "east"),)
@@ -147,11 +160,12 @@ def _plan(dialect, kind="RANGE"):
 
 
 def _strategy(dialect, word):
-    """Build the strategy clause node for ``word``.
+    """Build the strategy value a request carries for ``word``.
 
-    RANGE/LIST/HASH have dedicated core clause nodes. MariaDB's other five
-    spellings (the COLUMNS and LINEAR variants) still travel as words, which
-    the suggestion helper accepts for backward compatibility.
+    RANGE/LIST/HASH also exercise the core clause nodes, which carry the same
+    word; MariaDB's other five spellings travel as ``PartitionStrategy``
+    members. A word the vocabulary does not names stays the bare word it is,
+    which is what the unknown-strategy probes hand to the suggestion.
     """
     keys = (Column(dialect, "id"),)
     if word == "RANGE":
@@ -160,7 +174,10 @@ def _strategy(dialect, word):
         return PartitionByListClause(dialect, keys)
     if word == "HASH":
         return PartitionByHashClause(dialect, keys)
-    return word
+    try:
+        return PartitionStrategy(word)
+    except ValueError:
+        return word
 
 
 def _request(name, strategy, plan):
@@ -239,14 +256,14 @@ def test_each_point_returns_its_own_suggestion_type():
 def test_build_returns_real_clause_for_every_mariaDB_strategy():
     dialect = _dialect()
     expected = {
-        "RANGE": MariaDBPartitionByRange,
-        "RANGE COLUMNS": MariaDBPartitionByRangeColumns,
-        "LIST": MariaDBPartitionByList,
-        "LIST COLUMNS": MariaDBPartitionByListColumns,
-        "HASH": MariaDBPartitionByHash,
-        "LINEAR HASH": MariaDBPartitionByHash,
-        "KEY": MariaDBPartitionByKey,
-        "LINEAR KEY": MariaDBPartitionByKey,
+        PartitionStrategy.RANGE: MariaDBPartitionByRange,
+        PartitionStrategy.RANGE_COLUMNS: MariaDBPartitionByRangeColumns,
+        PartitionStrategy.LIST: MariaDBPartitionByList,
+        PartitionStrategy.LIST_COLUMNS: MariaDBPartitionByListColumns,
+        PartitionStrategy.HASH: MariaDBPartitionByHash,
+        PartitionStrategy.LINEAR_HASH: MariaDBPartitionByHash,
+        PartitionStrategy.KEY: MariaDBPartitionByKey,
+        PartitionStrategy.LINEAR_KEY: MariaDBPartitionByKey,
     }
     for strategy, clause_type in expected.items():
         plan = _plan(dialect, strategy)
@@ -259,6 +276,155 @@ def test_build_returns_real_clause_for_every_mariaDB_strategy():
 
 def test_build_returns_false_for_unknown_strategy():
     assert _suggest(_dialect(), "build", "NOT A STRATEGY", None).operations is False
+
+
+# --- subpartition declarations ---------------------------------------------
+
+
+RANGE_LIST_KINDS = (
+    PartitionStrategy.RANGE,
+    PartitionStrategy.RANGE_COLUMNS,
+    PartitionStrategy.LIST,
+    PartitionStrategy.LIST_COLUMNS,
+)
+
+
+def _build_subpartition_request(dialect, parent, sub, **kwargs):
+    """A build request whose parent strategy carries one subpartition."""
+    return PartitionRequest.for_build(
+        parent,
+        keys=(Column(dialect, "created_at"),),
+        definitions=_plan(dialect, parent).definitions,
+        subpartition=sub,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("parent", RANGE_LIST_KINDS)
+def test_build_appends_the_subpartition_clause_for_range_and_list_parents(parent):
+    dialect = _dialect()
+    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
+    suggestion = dialect.suggest_partition_build(_build_subpartition_request(dialect, parent, sub))
+    assert isinstance(suggestion.operations, tuple) and len(suggestion.operations) == 1
+    clause = suggestion.operations[0]
+    assert isinstance(clause.subpartition_by, MariaDBSubpartitionClause)
+    assert clause.subpartition_by.strategy is MariaDBSubpartitionStrategy.HASH
+    sql, _ = clause.to_sql()
+    assert f"PARTITION BY {parent.value}" in sql
+    assert "SUBPARTITION BY HASH (`tenant_id`) SUBPARTITIONS 2" in sql
+
+
+def test_build_appends_a_key_subpartition_clause():
+    dialect = _dialect()
+    sub = PartitionSubpartition(strategy=PartitionStrategy.KEY, keys=("tenant_id",), count=2)
+    suggestion = dialect.suggest_partition_build(
+        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
+    )
+    sql, _ = suggestion.operations[0].to_sql()
+    assert "SUBPARTITION BY KEY (`tenant_id`) SUBPARTITIONS 2" in sql
+
+
+def test_build_without_a_subpartition_has_no_subpartition_clause():
+    dialect = _dialect()
+    suggestion = _suggest(dialect, "build", PartitionStrategy.RANGE, _plan(dialect))
+    sql, _ = suggestion.operations[0].to_sql()
+    assert "SUBPARTITION" not in sql
+
+
+@pytest.mark.parametrize(
+    "parent",
+    (
+        PartitionStrategy.HASH,
+        PartitionStrategy.LINEAR_HASH,
+        PartitionStrategy.KEY,
+        PartitionStrategy.LINEAR_KEY,
+    ),
+)
+def test_build_refuses_a_subpartition_on_a_hash_or_key_parent(parent):
+    dialect = _dialect()
+    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
+    suggestion = dialect.suggest_partition_build(_build_subpartition_request(dialect, parent, sub))
+    assert suggestion.operations is False
+    assert "RANGE or LIST" in suggestion.reason
+
+
+def test_build_refuses_a_subpartition_without_server_support(monkeypatch):
+    dialect = _dialect()
+    monkeypatch.setattr(dialect, "supports_subpartitioning", lambda: False)
+    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
+    suggestion = dialect.suggest_partition_build(
+        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
+    )
+    assert suggestion.operations is False
+    assert "subpartitioning" in suggestion.reason
+
+
+@pytest.mark.parametrize("keys", ((), ("tenant_id", "region")))
+def test_build_refuses_a_subpartition_without_exactly_one_key(keys):
+    dialect = _dialect()
+    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=keys, count=2)
+    suggestion = dialect.suggest_partition_build(
+        _build_subpartition_request(dialect, PartitionStrategy.LIST, sub)
+    )
+    assert suggestion.operations is False
+    assert "exactly one key" in suggestion.reason
+
+
+def test_build_carries_the_subpartition_definitions_onto_the_clause():
+    dialect = _dialect()
+    sub = PartitionSubpartition(
+        strategy=PartitionStrategy.HASH,
+        keys=("tenant_id",),
+        count=2,
+        definitions=(SubpartitionDefinitionExpression(dialect, name="sp0"),),
+    )
+    suggestion = dialect.suggest_partition_build(
+        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
+    )
+    assert [d.name for d in suggestion.operations[0].subpartition_by.definitions] == ["sp0"]
+
+
+def test_build_hands_a_unsupported_subpartition_strategy_to_the_formatter():
+    """A RANGE/LIST subpartition reaches the clause and is refused by name.
+
+    The suggestion builds the node; which strategies MariaDB spells is the
+    formatter's gate, so the refusal is the documented ``UnsupportedFeatureError``
+    rather than a silently downgraded clause.
+    """
+    dialect = _dialect()
+    sub = PartitionSubpartition(strategy=PartitionStrategy.RANGE, keys=("tenant_id",), count=2)
+    suggestion = dialect.suggest_partition_build(
+        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
+    )
+    assert isinstance(suggestion.operations[0].subpartition_by, MariaDBSubpartitionClause)
+    with pytest.raises(UnsupportedFeatureError, match="SUBPARTITION BY RANGE"):
+        suggestion.operations[0].to_sql()
+
+
+def test_the_subpartition_property_is_reported_only_when_carried():
+    dialect = _dialect()
+    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
+    requested = (
+        PartitionProperty.STRATEGY,
+        PartitionProperty.KEYS,
+        PartitionProperty.DEFINITIONS,
+        PartitionProperty.COUNT,
+        PartitionProperty.SUBPARTITION,
+    )
+    carried = dialect.suggest_partition_build(
+        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub, requested=requested)
+    )
+    reports = {report.name: report for report in carried.property_reports}
+    assert set(reports) == set(requested)
+    assert reports[PartitionProperty.SUBPARTITION].honoured is True
+
+    refused = dialect.suggest_partition_build(
+        _build_subpartition_request(dialect, PartitionStrategy.HASH, sub, requested=requested)
+    )
+    reports = {report.name: report for report in refused.property_reports}
+    assert set(reports) == set(requested)
+    assert reports[PartitionProperty.SUBPARTITION].honoured is False
+    assert reports[PartitionProperty.SUBPARTITION].reason == refused.reason
 
 
 def test_table_drop_unpartitions_then_drops_table():
@@ -326,7 +492,7 @@ def test_retention_requires_a_cutoff_and_drops_only_expired_partitions():
     assert len(operations) == 2
     assert [op.partitions for op in operations] == [["p0"], ["p1"]]
 
-    for strategy in ("LIST", "LIST COLUMNS") + HASH_PLAN_KINDS:
+    for strategy in (PartitionStrategy.LIST, PartitionStrategy.LIST_COLUMNS) + HASH_PLAN_KINDS:
         assert (
             _suggest(dialect, "retention", strategy, _plan(dialect, strategy)).operations is False
         )
@@ -411,14 +577,34 @@ def test_every_lifecycle_answer_reports_the_properties_it_checked():
     plan = _plan(dialect)
     # The intent constructors' default ``requested`` sets, per verb.
     expected = {
-        "build": ("strategy", "keys", "definitions", "count"),
-        "add": ("table", "definitions"),
-        "drop": ("table", "names"),
-        "split": ("table", "source", "target"),
-        "retention": ("strategy", "cutoff", "table", "definitions"),
-        "table_alter": ("table", "strategy", "count", "mode"),
-        "table_drop": ("table",),
-        "merge": ("strategy", "table", "source", "target"),
+        "build": (
+            PartitionProperty.STRATEGY,
+            PartitionProperty.KEYS,
+            PartitionProperty.DEFINITIONS,
+            PartitionProperty.COUNT,
+        ),
+        "add": (PartitionProperty.TABLE, PartitionProperty.DEFINITIONS),
+        "drop": (PartitionProperty.TABLE, PartitionProperty.NAMES),
+        "split": (PartitionProperty.TABLE, PartitionProperty.SOURCE, PartitionProperty.TARGET),
+        "retention": (
+            PartitionProperty.STRATEGY,
+            PartitionProperty.CUTOFF,
+            PartitionProperty.TABLE,
+            PartitionProperty.DEFINITIONS,
+        ),
+        "table_alter": (
+            PartitionProperty.TABLE,
+            PartitionProperty.STRATEGY,
+            PartitionProperty.COUNT,
+            PartitionProperty.MODE,
+        ),
+        "table_drop": (PartitionProperty.TABLE,),
+        "merge": (
+            PartitionProperty.STRATEGY,
+            PartitionProperty.TABLE,
+            PartitionProperty.SOURCE,
+            PartitionProperty.TARGET,
+        ),
     }
     strategy = _strategy(dialect, "RANGE")
     for name, requested in expected.items():
@@ -435,7 +621,7 @@ def test_property_reports_follow_a_narrowed_request():
     """A caller-narrowed ``requested`` is reported exactly, never the default."""
     dialect = _dialect()
     plan = _plan(dialect)
-    narrowed = ("table", "names")
+    narrowed = (PartitionProperty.TABLE, PartitionProperty.NAMES)
     request = PartitionRequest.for_drop(
         _strategy(dialect, "RANGE"),
         table=plan.table,

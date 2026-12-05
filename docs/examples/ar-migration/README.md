@@ -21,12 +21,17 @@ and the only SQL printed is whatever `expr.to_sql()` renders.
   `for_retention`, `for_table_alter` or `for_table_drop`.  Field names are
   `table`, `keys`, `definitions`, `names`, `source`, `target`, `cutoff`, `count`
   and `mode` — no plain plan dict and no attribute/key aliases.
-- `build` takes a **core strategy clause node** — one of the eight MariaDB
+- `build` takes a **`PartitionStrategy` member** — one of the eight MariaDB
   spellings: `RANGE`, `RANGE COLUMNS`, `LIST`, `LIST COLUMNS`, `HASH`,
-  `LINEAR HASH`, `KEY`, `LINEAR KEY`.  The COLUMNS/LINEAR spellings may also
-  travel as plain words.  An unknown strategy returns `operations is False`.
+  `LINEAR HASH`, `KEY`, `LINEAR KEY`.  The vocabularies of a request
+  (`strategy`, `mode`, `requested`) are core str-Enums, so a historical word
+  still reads as its member.  An unknown strategy returns `operations is False`.
 - `RANGE`/`RANGE COLUMNS` definitions use `less_than`; `LIST`/`LIST COLUMNS` use
   `in_values`; `HASH`/`KEY` use a `count`.
+- A `RANGE`/`LIST` build request may carry a `subpartition` declaration
+  (`PartitionSubpartition`): its `SUBPARTITION BY` clause is appended to the
+  parent clause.  A `HASH`/`KEY` parent, a withdrawn capability, or a
+  declaration the clause cannot render returns `operations is False`.
 - `table_drop` **requires a table**: it returns a 2-operation chain
   (`REMOVE PARTITIONING` then `DROP TABLE`), or `False` when the request has none.
 - `table_alter`: HASH/KEY → `COALESCE PARTITION`; RANGE/LIST → `REMOVE PARTITIONING`.
@@ -48,6 +53,8 @@ and the only SQL printed is whatever `expr.to_sql()` renders.
 | `build / LIST COLUMNS` | `PARTITION BY LIST COLUMNS` |
 | `build / HASH` / `LINEAR HASH` | `PARTITION BY HASH` / `LINEAR HASH` with a count |
 | `build / KEY` / `LINEAR KEY` | `PARTITION BY KEY` / `LINEAR KEY` with a count |
+| `build / RANGE subpartitioned` | `PARTITION BY RANGE` + `SUBPARTITION BY HASH` |
+| `build / HASH subpartitioned` | unsupported: a HASH parent has no `SUBPARTITION BY` |
 | `build / unknown strategy` | explicit unsupported tri-state (`operations is False`) |
 
 ### `02_partition_lifecycle.py` — add / drop / retention and table-level changes

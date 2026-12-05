@@ -11,6 +11,7 @@ to expire).
 """
 
 from ....suggestion import (
+    PartitionProperty,
     PartitionRequest,
     PartitionRetentionSuggestion,
     partition_property_reports,
@@ -51,15 +52,15 @@ class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
         definitions = _definitions(request)
         reports = partition_property_reports(
             request.requested,
-            (["strategy"] if word in _RANGE_WORDS else [])
-            + (["cutoff"] if cutoff is not None else [])
-            + (["table"] if table is not None else [])
-            + (["definitions"] if definitions else []),
+            ([PartitionProperty.STRATEGY] if word in _RANGE_WORDS else [])
+            + ([PartitionProperty.CUTOFF] if cutoff is not None else [])
+            + ([PartitionProperty.TABLE] if table is not None else [])
+            + ([PartitionProperty.DEFINITIONS] if definitions else []),
             {
-                "strategy": f"retention needs a RANGE strategy, not {word or 'none'}",
-                "cutoff": "retention needs a cutoff date",
-                "table": "plan supplies no target table",
-                "definitions": "plan supplies no partition definitions",
+                PartitionProperty.STRATEGY: f"retention needs a RANGE strategy, not {word or 'none'}",
+                PartitionProperty.CUTOFF: "retention needs a cutoff date",
+                PartitionProperty.TABLE: "plan supplies no target table",
+                PartitionProperty.DEFINITIONS: "plan supplies no partition definitions",
             },
         )
         if word not in _RANGE_WORDS or not getattr(self, "supports_drop_partition", lambda: True)():

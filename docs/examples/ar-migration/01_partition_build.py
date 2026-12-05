@@ -6,39 +6,27 @@ with no connection, build an explicit ``PartitionRequest``, ask the dialect for
 its build suggestion, and print the SQL rendered by each expression's ``to_sql()``.
 
 MariaDB is one of the few backends with eight distinct ``PARTITION BY`` spellings;
-this script walks all eight plus the explicit "unsupported strategy" path.  The
-request contract is intentionally small: ``keys`` is a sequence of column names,
-``definitions`` is a sequence of ``PartitionDefinitionExpression`` nodes, and
-``count`` drives the HASH/KEY variants. The strategy argument is a core
-``PartitionByClause`` expression node (the COLUMNS/LINEAR spellings still
-travel as words, which the suggestions accept for compatibility).
+this script walks all eight, one subpartitioned build, and the explicit
+"unsupported strategy" path.  The request contract is intentionally small:
+``keys`` is a sequence of column names, ``definitions`` is a sequence of
+``PartitionDefinitionExpression`` nodes, ``count`` drives the HASH/KEY variants,
+and ``subpartition`` carries the ``SUBPARTITION BY`` declaration. The strategy
+argument is a ``PartitionStrategy`` member.
 """
 
-from rhosocial.activerecord.backend.expression import Column
 from rhosocial.activerecord.backend.expression.statements import (
-    PartitionByHashClause,
-    PartitionByListClause,
-    PartitionByRangeClause,
     PartitionDefinitionExpression,
 )
-from rhosocial.activerecord.backend.suggestion import PartitionRequest
+from rhosocial.activerecord.backend.suggestion import (
+    PartitionRequest,
+    PartitionStrategy,
+    PartitionSubpartition,
+)
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
     MariaDBPartitionValue,
 )
-
-
-def _strategy(dialect, word):
-    """Build the strategy clause node for a partition-by word."""
-    keys = (Column(dialect, "id"),)
-    if word == "RANGE":
-        return PartitionByRangeClause(dialect, keys)
-    if word == "LIST":
-        return PartitionByListClause(dialect, keys)
-    if word == "HASH":
-        return PartitionByHashClause(dialect, keys)
-    return word
 
 
 def render(label, suggestion):
@@ -75,7 +63,7 @@ def main():
         "build / RANGE",
         dialect.suggest_partition_build(
             PartitionRequest.for_build(
-                _strategy(dialect, "RANGE"), keys=["id"], definitions=range_defs
+                PartitionStrategy.RANGE, keys=["created_at"], definitions=range_defs
             )
         ),
     )
@@ -83,9 +71,7 @@ def main():
         "build / RANGE COLUMNS",
         dialect.suggest_partition_build(
             PartitionRequest.for_build(
-                _strategy(dialect, "RANGE COLUMNS"),
-                keys=["created_at"],
-                definitions=range_defs,
+                PartitionStrategy.RANGE_COLUMNS, keys=["created_at"], definitions=range_defs
             )
         ),
     )
@@ -103,7 +89,7 @@ def main():
         "build / LIST",
         dialect.suggest_partition_build(
             PartitionRequest.for_build(
-                _strategy(dialect, "LIST"), keys=["region"], definitions=list_defs
+                PartitionStrategy.LIST, keys=["region"], definitions=list_defs
             )
         ),
     )
@@ -111,21 +97,56 @@ def main():
         "build / LIST COLUMNS",
         dialect.suggest_partition_build(
             PartitionRequest.for_build(
-                _strategy(dialect, "LIST COLUMNS"), keys=["region"], definitions=list_defs
+                PartitionStrategy.LIST_COLUMNS, keys=["region"], definitions=list_defs
             )
         ),
     )
 
     # HASH / LINEAR HASH / KEY / LINEAR KEY: a key plus a partition count.
-    for strategy in ("HASH", "LINEAR HASH", "KEY", "LINEAR KEY"):
+    for strategy in (
+        PartitionStrategy.HASH,
+        PartitionStrategy.LINEAR_HASH,
+        PartitionStrategy.KEY,
+        PartitionStrategy.LINEAR_KEY,
+    ):
         render(
             f"build / {strategy}",
             dialect.suggest_partition_build(
-                PartitionRequest.for_build(_strategy(dialect, strategy), keys=["id"], count=4)
+                PartitionRequest.for_build(strategy, keys=["id"], count=4)
             ),
         )
 
+    # A subpartition declaration appends SUBPARTITION BY to a RANGE/LIST parent.
+    subpartition = PartitionSubpartition(
+        strategy=PartitionStrategy.HASH, keys=["tenant_id"], count=2
+    )
+    render(
+        "build / RANGE subpartitioned",
+        dialect.suggest_partition_build(
+            PartitionRequest.for_build(
+                PartitionStrategy.RANGE,
+                keys=["created_at"],
+                definitions=range_defs,
+                subpartition=subpartition,
+            )
+        ),
+    )
+
+    # A HASH parent has no SUBPARTITION BY slot: explicit unsupported tri-state.
+    render(
+        "build / HASH subpartitioned (unsupported)",
+        dialect.suggest_partition_build(
+            PartitionRequest.for_build(
+                PartitionStrategy.HASH,
+                keys=["id"],
+                count=4,
+                subpartition=subpartition,
+            )
+        ),
+    )
+
     # Unknown strategy: explicit unsupported tri-state, no expression and no SQL.
+    # The word is deliberately one the strategy vocabulary does not name.
     render(
         "build / unknown strategy",
         dialect.suggest_partition_build(PartitionRequest.for_build("NOT A STRATEGY")),

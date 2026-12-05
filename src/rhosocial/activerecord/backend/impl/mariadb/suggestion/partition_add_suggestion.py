@@ -9,6 +9,7 @@ support) answers explicit ``False``.
 
 from ....suggestion import (
     PartitionAddSuggestion,
+    PartitionProperty,
     PartitionRequest,
     partition_property_reports,
 )
@@ -33,10 +34,11 @@ class MariaDBPartitionAddSuggestionMixin(_MariaDBPartitionSuggestionBase):
         supported = word in _SUPPORTED and getattr(self, "supports_add_partition", lambda: True)()
         reports = partition_property_reports(
             request.requested,
-            (["table"] if table is not None else []) + (["definitions"] if definitions else []),
+            ([PartitionProperty.TABLE] if table is not None else [])
+            + ([PartitionProperty.DEFINITIONS] if definitions else []),
             {
-                "table": "plan supplies no target table",
-                "definitions": "plan supplies no partition definitions",
+                PartitionProperty.TABLE: "plan supplies no target table",
+                PartitionProperty.DEFINITIONS: "plan supplies no partition definitions",
             },
         )
         if not supported:

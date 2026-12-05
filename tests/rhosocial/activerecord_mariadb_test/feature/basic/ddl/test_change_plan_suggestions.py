@@ -35,6 +35,7 @@ from rhosocial.activerecord.backend.suggestion import (
     ColumnReorderSuggestion,
     PartitionRequest,
     PartitionSchemeChangeSuggestion,
+    PartitionStrategy,
     TableConstraintChangeSuggestion,
     TableIndexChangeSuggestion,
 )
@@ -738,7 +739,9 @@ def test_partition_retention_is_only_cutoff_driven():
     assert _sql(with_cut.operations) == ["ALTER TABLE `events` DROP PARTITION `p0`"]
     assert (
         dialect.suggest_partition_retention(
-            PartitionRequest.for_retention("RANGE", table=None, definitions=(p0,), cutoff=None)
+            PartitionRequest.for_retention(
+                PartitionStrategy.RANGE, table=None, definitions=(p0,), cutoff=None
+            )
         ).operations
         is False
     )

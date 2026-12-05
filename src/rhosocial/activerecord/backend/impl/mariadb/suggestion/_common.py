@@ -11,7 +11,9 @@ eight mixins inherit.
 MariaDB mirrors MySQL's partitioning grammar. The clause/statement nodes come
 from this backend's ``expression.query_parts.partition`` and
 ``expression.operators.partition`` modules; the suggestion value objects and
-the generic ``DROP TABLE`` statement come from core.
+the generic ``DROP TABLE`` statement come from core. The ``SUBPARTITION BY``
+node the build suggestion appends to a RANGE/LIST parent is built here too,
+from the request's subpartition declaration.
 
 Each mixin keeps only its own ``suggest_partition_<x>()`` method plus that
 method's dedicated imports. Behaviour is unchanged by the split.
@@ -23,7 +25,10 @@ from typing import Any, Mapping, Optional, Sequence
 
 from ....expression import Column
 from ....expression.objects import Table
-from ....suggestion.definitions import partition_property_reports
+from ....suggestion.definitions import (
+    PartitionStrategy,
+    partition_property_reports,
+)
 from ..expression.query_parts.partition import (
     MariaDBPartitionByHash,
     MariaDBPartitionByKey,
@@ -31,32 +36,50 @@ from ..expression.query_parts.partition import (
     MariaDBPartitionByListColumns,
     MariaDBPartitionByRange,
     MariaDBPartitionByRangeColumns,
+    MariaDBSubpartitionClause,
 )
 
-#: The eight words MariaDB spells in ``PARTITION BY``.
+#: The eight strategies MariaDB spells in ``PARTITION BY``. The members carry
+#: the words they spell, and a normalized word hashes to its member, so a word
+#: and its member answer the same membership question.
 _SUPPORTED = frozenset(
     {
-        "RANGE",
-        "RANGE COLUMNS",
-        "LIST",
-        "LIST COLUMNS",
-        "HASH",
-        "LINEAR HASH",
-        "KEY",
-        "LINEAR KEY",
+        PartitionStrategy.RANGE,
+        PartitionStrategy.RANGE_COLUMNS,
+        PartitionStrategy.LIST,
+        PartitionStrategy.LIST_COLUMNS,
+        PartitionStrategy.HASH,
+        PartitionStrategy.LINEAR_HASH,
+        PartitionStrategy.KEY,
+        PartitionStrategy.LINEAR_KEY,
     }
 )
 
-_RANGE_WORDS = frozenset({"RANGE", "RANGE COLUMNS"})
-_HASH_WORDS = frozenset({"HASH", "LINEAR HASH", "KEY", "LINEAR KEY"})
+#: The bounded strategies, whose definitions carry an upper bound.
+_RANGE_WORDS = frozenset({PartitionStrategy.RANGE, PartitionStrategy.RANGE_COLUMNS})
+
+#: The strategies a partition count alters in place (COALESCE).
+_HASH_WORDS = frozenset(
+    {
+        PartitionStrategy.HASH,
+        PartitionStrategy.LINEAR_HASH,
+        PartitionStrategy.KEY,
+        PartitionStrategy.LINEAR_KEY,
+    }
+)
+
+#: The strategies whose grammar accepts a ``SUBPARTITION BY`` clause.
+_RANGE_LIST_WORDS = _RANGE_WORDS | frozenset(
+    {PartitionStrategy.LIST, PartitionStrategy.LIST_COLUMNS}
+)
 
 
 def _word(strategy: object) -> Optional[str]:
     """Return the normalised ``PARTITION BY`` word for a strategy value.
 
     A strategy is now an expression node (``PartitionByClause``), which carries
-    its word in ``.word``/``.method``. A legacy string enum carries it in
-    ``.value`` and a bare word is itself; all three spell the same word.
+    its word in ``.word``/``.method``. A ``PartitionStrategy`` member carries
+    it in ``.value`` and a bare word is itself; all three spell the same word.
     """
     value = getattr(strategy, "word", None)
     if not isinstance(value, str):
@@ -162,16 +185,37 @@ def _names(plan: object, definitions: tuple) -> tuple:
     return tuple(result)
 
 
-def _clause(dialect: Any, word: str, keys: tuple, definitions: tuple, count: int) -> Any:
-    """Build the MariaDB ``PARTITION BY`` clause node for ``word``."""
+def _clause(
+    dialect: Any,
+    word: str,
+    keys: tuple,
+    definitions: tuple,
+    count: int,
+    subpartition_by: Optional[MariaDBSubpartitionClause] = None,
+) -> Any:
+    """Build the MariaDB ``PARTITION BY`` clause node for ``word``.
+
+    The RANGE/LIST forms accept a ``subpartition_by`` clause node and append it
+    to the parent clause when one is supplied; HASH and KEY have no such slot
+    in MariaDB's grammar, and the gate that keeps a subpartition off them is
+    the build suggestion's, not this builder's.
+    """
     if word == "RANGE":
-        return MariaDBPartitionByRange(dialect, keys, partitions=definitions)
+        return MariaDBPartitionByRange(
+            dialect, keys, partitions=definitions, subpartition_by=subpartition_by
+        )
     if word == "RANGE COLUMNS":
-        return MariaDBPartitionByRangeColumns(dialect, keys, partitions=definitions)
+        return MariaDBPartitionByRangeColumns(
+            dialect, keys, partitions=definitions, subpartition_by=subpartition_by
+        )
     if word == "LIST":
-        return MariaDBPartitionByList(dialect, keys, partitions=definitions)
+        return MariaDBPartitionByList(
+            dialect, keys, partitions=definitions, subpartition_by=subpartition_by
+        )
     if word == "LIST COLUMNS":
-        return MariaDBPartitionByListColumns(dialect, keys, partitions=definitions)
+        return MariaDBPartitionByListColumns(
+            dialect, keys, partitions=definitions, subpartition_by=subpartition_by
+        )
     if word == "HASH":
         return MariaDBPartitionByHash(dialect, keys, partitions_count=count)
     if word == "LINEAR HASH":
@@ -181,6 +225,26 @@ def _clause(dialect: Any, word: str, keys: tuple, definitions: tuple, count: int
     if word == "LINEAR KEY":
         return MariaDBPartitionByKey(dialect, keys, partitions_count=count, linear=True)
     return None
+
+
+def _subpartition_clause(dialect: Any, spec: object, keys: tuple) -> Any:
+    """Build MariaDB's ``SUBPARTITION BY`` node from a request declaration.
+
+    The declaration carries the strategy, its keys, the subpartition count and
+    any explicit subpartition definitions; the keys reach this already resolved
+    to renderable expression nodes, because the caller checks them before a
+    clause is built. ``None`` -- no declaration, or no key to render -- builds
+    no clause at all.
+    """
+    if spec is None or not keys:
+        return None
+    return MariaDBSubpartitionClause(
+        dialect,
+        getattr(spec, "strategy", None),
+        expression=keys[0],
+        count=getattr(spec, "count", None),
+        definitions=tuple(getattr(spec, "definitions", None) or ()) or None,
+    )
 
 
 class _MariaDBPartitionSuggestionBase:

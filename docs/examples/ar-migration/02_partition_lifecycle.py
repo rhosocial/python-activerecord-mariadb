@@ -9,34 +9,19 @@ Covered: table_drop, table_alter, add, drop, split, merge, retention, and the
 explicit unsupported (``operations is False``) paths.  Every call takes one
 ``PartitionRequest``: ``table``, ``definitions``, ``names``, ``source``, ``target``,
 ``cutoff``, ``count`` and ``mode`` are named fields, built by the matching
-``PartitionRequest.for_*`` intent constructor.  ``table_drop`` still needs a table.
+``PartitionRequest.for_*`` intent constructor.  ``table_drop`` still needs a
+table.  The strategy argument is a ``PartitionStrategy`` member.
 """
 
-from rhosocial.activerecord.backend.expression import Column
 from rhosocial.activerecord.backend.expression.statements import (
-    PartitionByHashClause,
-    PartitionByListClause,
-    PartitionByRangeClause,
     PartitionDefinitionExpression,
 )
-from rhosocial.activerecord.backend.suggestion import PartitionRequest
+from rhosocial.activerecord.backend.suggestion import PartitionRequest, PartitionStrategy
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
     MariaDBPartitionValue,
 )
-
-
-def _strategy(dialect, word):
-    """Build the strategy clause node for a partition-by word."""
-    keys = (Column(dialect, "id"),)
-    if word == "RANGE":
-        return PartitionByRangeClause(dialect, keys)
-    if word == "LIST":
-        return PartitionByListClause(dialect, keys)
-    if word == "HASH":
-        return PartitionByHashClause(dialect, keys)
-    return word
 
 
 def render(label, suggestion):
@@ -70,7 +55,7 @@ def main():
             dialect, "p2", less_than=(MariaDBPartitionValue(dialect, 30),)
         ),
     )
-    range_strategy = _strategy(dialect, "RANGE")
+    range_strategy = PartitionStrategy.RANGE
 
     # table_drop: a target table is required; without one the answer is False.
     render(
@@ -88,7 +73,7 @@ def main():
     render(
         "table_alter / HASH -> COALESCE",
         dialect.suggest_partition_table_alter(
-            PartitionRequest.for_table_alter(_strategy(dialect, "HASH"), table="events", count=2)
+            PartitionRequest.for_table_alter(PartitionStrategy.HASH, table="events", count=2)
         ),
     )
     render(
@@ -173,12 +158,14 @@ def main():
         "retention / LIST (unsupported)",
         dialect.suggest_partition_retention(
             PartitionRequest.for_retention(
-                _strategy(dialect, "LIST"), table="events", definitions=list_defs, cutoff=20
+                PartitionStrategy.LIST, table="events", definitions=list_defs, cutoff=20
             )
         ),
     )
 
     # Unsupported strategy on the lifecycle points -> explicit False tri-state.
+    # "WRONG" is a word the strategy vocabulary does not name, which is the case
+    # the dialect answers explicitly rather than rendering.
     wrong_requests = {
         "add": PartitionRequest.for_add("WRONG", table="events", definitions=new_def),
         "drop": PartitionRequest.for_drop("WRONG", table="events", names=["p0"]),

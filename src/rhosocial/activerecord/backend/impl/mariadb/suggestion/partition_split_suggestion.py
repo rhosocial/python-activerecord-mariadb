@@ -8,6 +8,7 @@ explicit ``False``.
 """
 
 from ....suggestion import (
+    PartitionProperty,
     PartitionRequest,
     PartitionSplitSuggestion,
     partition_property_reports,
@@ -31,13 +32,13 @@ class MariaDBPartitionSplitSuggestionMixin(_MariaDBPartitionSuggestionBase):
         has_source = isinstance(source, str) and bool(source.strip())
         reports = partition_property_reports(
             request.requested,
-            (["table"] if table is not None else [])
-            + (["source"] if has_source else [])
-            + (["target"] if target else []),
+            ([PartitionProperty.TABLE] if table is not None else [])
+            + ([PartitionProperty.SOURCE] if has_source else [])
+            + ([PartitionProperty.TARGET] if target else []),
             {
-                "table": "plan supplies no target table",
-                "source": "plan names no partition to split",
-                "target": "plan supplies no target definitions",
+                PartitionProperty.TABLE: "plan supplies no target table",
+                PartitionProperty.SOURCE: "plan names no partition to split",
+                PartitionProperty.TARGET: "plan supplies no target definitions",
             },
         )
         if not supported:

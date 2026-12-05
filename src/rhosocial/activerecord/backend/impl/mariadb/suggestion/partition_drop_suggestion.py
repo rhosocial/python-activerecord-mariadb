@@ -8,6 +8,7 @@ the partitions from the request or its definitions. An unsupported strategy
 
 from ....suggestion import (
     PartitionDropSuggestion,
+    PartitionProperty,
     PartitionRequest,
     partition_property_reports,
 )
@@ -46,10 +47,11 @@ class MariaDBPartitionDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
         supported = word in _SUPPORTED and getattr(self, "supports_drop_partition", lambda: True)()
         reports = partition_property_reports(
             request.requested,
-            (["table"] if table is not None else []) + (["names"] if names else []),
+            ([PartitionProperty.TABLE] if table is not None else [])
+            + ([PartitionProperty.NAMES] if names else []),
             {
-                "table": "plan supplies no target table",
-                "names": "plan names no partitions to drop",
+                PartitionProperty.TABLE: "plan supplies no target table",
+                PartitionProperty.NAMES: "plan names no partitions to drop",
             },
         )
         if not supported:

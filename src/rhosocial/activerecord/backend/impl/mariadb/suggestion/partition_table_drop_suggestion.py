@@ -8,6 +8,7 @@ helper; the operation chain is real expression nodes.
 
 from ....expression import DropTableStatement
 from ....suggestion import (
+    PartitionProperty,
     PartitionRequest,
     PartitionTableDropSuggestion,
     partition_property_reports,
@@ -26,8 +27,8 @@ class MariaDBPartitionTableDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
         table = _table(self, request)
         reports = partition_property_reports(
             request.requested,
-            ["table"] if table is not None else [],
-            {"table": "plan supplies no target table"},
+            [PartitionProperty.TABLE] if table is not None else [],
+            {PartitionProperty.TABLE: "plan supplies no target table"},
         )
         if table is None:
             return PartitionTableDropSuggestion(

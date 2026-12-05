@@ -78,11 +78,46 @@ is no backend-specific report, executor or maintenance type to import.
 Like other DDL, partition statements are statement-level rather than
 transaction-level: MariaDB commits them implicitly.
 
+The request's vocabularies are core enums, not free strings: `strategy` is a
+`PartitionStrategy`, `mode` a `PartitionMode`, and every property named in
+`requested` (and in a report's `name`) a `PartitionProperty`. Each is a
+`str`-Enum, so a historical word still reads as its member. A refusal names
+the mechanism a caller still has in `alternatives` with a `PartitionFallback`
+kind; the prose that names the concrete path stays in `reason`.
+
 ## Subpartitioning
 
 MariaDB supports subpartitioning only with `HASH` and `KEY` (and their
 `LINEAR` variants).  `SUBPARTITION BY RANGE` or `LIST` raises
 `UnsupportedFeatureError` instead of being silently downgraded.
+
+A build request may carry the same declaration as a `PartitionSubpartition`
+(`strategy`, `keys`, `count`, `definitions`); the build suggestion then appends
+the backend's own `SUBPARTITION BY` clause to the parent clause. MariaDB's
+grammar only accepts one after a `RANGE`/`LIST` (or `RANGE COLUMNS`/`LIST
+COLUMNS`) parent, and only on a server that reports subpartitioning, so a
+subpartition asked for anywhere else — a `HASH`/`KEY` parent, a withdrawn
+capability, or a declaration the clause node cannot render — is an explicit
+`False` with a reason rather than a statement the server would reject.
+
+```python
+from rhosocial.activerecord.backend.suggestion import (
+    PartitionRequest,
+    PartitionStrategy,
+    PartitionSubpartition,
+)
+
+request = PartitionRequest.for_build(
+    PartitionStrategy.RANGE,
+    keys=["created_at"],
+    definitions=definitions,
+    subpartition=PartitionSubpartition(
+        strategy=PartitionStrategy.HASH,
+        keys=["tenant_id"],
+        count=2,
+    ),
+)
+```
 
 ```python
 from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (

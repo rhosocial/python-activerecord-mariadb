@@ -90,6 +90,40 @@ def test_partition_by_range_columns(dialect):
     assert sql == " PARTITION BY RANGE COLUMNS (`a`)"
 
 
+def test_partition_by_range_columns_multi_column(dialect):
+    expr = MariaDBPartitionByRangeColumns(
+        dialect,
+        [Column(dialect, "a"), Column(dialect, "b")],
+        partitions=[
+            PartitionDefinitionExpression(
+                dialect,
+                "p0",
+                less_than=[_value(dialect, 1), _value(dialect, "x")],
+            ),
+            PartitionDefinitionExpression(
+                dialect,
+                "p1",
+                less_than=[_value(dialect, 2), _value(dialect, "y")],
+            ),
+        ],
+    )
+    sql, _ = expr.to_sql()
+    assert sql == (
+        " PARTITION BY RANGE COLUMNS (`a`, `b`) "
+        "(PARTITION `p0` VALUES LESS THAN (1, 'x'), "
+        "PARTITION `p1` VALUES LESS THAN (2, 'y'))"
+    )
+
+
+def test_columns_forms_render_multi_column_keys(dialect):
+    """Both COLUMNS forms render their whole key list, definitions or not."""
+    keys = [Column(dialect, "a"), Column(dialect, "b")]
+    range_sql, _ = MariaDBPartitionByRangeColumns(dialect, keys).to_sql()
+    list_sql, _ = MariaDBPartitionByListColumns(dialect, keys).to_sql()
+    assert range_sql == " PARTITION BY RANGE COLUMNS (`a`, `b`)"
+    assert list_sql == " PARTITION BY LIST COLUMNS (`a`, `b`)"
+
+
 def test_partition_by_list_columns_multi_column(dialect):
     expr = MariaDBPartitionByListColumns(
         dialect,
