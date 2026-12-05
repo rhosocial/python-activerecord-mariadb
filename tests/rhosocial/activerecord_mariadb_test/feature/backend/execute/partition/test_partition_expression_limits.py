@@ -96,7 +96,7 @@ def test_subpartition_requires_column_list(dialect, strategy):
     a payload constraint belongs to the render step, not the constructor, so a
     stored artifact is always readable.
     """
-    with pytest.raises(TypeError, match="requires an expression"):
+    with pytest.raises(TypeError, match="requires a key expression"):
         MariaDBSubpartitionClause(dialect, strategy=strategy, count=2).to_sql()
 
 

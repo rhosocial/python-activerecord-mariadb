@@ -497,11 +497,12 @@ class MariaDBPartitionMixin:
             raise TypeError(f"Unsupported subpartition strategy: {strategy}")
 
         params: list = []
-        key_str = ""
-        if expr.expression is not None:
-            key_sql, key_params = expr.expression.to_sql()
-            key_str = f" ({key_sql})"
+        key_parts: list = []
+        for key in expr.keys:
+            key_sql, key_params = key.to_sql()
+            key_parts.append(key_sql)
             params.extend(key_params)
+        key_str = f" ({', '.join(key_parts)})" if key_parts else ""
 
         sql = f" SUBPARTITION BY {strategy}{key_str}"
         if expr.count is not None:

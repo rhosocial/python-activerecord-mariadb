@@ -241,7 +241,7 @@ def _subpartition_clause(dialect: Any, spec: object, keys: tuple) -> Any:
     return MariaDBSubpartitionClause(
         dialect,
         getattr(spec, "strategy", None),
-        expression=keys[0],
+        keys=tuple(keys),
         count=getattr(spec, "count", None),
         definitions=tuple(getattr(spec, "definitions", None) or ()) or None,
     )

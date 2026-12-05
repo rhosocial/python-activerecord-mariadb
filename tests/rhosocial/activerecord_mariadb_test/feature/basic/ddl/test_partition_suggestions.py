@@ -360,14 +360,20 @@ def test_build_refuses_a_subpartition_without_server_support(monkeypatch):
 
 
 @pytest.mark.parametrize("keys", ((), ("tenant_id", "region")))
-def test_build_refuses_a_subpartition_without_exactly_one_key(keys):
+def test_build_subpartition_keys_are_the_declared_column_list(keys):
     dialect = _dialect()
     sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=keys, count=2)
     suggestion = dialect.suggest_partition_build(
         _build_subpartition_request(dialect, PartitionStrategy.LIST, sub)
     )
-    assert suggestion.operations is False
-    assert "exactly one key" in suggestion.reason
+    if not keys:
+        assert suggestion.operations is False
+        assert "at least one key" in suggestion.reason
+        return
+    assert suggestion.operations is not False
+    sql, _ = suggestion.operations[0].to_sql()
+    assert "SUBPARTITION BY HASH (`tenant_id`, `region`)" in sql
+    assert "SUBPARTITIONS 2" in sql
 
 
 def test_build_carries_the_subpartition_definitions_onto_the_clause():
