@@ -40,6 +40,8 @@ from rhosocial.activerecord.backend.suggestion import (
     PartitionStrategy,
     TableConstraintChangeSuggestion,
     TableIndexChangeSuggestion,
+    SuggestionAnswerStatus,
+    SuggestionValueState,
 )
 from rhosocial.activerecord.backend.suggestion.protocols import (
     ColumnReorderSuggestionSupport,
@@ -794,14 +796,17 @@ def test_partition_retention_is_only_cutoff_driven():
     assert without.operations is False
     assert isinstance(with_cut.operations[0], MariaDBDropPartitionExpression)
     assert _sql(with_cut.operations) == ["ALTER TABLE `events` DROP PARTITION `p0`"]
-    assert (
-        dialect.suggest_partition_maintenance(
-            PartitionRequest.for_retention(
-                PartitionStrategy.RANGE, table=None, definitions=(p0,), cutoff=None
-            )
-        ).operations
-        is False
+    # Retention is cutoff-driven: without one the answer is a refusal, never
+    # a blanket drop, and the refusal carries the fallback and the reason.
+    answer = dialect.suggest_partition_maintenance(
+        PartitionRequest.for_retention(
+            PartitionStrategy.RANGE, table=None, definitions=(p0,), cutoff=None
+        )
     )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert answer.state is SuggestionValueState.ABSENT
+    assert answer.operations == ()
+    assert "cutoff" in answer.reason
 
 
 def test_hash_partition_count_shrink_reuses_coalesce():
