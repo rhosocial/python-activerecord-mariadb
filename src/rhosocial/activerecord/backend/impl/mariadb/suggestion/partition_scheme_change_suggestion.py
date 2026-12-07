@@ -38,7 +38,7 @@ Semantics evidence (official grammar and manuals), also pinned in
   partitioning "without otherwise affecting the table or its data".
   https://dev.mysql.com/doc/refman/8.0/en/alter-table-partition-operations.html
 
-A refusal names its mechanism in ``alternatives`` with a ``PartitionFallback``
+A refusal names its mechanism in ``alternatives`` with a ``ChangePointFallback``
 kind -- the closed vocabulary an operator-facing caller can act on -- and the
 prose that named the concrete path stays in ``reason``.
 """
@@ -49,7 +49,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ....expression.statements import PartitionDefinitionExpression
 from ....suggestion import (
-    PartitionFallback,
+    ChangePointFallback,
     PartitionRequest,
     PartitionSchemeChangeSuggestion,
     PartitionStrategy,
@@ -246,7 +246,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 point,
                 requested=_REQUESTED,
                 reason=NO_TABLE_REASON,
-                alternatives=(PartitionFallback.SUPPLY_FIELD,),
+                alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
         old = params_of(point.old_partition) if point.old_partition is not None else None
         new = params_of(point.new_partition) if point.new_partition is not None else None
@@ -258,7 +258,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                     point,
                     requested=_REQUESTED,
                     reason=REMOVE_PARTITIONING_UNSUPPORTED_REASON,
-                    alternatives=(PartitionFallback.REBUILD,),
+                    alternatives=(ChangePointFallback.REBUILD,),
                 )
             return PartitionSchemeChangeSuggestion(
                 operations=(MariaDBRemovePartitioningExpression(self, table),)
@@ -268,7 +268,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 point,
                 requested=_REQUESTED,
                 reason=ADD_SCHEME_UNSUPPORTED_REASON,
-                alternatives=(PartitionFallback.REBUILD,),
+                alternatives=(ChangePointFallback.REBUILD,),
             )
 
         word = _word(new.get("method"))
@@ -277,14 +277,14 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 point,
                 requested=_REQUESTED,
                 reason=REBUILD_UNSUPPORTED_REASON,
-                alternatives=(PartitionFallback.REBUILD,),
+                alternatives=(ChangePointFallback.REBUILD,),
             )
         if _key_names(old) != _key_names(new):
             return refused(
                 point,
                 requested=_REQUESTED,
                 reason=REBUILD_UNSUPPORTED_REASON,
-                alternatives=(PartitionFallback.REBUILD,),
+                alternatives=(ChangePointFallback.REBUILD,),
             )
         if canonical(point.old_partition) == canonical(point.new_partition):
             return PartitionSchemeChangeSuggestion(operations=None)
@@ -296,7 +296,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 point,
                 requested=_REQUESTED,
                 reason=PROJECTION_UNSUPPORTED_REASON,
-                alternatives=(PartitionFallback.SUPPLY_FIELD,),
+                alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
 
         old_by_name = {definition.name: definition for definition in old_definitions}
@@ -312,7 +312,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 point,
                 requested=_REQUESTED,
                 reason=HASH_DEFINITION_UNSUPPORTED_REASON,
-                alternatives=(PartitionFallback.REBUILD,),
+                alternatives=(ChangePointFallback.REBUILD,),
             )
 
         operations: List[Any] = []
@@ -328,11 +328,11 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                     requested=_REQUESTED,
                     reason=PARTITION_REMOVAL_UNSUPPORTED_REASON,
                     alternatives=(
-                        PartitionFallback.TTL,
-                        PartitionFallback.MANUAL_MIGRATION,
+                        ChangePointFallback.AUTHORISED_PLAN,
+                        ChangePointFallback.MIGRATION,
                     ),
                 )
-            retained = self.suggest_partition_maintenance(
+            retained = self.suggest_partition_retention(
                 PartitionRequest.for_retention(
                     PartitionStrategy(word),
                     table=table,
@@ -348,13 +348,13 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                     + " Run the retention suggestion directly with the same cutoff, "
                     "or migrate the partition's rows before dropping it.",
                     alternatives=(
-                        PartitionFallback.TTL,
-                        PartitionFallback.MANUAL_MIGRATION,
+                        ChangePointFallback.AUTHORISED_PLAN,
+                        ChangePointFallback.MIGRATION,
                     ),
                 )
             operations.extend(retained.operations)
         if added_definitions:
-            added = self.suggest_partition_maintenance(
+            added = self.suggest_partition_add(
                 PartitionRequest.for_add(
                     PartitionStrategy(word), table=table, definitions=added_definitions
                 )
@@ -365,7 +365,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                     requested=_REQUESTED,
                     reason=PARTITION_CHAIN_UNSUPPORTED_REASON
                     + " Run the add-partition suggestion directly.",
-                    alternatives=(PartitionFallback.ADD_PARTITION,),
+                    alternatives=(ChangePointFallback.OTHER_CLAUSE,),
                 )
             operations.extend(added.operations)
         if not operations:
@@ -374,7 +374,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 requested=_REQUESTED,
                 reason=PARTITION_CHAIN_UNSUPPORTED_REASON
                 + " Rebuild the table with the target partitioning.",
-                alternatives=(PartitionFallback.REBUILD,),
+                alternatives=(ChangePointFallback.REBUILD,),
             )
         return PartitionSchemeChangeSuggestion(operations=tuple(operations))
 
@@ -395,7 +395,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
             and new_count < old_count
         ):
             delta = old_count - new_count
-            altered = self.suggest_partition_maintenance(
+            altered = self.suggest_partition_coalesce(
                 PartitionRequest.for_coalesce(PartitionStrategy(word), table=table, count=delta)
             )
             if not altered.is_actionable:
@@ -404,14 +404,14 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                     requested=_REQUESTED,
                     reason=PARTITION_CHAIN_UNSUPPORTED_REASON
                     + " Run the coalesce-partition operation directly.",
-                    alternatives=(PartitionFallback.TABLE_ALTER,),
+                    alternatives=(ChangePointFallback.OTHER_CLAUSE,),
                 )
             return PartitionSchemeChangeSuggestion(operations=tuple(altered.operations))
         return refused(
             point,
             requested=_REQUESTED,
             reason=COALESCE_UNSUPPORTED_REASON,
-            alternatives=(PartitionFallback.REBUILD,),
+            alternatives=(ChangePointFallback.REBUILD,),
         )
 
 

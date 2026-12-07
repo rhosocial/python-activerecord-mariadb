@@ -6,7 +6,7 @@ The ``PARTITION BY`` clause nodes live in ``..query_parts.partition``.
 
 from __future__ import annotations
 
-from typing import Sequence, TYPE_CHECKING
+from typing import Sequence, TYPE_CHECKING, Union
 
 from rhosocial.activerecord.backend.expression.bases.bases import BaseExpression
 from rhosocial.activerecord.backend.expression.objects import Table
@@ -108,7 +108,7 @@ class MariaDBReorganizePartitionExpression(MariaDBPartitionTableExpression):
         self,
         dialect: "MariaDBDialect",
         table: Table,
-        partition: str,
+        partition: Union[str, Sequence[str]],
         into: Sequence[PartitionDefinitionExpression],
     ):
         super().__init__(dialect, table)

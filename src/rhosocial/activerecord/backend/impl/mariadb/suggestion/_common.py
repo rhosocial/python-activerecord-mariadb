@@ -1,12 +1,9 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/suggestion/_common.py
 """Shared helpers, constants and base class for MariaDB's partition suggestions.
 
-The eight partition suggestion mixins answer "how is each partition operation
-done here" with expression nodes rather than SQL text. They all read the same
-caller-owned, engine-neutral ``plan`` shape and build the same ``PARTITION BY``
-clauses, so that shared knowledge lives here: the normalisation/field helpers,
-the supported-strategy words, the clause builder, and a common base class the
-eight mixins inherit.
+Each partition operation has its own protocol, method and value class. The
+mixins share only request normalisation, property reports and expression
+construction; none of these helpers dispatches between operations.
 
 MariaDB mirrors MySQL's partitioning grammar. The clause/statement nodes come
 from this backend's ``expression.query_parts.partition`` and
@@ -15,18 +12,22 @@ the generic ``DROP TABLE`` statement come from core. The ``SUBPARTITION BY``
 node the build suggestion appends to a RANGE/LIST parent is built here too,
 from the request's subpartition declaration.
 
-Each mixin keeps only its own ``suggest_partition_<x>()`` method plus that
-method's dedicated imports. Behaviour is unchanged by the split.
+Each mixin keeps its own ``suggest_partition_<x>()`` method and returns the
+operation's own frozen value class.
 """
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence, Type
 
 from ....expression import Column
 from ....expression.objects import Table
 from ....suggestion.definitions import (
+    PartitionOperation,
+    PartitionProperty,
     PartitionStrategy,
+    SuggestionAnswerStatus,
+    SuggestionValueState,
     partition_property_reports,
 )
 from ..expression.query_parts.partition import (
@@ -247,10 +248,126 @@ def _subpartition_clause(dialect: Any, spec: object, keys: tuple) -> Any:
     )
 
 
-class _MariaDBPartitionSuggestionBase:
-    """Common base for MariaDB's eight partition suggestion mixins.
+def _capability(dialect: Any, name: str) -> bool:
+    """Read one capability probe, treating a missing probe as unsupported."""
+    probe = getattr(dialect, name, None)
+    return bool(probe()) if callable(probe) else False
 
-    It carries the shared plan-reading helpers above (as module functions,
-    used explicitly with the dialect) so every suggestion reads the same plan
-    shape; it adds no protocol methods of its own.
-    """
+
+def _valued(
+    value_class: Type[Any],
+    request: Any,
+    operations: Sequence[Any],
+    *,
+    honoured: Sequence[str] = (),
+    reasons: Optional[Mapping[str, str]] = None,
+) -> Any:
+    """Build an operation-specific ``satisfied`` + ``valued`` answer."""
+    return value_class(
+        status=SuggestionAnswerStatus.SATISFIED,
+        state=SuggestionValueState.VALUED,
+        operations=tuple(operations),
+        property_reports=_properties(request.requested, honoured, reasons),
+    )
+
+
+def _absent(
+    value_class: Type[Any],
+    request: Any,
+    *,
+    honoured: Sequence[str] = (),
+    reasons: Optional[Mapping[str, str]] = None,
+) -> Any:
+    """Build a satisfied no-action answer for the requested operation."""
+    return value_class(
+        status=SuggestionAnswerStatus.SATISFIED,
+        state=SuggestionValueState.ABSENT,
+        property_reports=_properties(request.requested, honoured, reasons),
+    )
+
+
+def _refused(
+    value_class: Type[Any],
+    request: Any,
+    *,
+    alternatives: Sequence[PartitionOperation] = (PartitionOperation.BUILD,),
+    honoured: Sequence[str] = (),
+    reasons: Optional[Mapping[str, str]] = None,
+) -> Any:
+    """Build an operation-specific refusal with typed alternative operations."""
+    return value_class(
+        status=SuggestionAnswerStatus.REFUSED,
+        state=SuggestionValueState.ABSENT,
+        alternatives=tuple(alternatives),
+        property_reports=_properties(request.requested, honoured, reasons),
+    )
+
+
+def _unsupported(
+    value_class: Type[Any],
+    request: Any,
+    mechanism: str,
+    alternatives: Sequence[PartitionOperation],
+) -> Any:
+    """Refuse an operation for which MariaDB has no statement."""
+    return _refused(
+        value_class,
+        request,
+        alternatives=alternatives,
+        reasons={item: mechanism for item in request.requested},
+    )
+
+
+def _named_operation(
+    dialect: Any,
+    request: Any,
+    value_class: Type[Any],
+    expression_class: Type[Any],
+    probe: str,
+    *,
+    strategies: Optional[Sequence[str]] = None,
+    alternatives: Sequence[PartitionOperation] = (PartitionOperation.BUILD,),
+) -> Any:
+    """Answer one ``ALTER TABLE ... <ACTION> PARTITION <names>`` operation."""
+    word = _word(request.strategy)
+    table = _table(dialect, request)
+    names = _names(request, ())
+    supported = word in (strategies or _SUPPORTED) and _capability(dialect, probe)
+    honoured = (
+        ([PartitionProperty.TABLE] if table is not None else [])
+        + ([PartitionProperty.NAMES] if names else [])
+    )
+    reasons = {
+        PartitionProperty.TABLE: "no target table was supplied",
+        PartitionProperty.NAMES: "no partition names were supplied",
+    }
+    if not supported:
+        reasons[PartitionProperty.STRATEGY] = f"unsupported partition strategy: {word or 'none'}"
+        return _refused(
+            value_class,
+            request,
+            alternatives=alternatives,
+            honoured=honoured,
+            reasons=reasons,
+        )
+    if table is None:
+        return _refused(
+            value_class,
+            request,
+            alternatives=alternatives,
+            honoured=honoured,
+            reasons=reasons,
+        )
+    if not names:
+        return _absent(value_class, request, honoured=honoured, reasons=reasons)
+    return _valued(
+        value_class,
+        request,
+        (expression_class(dialect, table, names),),
+        honoured=honoured,
+        reasons=reasons,
+    )
+
+
+class _MariaDBPartitionSuggestionBase:
+    """Marker base shared by MariaDB's per-operation partition mixins."""

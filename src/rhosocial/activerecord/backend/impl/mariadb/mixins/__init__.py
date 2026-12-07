@@ -62,6 +62,7 @@ from .ddl_table import (
 from .set_type import MariaDBSetTypeMixin
 from .concurrency import MariaDBConcurrencyMixin, AsyncMariaDBConcurrencyMixin
 from .partition import MariaDBPartitionMixin
+from .partition_maintenance import MariaDBPartitionMaintenanceMixin
 from .types import MariaDBTypeSupportMixin
 from .truncate import MariaDBTruncateMixin
 from .ddl.constraint import MariaDBAlterConstraintModifierMixin
@@ -123,6 +124,7 @@ __all__ = [
     'MariaDBConcurrencyMixin',
     'AsyncMariaDBConcurrencyMixin',
     'MariaDBPartitionMixin',
+    'MariaDBPartitionMaintenanceMixin',
     'MariaDBTypeSupportMixin',
     'MariaDBColumnTypeMixin',
     'MariaDBAlterColumnModifierMixin',
