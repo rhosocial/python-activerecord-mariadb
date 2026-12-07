@@ -7,7 +7,6 @@ HASH, KEY, RANGE COLUMNS, LIST COLUMNS, LINEAR variants, and subpartitioning).
 
 from typing import Any, Optional, Sequence, Tuple, TYPE_CHECKING
 
-from .partition_maintenance import MariaDBPartitionMaintenanceMixin
 
 if TYPE_CHECKING:
     from rhosocial.activerecord.backend.expression.statements import (
@@ -29,7 +28,7 @@ def _normalise_strategy_words(value: object) -> str:
     return " ".join(str(value).strip().upper().split())
 
 
-class MariaDBPartitionMixin(MariaDBPartitionMaintenanceMixin):
+class MariaDBPartitionMixin:
     """MariaDB table partitioning implementation."""
     # Each member answers its own question; there is no group-level gate.
     __capability_gate__ = False

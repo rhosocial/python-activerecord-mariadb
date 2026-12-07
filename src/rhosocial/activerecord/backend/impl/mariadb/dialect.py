@@ -78,6 +78,7 @@ from rhosocial.activerecord.backend.dialect.mixins import (
     DomainMixin,
     TransactionControlMixin,
     PartitionMixin,
+    SubpartitionMaintenanceMixin,
     # TRIM/LPAD/RPAD/REPEAT are nodes with default formatters, and MariaDB
     # spells all four natively -- ``TRIM([BOTH|LEADING|TRAILING] [chars] FROM
     # str)``, ``LPAD``/``RPAD(str, len, padstr)`` and ``REPEAT(str, n)`` -- so
@@ -124,6 +125,7 @@ from .mixins import (
     MariaDBSetTypeMixin,
     MariaDBModifyColumnMixin,
     MariaDBPartitionMixin,
+    MariaDBPartitionMaintenanceMixin,
     MariaDBTypeSupportMixin,
     MariaDBAlterColumnModifierMixin,
     MariaDBAlterConstraintModifierMixin,
@@ -343,6 +345,7 @@ class MariaDBDialect(
     MariaDBSetTypeMixin,
     MariaDBModifyColumnMixin,
     MariaDBPartitionMixin,
+    MariaDBPartitionMaintenanceMixin,
     MariaDBDataTypeSuggestionsMixin,
     MariaDBTypeSupportMixin,
     # The column-side type table — which column class each common Python
@@ -428,6 +431,7 @@ class MariaDBDialect(
     DomainMixin,
     TransactionControlMixin,
     PartitionMixin,
+    SubpartitionMaintenanceMixin,
     # TRIM/LPAD/RPAD/REPEAT are nodes with default formatters, and MariaDB
     # spells all four natively -- ``TRIM([BOTH|LEADING|TRAILING] [chars] FROM
     # str)``, ``LPAD``/``RPAD(str, len, padstr)`` and ``REPEAT(str, n)`` -- so
