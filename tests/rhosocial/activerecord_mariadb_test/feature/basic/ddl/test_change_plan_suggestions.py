@@ -34,7 +34,6 @@ from rhosocial.activerecord.backend.expression.types import IntegerType
 from rhosocial.activerecord.backend.suggestion import (
     ChangePointFallback,
     ColumnReorderSuggestion,
-    PartitionFallback,
     PartitionRequest,
     PartitionSchemeChangeSuggestion,
     PartitionStrategy,
@@ -798,7 +797,7 @@ def test_partition_retention_is_only_cutoff_driven():
     assert _sql(with_cut.operations) == ["ALTER TABLE `events` DROP PARTITION `p0`"]
     # Retention is cutoff-driven: without one the answer is a refusal, never
     # a blanket drop, and the refusal carries the fallback and the reason.
-    answer = dialect.suggest_partition_maintenance(
+    answer = dialect.suggest_partition_retention(
         PartitionRequest.for_retention(
             PartitionStrategy.RANGE, table=None, definitions=(p0,), cutoff=None
         )
@@ -806,7 +805,11 @@ def test_partition_retention_is_only_cutoff_driven():
     assert answer.status is SuggestionAnswerStatus.REFUSED
     assert answer.state is SuggestionValueState.ABSENT
     assert answer.operations == ()
-    assert "cutoff" in answer.reason
+    assert any(
+        "cutoff" in report.reason
+        for report in answer.property_reports
+        if report.reason
+    )
 
 
 def test_hash_partition_count_shrink_reuses_coalesce():
@@ -888,7 +891,7 @@ _ALTERNATIVE_TYPES = {
     "column_reorder": ChangePointFallback,
     "constraint_change": ChangePointFallback,
     "index_change": ChangePointFallback,
-    "partition_scheme_change": PartitionFallback,
+    "partition_scheme_change": ChangePointFallback,
 }
 
 
