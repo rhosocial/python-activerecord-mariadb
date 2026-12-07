@@ -126,6 +126,8 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.MergeSupport,
     dialect_protocols.OrderedSetAggregationSupport,
     dialect_protocols.PartitionSupport,
+    dialect_protocols.PartitionMaintenanceSupport,
+    dialect_protocols.SubpartitionMaintenanceSupport,
     dialect_protocols.QualifyClauseSupport,
     dialect_protocols.ReturningSupport,
     # Core split the RETURNING aggregate into per-statement gates and an
@@ -155,11 +157,29 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.AutoIncrementColumnSupport,
     dialect_protocols.DatabaseAssignedColumnSupport,
     dialect_protocols.IdentityColumnSupport,
-    # The eight partition lifecycle suggestions are answered by
-    # backend.impl.mariadb.suggestion; the dialect satisfies every one.
-    # The partition-maintenance family: one protocol replaces the eight
-    # per-lifecycle ones.
-    suggestion_protocols.PartitionMaintenanceSuggestionSupport,
+    # One protocol per partition operation MariaDB answers.
+    suggestion_protocols.PartitionBuildSuggestionSupport,
+    suggestion_protocols.PartitionAddSuggestionSupport,
+    suggestion_protocols.PartitionDropSuggestionSupport,
+    suggestion_protocols.PartitionTruncateSuggestionSupport,
+    suggestion_protocols.PartitionDetachSuggestionSupport,
+    suggestion_protocols.PartitionAttachSuggestionSupport,
+    suggestion_protocols.PartitionExchangeSuggestionSupport,
+    suggestion_protocols.PartitionSplitSuggestionSupport,
+    suggestion_protocols.PartitionCoalesceSuggestionSupport,
+    suggestion_protocols.PartitionRemovePartitioningSuggestionSupport,
+    suggestion_protocols.PartitionMoveSuggestionSupport,
+    suggestion_protocols.PartitionAnalyzeSuggestionSupport,
+    suggestion_protocols.PartitionCheckSuggestionSupport,
+    suggestion_protocols.PartitionOptimizeSuggestionSupport,
+    suggestion_protocols.PartitionRebuildSuggestionSupport,
+    suggestion_protocols.PartitionRepairSuggestionSupport,
+    suggestion_protocols.PartitionRetentionSuggestionSupport,
+    suggestion_protocols.PartitionTableDropSuggestionSupport,
+    suggestion_protocols.PartitionSubSplitSuggestionSupport,
+    suggestion_protocols.PartitionSubMergeSuggestionSupport,
+    suggestion_protocols.CreateTableSuggestionSupport,
+    suggestion_protocols.DropTableSuggestionSupport,
     # The four change-plan points are answered by the same suggestion package.
     suggestion_protocols.ColumnReorderSuggestionSupport,
     suggestion_protocols.TableConstraintChangeSuggestionSupport,
@@ -477,6 +497,16 @@ class TestProtocolNonOverlap:
             ('DDLColumnSupport', 'MariaDBModifyColumnSupport'),
             ('MariaDBTableSupport', 'DDLColumnSupport'),
             ('DDLColumnSupport', 'MariaDBTableSupport'),
+            # PartitionSupport and MariaDBPartitionSupport inherit the new
+            # capability subsets; their members are combined by design.
+            ('PartitionSupport', 'PartitionMaintenanceSupport'),
+            ('PartitionMaintenanceSupport', 'PartitionSupport'),
+            ('PartitionSupport', 'SubpartitionMaintenanceSupport'),
+            ('SubpartitionMaintenanceSupport', 'PartitionSupport'),
+            ('MariaDBPartitionSupport', 'PartitionMaintenanceSupport'),
+            ('PartitionMaintenanceSupport', 'MariaDBPartitionSupport'),
+            ('MariaDBPartitionSupport', 'SubpartitionMaintenanceSupport'),
+            ('SubpartitionMaintenanceSupport', 'MariaDBPartitionSupport'),
         }
 
         namespace_members = get_all_protocol_methods(dialect_protocols.NamespaceSupport)
