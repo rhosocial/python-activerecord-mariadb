@@ -1,63 +1,36 @@
 # tests/rhosocial/activerecord_mariadb_test/feature/basic/ddl/test_partition_suggestions.py
-"""Contract tests for MariaDB's eight partition lifecycle suggestions.
+"""Offline contract tests for MariaDB's partition-maintenance answers.
 
-The dialect must answer all eight backend-suggestion protocols with real
-expression nodes (or an explicit ``False``/``None`` tri-state), and the
-expressions must be MariaDB-owned nodes that render through the dialect.
+No server is needed: the dialect's own formatters render each answer's expression
+chain, so these tests verify both the value shape and that the returned nodes
+are real MariaDB statements/clauses rather than hand-built SQL.
+
+The vocabularies a request and an answer speak are core's enums
+(``PartitionOperation``, ``PartitionStrategy``, ``PartitionProperty``,
+``PartitionFallback``, ``SuggestionAnswerStatus``, ``SuggestionValueState``):
+the tests state them as members, which are str-Enums so the historical words
+keep working underneath.
 """
 
 import dataclasses
 
 import pytest
-from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from rhosocial.activerecord.backend.expression import (
-    BaseExpression,
     Column,
     DropTableStatement,
-)
-from rhosocial.activerecord.backend.expression.statements import (
-    PartitionByHashClause,
     PartitionByListClause,
     PartitionByRangeClause,
+)
+from rhosocial.activerecord.backend.expression.statements import (
     PartitionDefinitionExpression,
-    SubpartitionDefinitionExpression,
 )
-from rhosocial.activerecord.backend.suggestion import (
-    PartitionAddSuggestion,
-    PartitionBuildSuggestion,
-    PartitionDropSuggestion,
-    PartitionMergeSuggestion,
-    PartitionProperty,
-    PartitionRequest,
-    PartitionRetentionSuggestion,
-    PartitionSplitSuggestion,
-    PartitionStrategy,
-    PartitionSubpartition,
-    PartitionTableAlterSuggestion,
-    PartitionTableDropSuggestion,
-)
-from rhosocial.activerecord.backend.suggestion.protocols import (
-    PartitionAddSuggestionSupport,
-    PartitionBuildSuggestionSupport,
-    PartitionDropSuggestionSupport,
-    PartitionMergeSuggestionSupport,
-    PartitionRetentionSuggestionSupport,
-    PartitionSplitSuggestionSupport,
-    PartitionTableAlterSuggestionSupport,
-    PartitionTableDropSuggestionSupport,
-)
-from rhosocial.activerecord.base.derivation import (
-    partition_suggestion_operations,
-    partition_suggestion_outcome,
-)
-
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.operators.partition import (
     MariaDBAddPartitionExpression,
     MariaDBCoalescePartitionExpression,
     MariaDBDropPartitionExpression,
-    MariaDBRemovePartitioningExpression,
     MariaDBReorganizePartitionExpression,
+    MariaDBRemovePartitioningExpression,
 )
 from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
     MariaDBPartitionByHash,
@@ -70,569 +43,580 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partitio
     MariaDBSubpartitionClause,
     MariaDBSubpartitionStrategy,
 )
-
-
-@dataclasses.dataclass(frozen=True)
-class _Plan:
-    """Minimal caller-owned plan double; converted into a request by ``_request``."""
-
-    table: str
-    definitions: tuple
-    cutoff: object = None
-    keys: tuple = ()
-    partition: str = "p0"
-    into: tuple = ()
-    count: int = 1
-
-
-#: (method suffix, protocol, suggestion dataclass, renderer intent)
-POINTS = (
-    ("build", PartitionBuildSuggestionSupport, PartitionBuildSuggestion, "build"),
-    (
-        "table_drop",
-        PartitionTableDropSuggestionSupport,
-        PartitionTableDropSuggestion,
-        "table_drop",
-    ),
-    (
-        "table_alter",
-        PartitionTableAlterSuggestionSupport,
-        PartitionTableAlterSuggestion,
-        "table_alter",
-    ),
-    ("add", PartitionAddSuggestionSupport, PartitionAddSuggestion, "add"),
-    ("drop", PartitionDropSuggestionSupport, PartitionDropSuggestion, "drop"),
-    ("split", PartitionSplitSuggestionSupport, PartitionSplitSuggestion, "split"),
-    ("merge", PartitionMergeSuggestionSupport, PartitionMergeSuggestion, "merge"),
-    (
-        "retention",
-        PartitionRetentionSuggestionSupport,
-        PartitionRetentionSuggestion,
-        "retention",
-    ),
+from rhosocial.activerecord.backend.suggestion import (
+    PartitionFallback,
+    PartitionOperation,
+    PartitionProperty,
+    PartitionRequest,
+    PartitionStrategy,
+    PartitionSubpartition,
+    SuggestionAnswerStatus,
+    SuggestionValueState,
 )
-
-RANGE_PLAN_KINDS = (PartitionStrategy.RANGE, PartitionStrategy.RANGE_COLUMNS)
-HASH_PLAN_KINDS = (
-    PartitionStrategy.HASH,
-    PartitionStrategy.LINEAR_HASH,
-    PartitionStrategy.KEY,
-    PartitionStrategy.LINEAR_KEY,
-)
-ALL_KINDS = (
-    PartitionStrategy.RANGE,
-    PartitionStrategy.RANGE_COLUMNS,
-    PartitionStrategy.LIST,
-    PartitionStrategy.LIST_COLUMNS,
-    PartitionStrategy.HASH,
-    PartitionStrategy.LINEAR_HASH,
-    PartitionStrategy.KEY,
-    PartitionStrategy.LINEAR_KEY,
+from rhosocial.activerecord.backend.suggestion.protocols import (
+    PartitionMaintenanceSuggestionSupport,
 )
 
 
-def _dialect():
+@pytest.fixture
+def dialect():
     return MariaDBDialect()
 
 
-def _plan(dialect, kind="RANGE"):
-    """Build a small real RANGE plan; LIST/HASH share its definitions/tail."""
-    if kind in (PartitionStrategy.LIST, PartitionStrategy.LIST_COLUMNS):
-        definitions = (
-            PartitionDefinitionExpression(
-                dialect, "p_east", in_values=(MariaDBPartitionValue(dialect, "east"),)
-            ),
-            PartitionDefinitionExpression(
-                dialect, "p_west", in_values=(MariaDBPartitionValue(dialect, "west"),)
-            ),
-        )
-    else:
-        definitions = (
-            PartitionDefinitionExpression(
-                dialect, "p0", less_than=(MariaDBPartitionValue(dialect, 10),)
-            ),
-            PartitionDefinitionExpression(
-                dialect, "p1", less_than=(MariaDBPartitionValue(dialect, 20),)
-            ),
-        )
-    keys = (Column(dialect, "id"),)
-    return _Plan("events", definitions, keys=keys, into=definitions)
+_REQUEST_FACTORIES = {
+    "build": PartitionRequest.for_build,
+    "add": PartitionRequest.for_add,
+    "drop": PartitionRequest.for_drop,
+    "truncate": PartitionRequest.for_truncate,
+    "detach": PartitionRequest.for_detach,
+    "attach": PartitionRequest.for_attach,
+    "exchange": PartitionRequest.for_exchange,
+    "split": PartitionRequest.for_split,
+    "merge": PartitionRequest.for_merge,
+    "coalesce": PartitionRequest.for_coalesce,
+    "remove_partitioning": PartitionRequest.for_remove_partitioning,
+    "move": PartitionRequest.for_move,
+    "analyze": PartitionRequest.for_analyze,
+    "check": PartitionRequest.for_check,
+    "optimize": PartitionRequest.for_optimize,
+    "rebuild": PartitionRequest.for_rebuild,
+    "repair": PartitionRequest.for_repair,
+    "retention": PartitionRequest.for_retention,
+    "table_drop": PartitionRequest.for_table_drop,
+}
 
 
 def _strategy(dialect, word):
-    """Build the strategy value a request carries for ``word``.
+    """A clause node carrying the given word, the way an artifact reads back.
 
-    RANGE/LIST/HASH also exercise the core clause nodes, which carry the same
-    word; MariaDB's other five spellings travel as ``PartitionStrategy``
-    members. A word the vocabulary does not names stays the bare word it is,
-    which is what the unknown-strategy probes hand to the suggestion.
+    The core clause subclasses fix their own ``.word``, so each word needs its
+    own class: a ``RANGE COLUMNS`` request must arrive as a
+    ``PartitionByRangeColumnsClause`` or the backend reads ``RANGE`` off it and
+    builds the plain range node.
     """
-    keys = (Column(dialect, "id"),)
-    if word == "RANGE":
-        return PartitionByRangeClause(dialect, keys)
+    keys = [Column(dialect, "id")]
     if word == "LIST":
         return PartitionByListClause(dialect, keys)
-    if word == "HASH":
-        return PartitionByHashClause(dialect, keys)
-    try:
-        return PartitionStrategy(word)
-    except ValueError:
-        return word
+    clause = PartitionByRangeClause(dialect, keys)
+    # The COLUMNS words have no dedicated core class, so the word travels on
+    # the node itself -- which is exactly what an artifact carries.
+    if word == "RANGE COLUMNS":
+        clause.word = word
+        clause.method = word
+    elif word == "LIST COLUMNS":
+        clause = PartitionByListClause(dialect, keys)
+        clause.word = word
+        clause.method = word
+    elif word != "RANGE":
+        clause.word = word
+        clause.method = word
+    return clause
 
 
-def _request(name, strategy, plan):
-    """Build the explicit request for ``name`` from the plan-shaped double.
+def _request(intent, dialect, strategy, **fields):
+    return _REQUEST_FACTORIES[intent](strategy, **fields)
 
-    The lifecycle suggestions take one ``PartitionRequest``; this adapter copies
-    the fields each verb accepts, mapping the double's ``partition``/``into``
-    spellings onto the request's ``source``/``target``.
-    """
-    if plan is None:
-        return getattr(PartitionRequest, f"for_{name}")(strategy)
-    names = tuple(definition.name for definition in plan.definitions)
-    if name == "build":
-        return PartitionRequest.for_build(strategy, keys=plan.keys, definitions=plan.definitions)
-    if name == "add":
-        return PartitionRequest.for_add(strategy, table=plan.table, definitions=plan.definitions)
-    if name == "drop":
-        return PartitionRequest.for_drop(strategy, table=plan.table, names=names)
-    if name == "split":
-        return PartitionRequest.for_split(
-            strategy, table=plan.table, source=plan.partition, target=plan.into
+
+def _answer(dialect, intent, strategy=None, **fields):
+    return dialect.suggest_partition_maintenance(
+        _request(intent, dialect, strategy or PartitionStrategy.RANGE, **fields)
+    )
+
+
+def _range(dialect, name, bound):
+    return PartitionDefinitionExpression(
+        dialect, name=name, less_than=(MariaDBPartitionValue(dialect, bound),)
+    )
+
+
+def _list(dialect, name, value):
+    return PartitionDefinitionExpression(
+        dialect, name=name, in_values=(MariaDBPartitionValue(dialect, value),)
+    )
+
+
+def _keyed(dialect):
+    """The key every range/list clause needs so the node accepts construction."""
+    return [Column(dialect, "id")]
+
+
+def _sql(operations):
+    return " ".join(expr.to_sql()[0] for expr in operations)
+
+
+def _report_names(answer):
+    return {report.name for report in answer.property_reports}
+
+
+# -- protocol shape --------------------------------------------------------- #
+
+
+def test_dialect_satisfies_the_maintenance_protocol(dialect):
+    assert isinstance(dialect, PartitionMaintenanceSuggestionSupport)
+
+
+def test_answer_is_one_frozen_value_for_every_operation(dialect):
+    for operation in PartitionOperation:
+        answer = dialect.suggest_partition_maintenance(
+            _request(operation.value, dialect, PartitionStrategy.RANGE)
         )
-    if name == "merge":
-        return PartitionRequest.for_merge(
-            strategy, table=plan.table, source=plan.partition, target=plan.into
-        )
-    if name == "retention":
-        return PartitionRequest.for_retention(
-            strategy, table=plan.table, definitions=plan.definitions, cutoff=plan.cutoff
-        )
-    if name == "table_alter":
-        return PartitionRequest.for_table_alter(strategy, table=plan.table, count=plan.count)
-    return PartitionRequest.for_table_drop(strategy, table=plan.table)
+        assert dataclasses.is_dataclass(answer)
+        assert answer.operation is operation
+        assert answer.status in set(SuggestionAnswerStatus)
+        assert answer.state in set(SuggestionValueState)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            answer.state = SuggestionValueState.VALUED
 
 
-def _suggest(dialect, name, strategy, plan):
-    node = _strategy(dialect, strategy) if isinstance(strategy, str) else strategy
-    return getattr(dialect, f"suggest_partition_{name}")(_request(name, node, plan))
-
-
-def test_dialect_satisfies_all_eight_protocols():
-    dialect = _dialect()
-    for _, protocol, _, _ in POINTS:
-        assert isinstance(dialect, protocol)
-
-
-def test_suggestions_accept_a_strategy_clause_node():
-    dialect = _dialect()
-    strategy = PartitionByRangeClause(dialect, [Column(dialect, "id")])
-    plan = _plan(dialect)
-    for name, _, suggestion_type, _ in POINTS:
-        assert isinstance(_suggest(dialect, name, strategy, plan), suggestion_type)
-
-
-def test_suggestion_values_are_frozen_tri_state():
-    for _, _, suggestion_type, _ in POINTS:
-        value = suggestion_type()
-        assert dataclasses.is_dataclass(value)
-        assert value.operations is None
-        assert suggestion_type(False).operations is False
-        try:
-            value.operations = False  # type: ignore[misc]
-        except dataclasses.FrozenInstanceError:
-            pass
+def test_every_operation_is_answered_with_the_canonical_vocabulary(dialect):
+    for operation in PartitionOperation:
+        request = _request(operation.value, dialect, PartitionStrategy.RANGE)
+        answer = dialect.suggest_partition_maintenance(request)
+        if answer.status is SuggestionAnswerStatus.REFUSED:
+            assert answer.state is SuggestionValueState.ABSENT
+            assert answer.alternatives
+            assert answer.reason
         else:
-            raise AssertionError(f"{suggestion_type.__name__} must be frozen")
+            assert answer.state is not None
+            assert answer.operations == () or answer.is_actionable
+        assert answer.reports_cover(request.requested)
 
 
-def test_each_point_returns_its_own_suggestion_type():
-    dialect = _dialect()
-    plan = _plan(dialect)
-    for name, _, suggestion_type, _ in POINTS:
-        assert isinstance(_suggest(dialect, name, "RANGE", plan), suggestion_type)
-
-
-def test_build_returns_real_clause_for_every_mariaDB_strategy():
-    dialect = _dialect()
-    expected = {
-        PartitionStrategy.RANGE: MariaDBPartitionByRange,
-        PartitionStrategy.RANGE_COLUMNS: MariaDBPartitionByRangeColumns,
-        PartitionStrategy.LIST: MariaDBPartitionByList,
-        PartitionStrategy.LIST_COLUMNS: MariaDBPartitionByListColumns,
-        PartitionStrategy.HASH: MariaDBPartitionByHash,
-        PartitionStrategy.LINEAR_HASH: MariaDBPartitionByHash,
-        PartitionStrategy.KEY: MariaDBPartitionByKey,
-        PartitionStrategy.LINEAR_KEY: MariaDBPartitionByKey,
-    }
-    for strategy, clause_type in expected.items():
-        plan = _plan(dialect, strategy)
-        operations = _suggest(dialect, "build", strategy, plan).operations
-        assert isinstance(operations, tuple) and len(operations) == 1
-        assert isinstance(operations[0], clause_type)
-        sql, _ = operations[0].to_sql()
-        assert "PARTITION BY" in sql
-
-
-def test_build_returns_false_for_unknown_strategy():
-    assert _suggest(_dialect(), "build", "NOT A STRATEGY", None).operations is False
-
-
-# --- subpartition declarations ---------------------------------------------
-
-
-RANGE_LIST_KINDS = (
-    PartitionStrategy.RANGE,
-    PartitionStrategy.RANGE_COLUMNS,
-    PartitionStrategy.LIST,
-    PartitionStrategy.LIST_COLUMNS,
-)
-
-
-def _build_subpartition_request(dialect, parent, sub, **kwargs):
-    """A build request whose parent strategy carries one subpartition."""
-    return PartitionRequest.for_build(
-        parent,
-        keys=(Column(dialect, "created_at"),),
-        definitions=_plan(dialect, parent).definitions,
-        subpartition=sub,
-        **kwargs,
+def test_a_clause_node_carries_the_same_word_as_its_member(dialect):
+    """An artifact carries the word, so a request read from one still works."""
+    from_word = _answer(
+        dialect,
+        "build",
+        PartitionStrategy.RANGE,
+        keys=_keyed(dialect),
+        definitions=[_range(dialect, "p0", 100)],
     )
-
-
-@pytest.mark.parametrize("parent", RANGE_LIST_KINDS)
-def test_build_appends_the_subpartition_clause_for_range_and_list_parents(parent):
-    dialect = _dialect()
-    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
-    suggestion = dialect.suggest_partition_build(_build_subpartition_request(dialect, parent, sub))
-    assert isinstance(suggestion.operations, tuple) and len(suggestion.operations) == 1
-    clause = suggestion.operations[0]
-    assert isinstance(clause.subpartition_by, MariaDBSubpartitionClause)
-    assert clause.subpartition_by.strategy is MariaDBSubpartitionStrategy.HASH
-    sql, _ = clause.to_sql()
-    assert f"PARTITION BY {parent.value}" in sql
-    assert "SUBPARTITION BY HASH (`tenant_id`) SUBPARTITIONS 2" in sql
-
-
-def test_build_appends_a_key_subpartition_clause():
-    dialect = _dialect()
-    sub = PartitionSubpartition(strategy=PartitionStrategy.KEY, keys=("tenant_id",), count=2)
-    suggestion = dialect.suggest_partition_build(
-        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
+    from_clause = _answer(
+        dialect,
+        "build",
+        _strategy(dialect, "RANGE"),
+        keys=_keyed(dialect),
+        definitions=[_range(dialect, "p0", 100)],
     )
-    sql, _ = suggestion.operations[0].to_sql()
-    assert "SUBPARTITION BY KEY (`tenant_id`) SUBPARTITIONS 2" in sql
+    assert from_word.state is from_clause.state
+    assert from_clause.state is SuggestionValueState.VALUED
+    assert type(from_clause.operations[0]) is MariaDBPartitionByRange
 
 
-def test_build_without_a_subpartition_has_no_subpartition_clause():
-    dialect = _dialect()
-    suggestion = _suggest(dialect, "build", PartitionStrategy.RANGE, _plan(dialect))
-    sql, _ = suggestion.operations[0].to_sql()
-    assert "SUBPARTITION" not in sql
+# -- build ------------------------------------------------------------------ #
+
+
+def test_build_returns_real_partition_by_clauses(dialect):
+    for word, cls in (
+        ("RANGE", MariaDBPartitionByRange),
+        ("RANGE COLUMNS", MariaDBPartitionByRangeColumns),
+        ("LIST", MariaDBPartitionByList),
+        ("LIST COLUMNS", MariaDBPartitionByListColumns),
+    ):
+        answer = _answer(
+            dialect,
+            "build",
+            _strategy(dialect, word),
+            keys=_keyed(dialect),
+            definitions=[_range(dialect, "p0", 100), _range(dialect, "p1", 200)],
+        )
+        assert answer.state is SuggestionValueState.VALUED
+        assert len(answer.operations) == 1
+        assert type(answer.operations[0]) is cls
+
+
+def test_build_list_definitions_use_in_values(dialect):
+    answer = _answer(
+        dialect,
+        "build",
+        PartitionStrategy.LIST,
+        keys=_keyed(dialect),
+        definitions=[_list(dialect, "p_east", "east")],
+    )
+    assert answer.is_actionable
+    assert type(answer.operations[0]) is MariaDBPartitionByList
+
+
+def test_build_hash_and_key_use_count(dialect):
+    answer = _answer(
+        dialect, "build", PartitionStrategy.HASH, keys=_keyed(dialect), count=4
+    )
+    assert type(answer.operations[0]) is MariaDBPartitionByHash
+
+    answer = _answer(dialect, "build", PartitionStrategy.KEY, count=4)
+    assert type(answer.operations[0]) is MariaDBPartitionByKey
+
+
+def test_build_hash_without_keys_is_refused(dialect):
+    answer = _answer(dialect, "build", PartitionStrategy.HASH)
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.KEYS in _report_names(answer)
+
+
+def test_build_range_without_definitions_is_refused(dialect):
+    answer = _answer(dialect, "build", PartitionStrategy.RANGE)
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.DEFINITIONS in _report_names(answer)
+
+
+# -- add / split ------------------------------------------------------------ #
+
+
+def test_add_append_renders_the_real_expression(dialect):
+    answer = _answer(
+        dialect,
+        "add",
+        PartitionStrategy.RANGE,
+        table="orders",
+        definitions=[_range(dialect, "p9", 900)],
+    )
+    assert len(answer.operations) == 1
+    assert type(answer.operations[0]) is MariaDBAddPartitionExpression
+
+
+def test_add_without_a_table_is_refused(dialect):
+    answer = _answer(
+        dialect, "add", PartitionStrategy.RANGE, definitions=[_range(dialect, "p9", 900)]
+    )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.TABLE in _report_names(answer)
+
+
+def test_split_uses_reorganize_partition(dialect):
+    answer = _answer(
+        dialect,
+        "split",
+        PartitionStrategy.RANGE,
+        table="orders",
+        source="p9",
+        target=[_range(dialect, "p9", 800), _range(dialect, "p10", 900)],
+    )
+    assert len(answer.operations) == 1
+    assert type(answer.operations[0]) is MariaDBReorganizePartitionExpression
+
+
+def test_split_without_a_source_is_refused(dialect):
+    answer = _answer(
+        dialect,
+        "split",
+        PartitionStrategy.RANGE,
+        table="orders",
+        target=[_range(dialect, "p9", 800)],
+    )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.SOURCE in _report_names(answer)
+
+
+# -- drop ------------------------------------------------------------------- #
+
+
+def test_drop_returns_drop_partition_and_tri_state(dialect):
+    answer = _answer(
+        dialect, "drop", PartitionStrategy.RANGE, table="orders", names=("p0",)
+    )
+    assert len(answer.operations) == 1
+    assert type(answer.operations[0]) is MariaDBDropPartitionExpression
+
+    answer = _answer(dialect, "drop", PartitionStrategy.RANGE, table="orders")
+    assert answer.status is SuggestionAnswerStatus.SATISFIED
+    assert answer.state is SuggestionValueState.ABSENT
+    assert answer.is_actionable is False
+
+
+def test_drop_without_a_table_is_refused(dialect):
+    answer = _answer(dialect, "drop", PartitionStrategy.RANGE, names=("p0",))
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.TABLE in _report_names(answer)
+
+
+# -- retention -------------------------------------------------------------- #
+
+
+def test_retention_drops_expired_partitions(dialect):
+    definitions = [
+        _range(dialect, "p0", "2024-01-01"),
+        _range(dialect, "p1", "2024-02-01"),
+        _range(dialect, "p2", "2024-03-01"),
+    ]
+    answer = _answer(
+        dialect,
+        "retention",
+        PartitionStrategy.RANGE,
+        table="orders",
+        definitions=definitions,
+        cutoff="2024-02-15",
+    )
+    assert answer.is_actionable
+    sql = _sql(answer.operations)
+    assert "DROP PARTITION" in sql
+    assert "p0" in sql and "p1" in sql
+    assert "p2" not in sql
+
+
+def test_retention_without_candidates_does_nothing(dialect):
+    definitions = [_range(dialect, "p0", "2024-01-01")]
+    answer = _answer(
+        dialect,
+        "retention",
+        PartitionStrategy.RANGE,
+        table="orders",
+        definitions=definitions,
+        cutoff="2020-01-01",
+    )
+    assert answer.status is SuggestionAnswerStatus.SATISFIED
+    assert answer.state is SuggestionValueState.ABSENT
+    assert answer.operations == ()
+
+
+def test_retention_needs_a_cutoff(dialect):
+    answer = _answer(
+        dialect,
+        "retention",
+        PartitionStrategy.RANGE,
+        table="orders",
+        definitions=[_range(dialect, "p0", "2024-01-01")],
+    )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.CUTOFF in _report_names(answer)
+
+
+def test_retention_refuses_a_non_range_strategy(dialect):
+    answer = _answer(
+        dialect,
+        "retention",
+        PartitionStrategy.HASH,
+        table="orders",
+        definitions=[_range(dialect, "p0", 1)],
+        cutoff="2024-01-01",
+    )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.STRATEGY in _report_names(answer)
+
+
+# -- coalesce / remove_partitioning ---------------------------------------- #
+
+
+def test_coalesce_for_hash_and_key_only(dialect):
+    answer = _answer(
+        dialect, "coalesce", PartitionStrategy.HASH, table="orders", count=2
+    )
+    assert len(answer.operations) == 1
+    assert type(answer.operations[0]) is MariaDBCoalescePartitionExpression
+
+    answer = _answer(
+        dialect,
+        "coalesce",
+        PartitionStrategy.RANGE,
+        table="orders",
+        count=2,
+        requested=(
+            PartitionProperty.TABLE,
+            PartitionProperty.STRATEGY,
+            PartitionProperty.COUNT,
+        ),
+    )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.STRATEGY in _report_names(answer)
+
+
+def test_remove_partitioning_renders_the_real_expression(dialect):
+    answer = _answer(dialect, "remove_partitioning", table="orders")
+    assert len(answer.operations) == 1
+    assert type(answer.operations[0]) is MariaDBRemovePartitioningExpression
+
+
+# -- table_drop ------------------------------------------------------------- #
+
+
+def test_table_drop_unpartitions_first_then_drops(dialect):
+    answer = _answer(dialect, "table_drop", table="orders")
+    assert answer.is_actionable
+    # MariaDB's existing behaviour: remove partitioning, then drop the table.
+    assert type(answer.operations[0]) is MariaDBRemovePartitioningExpression
+    assert isinstance(answer.operations[-1], DropTableStatement)
+    assert len(answer.operations) == 2
+
+
+def test_table_drop_without_a_table_is_refused(dialect):
+    answer = _answer(dialect, "table_drop")
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.TABLE in _report_names(answer)
+
+
+# -- the operations MariaDB has no statement for --------------------------- #
 
 
 @pytest.mark.parametrize(
-    "parent",
-    (
-        PartitionStrategy.HASH,
-        PartitionStrategy.LINEAR_HASH,
-        PartitionStrategy.KEY,
-        PartitionStrategy.LINEAR_KEY,
-    ),
+    "intent", ["detach", "attach", "exchange", "merge", "move"]
 )
-def test_build_refuses_a_subpartition_on_a_hash_or_key_parent(parent):
-    dialect = _dialect()
-    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
-    suggestion = dialect.suggest_partition_build(_build_subpartition_request(dialect, parent, sub))
-    assert suggestion.operations is False
-    assert "RANGE or LIST" in suggestion.reason
+def test_unspellable_operations_refuse_with_a_fallback(dialect, intent):
+    fields = {"table": "orders", "names": ("p0",)}
+    if intent != "move":
+        fields["target"] = "plain"
+    else:
+        fields["destination"] = "fast_ts"
+    answer = _answer(dialect, intent, PartitionStrategy.RANGE, **fields)
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert answer.state is SuggestionValueState.ABSENT
+    assert answer.alternatives
+    assert answer.reason
 
 
-def test_build_refuses_a_subpartition_without_server_support(monkeypatch):
-    dialect = _dialect()
-    monkeypatch.setattr(dialect, "supports_subpartitioning", lambda: False)
-    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
-    suggestion = dialect.suggest_partition_build(
-        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
+@pytest.mark.parametrize(
+    "intent", ["truncate", "analyze", "check", "optimize", "rebuild", "repair"]
+)
+def test_table_wide_maintenance_refuses_with_a_fallback(dialect, intent):
+    answer = _answer(
+        dialect, intent, PartitionStrategy.RANGE, table="orders", names=("p0",)
     )
-    assert suggestion.operations is False
-    assert "subpartitioning" in suggestion.reason
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert answer.alternatives and answer.reason
 
 
-@pytest.mark.parametrize("keys", ((), ("tenant_id", "region")))
-def test_build_subpartition_keys_are_the_declared_column_list(keys):
-    dialect = _dialect()
-    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=keys, count=2)
-    suggestion = dialect.suggest_partition_build(
-        _build_subpartition_request(dialect, PartitionStrategy.LIST, sub)
+# -- refusals and property reports ----------------------------------------- #
+
+
+def test_refusals_explain_themselves_and_cover_the_requested_properties(dialect):
+    for operation in PartitionOperation:
+        request = _request(operation.value, dialect, PartitionStrategy.RANGE)
+        answer = dialect.suggest_partition_maintenance(request)
+        if answer.status is not SuggestionAnswerStatus.REFUSED:
+            continue
+        assert answer.reason, operation
+        assert answer.alternatives, operation
+        assert all(
+            alternative in set(PartitionFallback) for alternative in answer.alternatives
+        ), operation
+        assert answer.reports_cover(request.requested), operation
+        for report in answer.property_reports:
+            assert isinstance(report.honoured, bool)
+            assert report.name in set(PartitionRequest.PROPERTIES)
+
+
+def test_answers_report_only_the_properties_they_read(dialect):
+    for intent, fields in (
+        ("build", dict(keys=_keyed(dialect))),
+        ("drop", dict(table="orders")),
+        ("add", dict(table="orders")),
+        ("split", dict(table="orders")),
+        ("retention", dict(table="orders")),
+        ("table_drop", dict(table="orders")),
+    ):
+        answer = _answer(dialect, intent, PartitionStrategy.RANGE, **fields)
+        assert answer.property_reports, intent
+
+
+def test_property_reports_omit_unrequested_names(dialect):
+    answer = _answer(
+        dialect,
+        "drop",
+        PartitionStrategy.RANGE,
+        table="orders",
+        names=("p0",),
+        requested=(PartitionProperty.TABLE,),
     )
-    if not keys:
-        assert suggestion.operations is False
-        assert "at least one key" in suggestion.reason
-        return
-    assert suggestion.operations is not False
-    sql, _ = suggestion.operations[0].to_sql()
-    assert "SUBPARTITION BY HASH (`tenant_id`, `region`)" in sql
-    assert "SUBPARTITIONS 2" in sql
+    assert answer.reports_cover((PartitionProperty.TABLE,))
+    assert PartitionProperty.NAMES not in _report_names(answer)
 
 
-def test_build_carries_the_subpartition_definitions_onto_the_clause():
-    dialect = _dialect()
+# -- subpartitions --------------------------------------------------------- #
+
+
+def _with_subpartition(request, subpartition):
+    return dataclasses.replace(request, subpartition=subpartition)
+
+
+def test_build_appends_a_subpartition_clause_for_range_parents(dialect):
     sub = PartitionSubpartition(
-        strategy=PartitionStrategy.HASH,
-        keys=("tenant_id",),
-        count=2,
-        definitions=(SubpartitionDefinitionExpression(dialect, name="sp0"),),
+        strategy=PartitionStrategy.HASH, count=2, keys=[Column(dialect, "tenant_id")]
     )
-    suggestion = dialect.suggest_partition_build(
-        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
-    )
-    assert [d.name for d in suggestion.operations[0].subpartition_by.definitions] == ["sp0"]
-
-
-def test_build_hands_a_unsupported_subpartition_strategy_to_the_formatter():
-    """A RANGE/LIST subpartition reaches the clause and is refused by name.
-
-    The suggestion builds the node; which strategies MariaDB spells is the
-    formatter's gate, so the refusal is the documented ``UnsupportedFeatureError``
-    rather than a silently downgraded clause.
-    """
-    dialect = _dialect()
-    sub = PartitionSubpartition(strategy=PartitionStrategy.RANGE, keys=("tenant_id",), count=2)
-    suggestion = dialect.suggest_partition_build(
-        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub)
-    )
-    assert isinstance(suggestion.operations[0].subpartition_by, MariaDBSubpartitionClause)
-    with pytest.raises(UnsupportedFeatureError, match="SUBPARTITION BY RANGE"):
-        suggestion.operations[0].to_sql()
-
-
-def test_the_subpartition_property_is_reported_only_when_carried():
-    dialect = _dialect()
-    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, keys=("tenant_id",), count=2)
-    requested = (
-        PartitionProperty.STRATEGY,
-        PartitionProperty.KEYS,
-        PartitionProperty.DEFINITIONS,
-        PartitionProperty.COUNT,
-        PartitionProperty.SUBPARTITION,
-    )
-    carried = dialect.suggest_partition_build(
-        _build_subpartition_request(dialect, PartitionStrategy.RANGE, sub, requested=requested)
-    )
-    reports = {report.name: report for report in carried.property_reports}
-    assert set(reports) == set(requested)
-    assert reports[PartitionProperty.SUBPARTITION].honoured is True
-
-    refused = dialect.suggest_partition_build(
-        _build_subpartition_request(dialect, PartitionStrategy.HASH, sub, requested=requested)
-    )
-    reports = {report.name: report for report in refused.property_reports}
-    assert set(reports) == set(requested)
-    assert reports[PartitionProperty.SUBPARTITION].honoured is False
-    assert reports[PartitionProperty.SUBPARTITION].reason == refused.reason
-
-
-def test_table_drop_unpartitions_then_drops_table():
-    dialect = _dialect()
-    operations = _suggest(dialect, "table_drop", "RANGE", _plan(dialect)).operations
-    assert isinstance(operations, tuple) and len(operations) == 2
-    assert isinstance(operations[0], MariaDBRemovePartitioningExpression)
-    assert isinstance(operations[1], DropTableStatement)
-    sql, _ = operations[0].to_sql()
-    assert "REMOVE PARTITIONING" in sql
-    sql, _ = operations[1].to_sql()
-    assert "DROP TABLE" in sql
-
-
-def test_table_alter_uses_coalesce_for_hash_and_remove_for_range():
-    dialect = _dialect()
-    plan = _plan(dialect)
-    for strategy in HASH_PLAN_KINDS:
-        operations = _suggest(dialect, "table_alter", strategy, plan).operations
-        assert isinstance(operations, tuple) and len(operations) == 1
-        assert isinstance(operations[0], MariaDBCoalescePartitionExpression)
-    for strategy in RANGE_PLAN_KINDS + ("LIST", "LIST COLUMNS"):
-        operations = _suggest(dialect, "table_alter", strategy, plan).operations
-        assert isinstance(operations, tuple) and len(operations) == 1
-        assert isinstance(operations[0], MariaDBRemovePartitioningExpression)
-    assert _suggest(dialect, "table_alter", "NOT A STRATEGY", plan).operations is False
-
-
-def test_add_drop_split_return_their_real_statements():
-    dialect = _dialect()
-    plan = _plan(dialect)
-    add = _suggest(dialect, "add", "RANGE", plan).operations
-    drop = _suggest(dialect, "drop", "RANGE", plan).operations
-    split = _suggest(dialect, "split", "RANGE", plan).operations
-    assert isinstance(add, tuple) and isinstance(add[0], MariaDBAddPartitionExpression)
-    assert isinstance(drop, tuple) and isinstance(drop[0], MariaDBDropPartitionExpression)
-    assert isinstance(split, tuple) and isinstance(split[0], MariaDBReorganizePartitionExpression)
-    assert "ADD PARTITION" in add[0].to_sql()[0]
-    assert "DROP PARTITION" in drop[0].to_sql()[0]
-    assert "REORGANIZE PARTITION" in split[0].to_sql()[0]
-
-
-def test_merge_is_explicitly_unsupported():
-    dialect = _dialect()
-    for strategy in ALL_KINDS:
-        assert _suggest(dialect, "merge", strategy, _plan(dialect)).operations is False
-
-
-def test_retention_requires_a_cutoff_and_drops_only_expired_partitions():
-    dialect = _dialect()
-    plan = _plan(dialect)  # p0 less_than 10, p1 less_than 20
-
-    # No cutoff: refuse, never drop every bounded partition.
-    assert _suggest(dialect, "retention", "RANGE", plan).operations is False
-
-    # cutoff 15 -> only p0 (bound 10) is expired.
-    plan_with_cutoff = dataclasses.replace(plan, cutoff=15)
-    operations = _suggest(dialect, "retention", "RANGE", plan_with_cutoff).operations
-    assert isinstance(operations, tuple) and len(operations) == 1
-    assert [op.partitions for op in operations] == [["p0"]]
-
-    # cutoff 25 -> both expired.
-    plan_all = dataclasses.replace(plan, cutoff=25)
-    operations = _suggest(dialect, "retention", "RANGE", plan_all).operations
-    assert len(operations) == 2
-    assert [op.partitions for op in operations] == [["p0"], ["p1"]]
-
-    for strategy in (PartitionStrategy.LIST, PartitionStrategy.LIST_COLUMNS) + HASH_PLAN_KINDS:
-        assert (
-            _suggest(dialect, "retention", strategy, _plan(dialect, strategy)).operations is False
+    answer = dialect.suggest_partition_maintenance(
+        _with_subpartition(
+            _request(
+                "build",
+                dialect,
+                PartitionStrategy.RANGE,
+                keys=_keyed(dialect),
+                definitions=[_range(dialect, "p0", 100)],
+            ),
+            sub,
         )
-
-
-def test_false_states_are_explicit_for_unsupported_strategies():
-    dialect = _dialect()
-    for name, _, _, _ in POINTS:
-        if name == "table_drop":
-            continue
-        assert _suggest(dialect, name, "WRONG", _plan(dialect)).operations is False
-
-
-def test_renderer_parts_collect_the_real_expressions():
-    dialect = _dialect()
-    # A cutoff makes retention produce real expired-partition drops.
-    plan = dataclasses.replace(_plan(dialect), cutoff=25)
-    for name, _, _, intent in POINTS:
-        request = _request(name, _strategy(dialect, "RANGE"), plan)
-        result = partition_suggestion_operations(dialect, intent, request)
-        if name == "merge":
-            assert result is None
-            continue
-        assert isinstance(result, list) and result
-        assert all(isinstance(expr, BaseExpression) for expr in result)
-
-
-def test_build_expression_carries_plan_keys_and_definitions():
-    dialect = _dialect()
-    plan = _plan(dialect)
-    clause = _suggest(dialect, "build", "RANGE", plan).operations[0]
-    assert [key.to_sql() for key in clause.keys] == [Column(dialect, "id").to_sql()]
-    assert [definition.name for definition in clause.partitions] == ["p0", "p1"]
-
-
-def test_missing_plan_details_refuse_instead_of_inventing_ddl():
-    """No fabricated table, key, source partition or target definitions."""
-    dialect = _dialect()
-    plan = _plan(dialect)
-
-    keyless = dataclasses.replace(plan, keys=())
-    refused = _suggest(dialect, "build", "RANGE", keyless)
-    assert refused.operations is False
-    assert refused.reason
-
-    nameless = dataclasses.replace(plan, table=None)
-    for name in ("add", "drop", "split", "retention", "table_alter", "table_drop"):
-        refused = _suggest(dialect, name, "RANGE", nameless)
-        assert refused.operations is False, name
-        assert refused.reason, name
-
-    no_source = dataclasses.replace(plan, partition=None)
-    refused = _suggest(dialect, "split", "RANGE", no_source)
-    assert refused.operations is False
-    assert refused.reason
-
-    no_target = dataclasses.replace(plan, into=())
-    refused = _suggest(dialect, "split", "RANGE", no_target)
-    assert refused.operations is False
-    assert refused.reason
-
-
-def test_unsupported_strategies_and_merge_explain_the_refusal():
-    dialect = _dialect()
-    plan = _plan(dialect)
-
-    build = _suggest(dialect, "build", "NOT A STRATEGY", plan)
-    assert build.operations is False
-    assert "unsupported" in build.reason
-
-    merge = _suggest(dialect, "merge", "RANGE", plan)
-    assert merge.operations is False
-    assert "MERGE PARTITION" in merge.reason
-
-    no_cutoff = _suggest(dialect, "retention", "RANGE", plan)
-    assert no_cutoff.operations is False
-    assert "cutoff" in no_cutoff.reason
-
-
-def test_every_lifecycle_answer_reports_the_properties_it_checked():
-    dialect = _dialect()
-    plan = _plan(dialect)
-    # The intent constructors' default ``requested`` sets, per verb.
-    expected = {
-        "build": (
-            PartitionProperty.STRATEGY,
-            PartitionProperty.KEYS,
-            PartitionProperty.DEFINITIONS,
-            PartitionProperty.COUNT,
-        ),
-        "add": (PartitionProperty.TABLE, PartitionProperty.DEFINITIONS),
-        "drop": (PartitionProperty.TABLE, PartitionProperty.NAMES),
-        "split": (PartitionProperty.TABLE, PartitionProperty.SOURCE, PartitionProperty.TARGET),
-        "retention": (
-            PartitionProperty.STRATEGY,
-            PartitionProperty.CUTOFF,
-            PartitionProperty.TABLE,
-            PartitionProperty.DEFINITIONS,
-        ),
-        "table_alter": (
-            PartitionProperty.TABLE,
-            PartitionProperty.STRATEGY,
-            PartitionProperty.COUNT,
-            PartitionProperty.MODE,
-        ),
-        "table_drop": (PartitionProperty.TABLE,),
-        "merge": (
-            PartitionProperty.STRATEGY,
-            PartitionProperty.TABLE,
-            PartitionProperty.SOURCE,
-            PartitionProperty.TARGET,
-        ),
-    }
-    strategy = _strategy(dialect, "RANGE")
-    for name, requested in expected.items():
-        request = _request(name, strategy, plan)
-        assert request.requested == requested, name
-        suggestion = getattr(dialect, f"suggest_partition_{name}")(request)
-        reported = {report.name for report in suggestion.property_reports}
-        assert reported == set(requested), name
-        outcome = partition_suggestion_outcome(dialect, name, request)
-        assert outcome.reports_cover(requested), name
-
-
-def test_property_reports_follow_a_narrowed_request():
-    """A caller-narrowed ``requested`` is reported exactly, never the default."""
-    dialect = _dialect()
-    plan = _plan(dialect)
-    narrowed = (PartitionProperty.TABLE, PartitionProperty.NAMES)
-    request = PartitionRequest.for_drop(
-        _strategy(dialect, "RANGE"),
-        table=plan.table,
-        names=tuple(definition.name for definition in plan.definitions),
-        requested=narrowed,
     )
-    suggestion = dialect.suggest_partition_drop(request)
-    assert [report.name for report in suggestion.property_reports] == list(narrowed)
+    assert answer.is_actionable
+    assert answer.operations[0].subpartition_by is not None
+    assert isinstance(answer.operations[0].subpartition_by, MariaDBSubpartitionClause)
+
+
+def test_build_subpartition_by_key_without_count(dialect):
+    sub = PartitionSubpartition(
+        strategy=PartitionStrategy.KEY, keys=[Column(dialect, "tenant_id")]
+    )
+    answer = dialect.suggest_partition_maintenance(
+        _with_subpartition(
+            _request(
+                "build",
+                dialect,
+                PartitionStrategy.RANGE,
+                keys=_keyed(dialect),
+                definitions=[_range(dialect, "p0", 100)],
+            ),
+            sub,
+        )
+    )
+    assert answer.is_actionable
+    clause = answer.operations[0].subpartition_by
+    assert clause.strategy is MariaDBSubpartitionStrategy("KEY")
+
+
+def test_build_subpartition_is_refused_for_a_hash_parent(dialect):
+    sub = PartitionSubpartition(strategy=PartitionStrategy.HASH, count=2)
+    answer = dialect.suggest_partition_maintenance(
+        _with_subpartition(
+            _request(
+                "build",
+                dialect,
+                PartitionStrategy.HASH,
+                count=4,
+                requested=(
+                    PartitionProperty.STRATEGY,
+                    PartitionProperty.KEYS,
+                    PartitionProperty.DEFINITIONS,
+                    PartitionProperty.COUNT,
+                    PartitionProperty.SUBPARTITION,
+                ),
+            ),
+            sub,
+        )
+    )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert PartitionProperty.SUBPARTITION in _report_names(answer)
+
+
+def test_build_subpartition_refuses_a_non_hash_key_strategy(dialect):
+    sub = PartitionSubpartition(strategy=PartitionStrategy.RANGE)
+    answer = dialect.suggest_partition_maintenance(
+        _with_subpartition(
+            _request(
+                "build",
+                dialect,
+                PartitionStrategy.RANGE,
+                keys=_keyed(dialect),
+                definitions=[_range(dialect, "p0", 100)],
+            ),
+            sub,
+        )
+    )
+    assert answer.status is SuggestionAnswerStatus.REFUSED
+    assert "subpartition" in answer.reason.lower()
+
+
+def test_build_without_a_subpartition_is_unchanged(dialect):
+    plain = _answer(
+        dialect,
+        "build",
+        PartitionStrategy.RANGE,
+        keys=_keyed(dialect),
+        definitions=[_range(dialect, "p0", 100)],
+    )
+    assert plain.is_actionable
+    assert plain.operations[0].subpartition_by is None

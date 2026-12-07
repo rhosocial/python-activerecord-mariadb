@@ -795,7 +795,7 @@ def test_partition_retention_is_only_cutoff_driven():
     assert isinstance(with_cut.operations[0], MariaDBDropPartitionExpression)
     assert _sql(with_cut.operations) == ["ALTER TABLE `events` DROP PARTITION `p0`"]
     assert (
-        dialect.suggest_partition_retention(
+        dialect.suggest_partition_maintenance(
             PartitionRequest.for_retention(
                 PartitionStrategy.RANGE, table=None, definitions=(p0,), cutoff=None
             )

@@ -4,7 +4,7 @@
 Suggestion data classes live in ``backend.suggestion`` (core); this package holds
 only MariaDB's answers to the suggestion protocols, kept separate from
 ``backend.impl.mariadb.mixins`` so no core mixin can shadow them in the dialect
-MRO. One suggestion per file, mirroring SQLite's suggestion package.
+MRO. One suggestion per file, mirroring SQLite's suggestion package; the partition-lifecycle points form one maintenance family in ``partition_maintenance_suggestion.py``, so one method answers every operation instead of eight mixins.
 """
 
 from .batch_limits_suggestion import MariaDBBatchLimitsSuggestionMixin
@@ -22,15 +22,10 @@ from .specific_data_type_suggestion import MariaDBSpecificDataTypeSuggestionMixi
 from .function_suggestion import MariaDBFunctionSuggestionMixin
 from .generated_key_suggestion import MariaDBGeneratedKeySuggestionMixin
 from .index_suggestion import MariaDBIndexSuggestionMixin
-from .partition_add_suggestion import MariaDBPartitionAddSuggestionMixin
-from .partition_build_suggestion import MariaDBPartitionBuildSuggestionMixin
-from .partition_drop_suggestion import MariaDBPartitionDropSuggestionMixin
-from .partition_merge_suggestion import MariaDBPartitionMergeSuggestionMixin
-from .partition_retention_suggestion import MariaDBPartitionRetentionSuggestionMixin
+from .partition_maintenance_suggestion import (
+    MariaDBPartitionMaintenanceSuggestionMixin,
+)
 from .partition_scheme_change_suggestion import MariaDBPartitionSchemeChangeSuggestionMixin
-from .partition_split_suggestion import MariaDBPartitionSplitSuggestionMixin
-from .partition_table_alter_suggestion import MariaDBPartitionTableAlterSuggestionMixin
-from .partition_table_drop_suggestion import MariaDBPartitionTableDropSuggestionMixin
 from .string_concatenation_suggestion import MariaDBStringConcatenationSuggestionMixin
 from .storage_engine_suggestion import MariaDBStorageEngineSuggestionMixin
 from .substitute_type_suggestion import MariaDBSubstituteTypeSuggestionMixin
@@ -55,15 +50,8 @@ __all__ = [
     "MariaDBFunctionSuggestionMixin",
     "MariaDBGeneratedKeySuggestionMixin",
     "MariaDBIndexSuggestionMixin",
-    "MariaDBPartitionAddSuggestionMixin",
-    "MariaDBPartitionBuildSuggestionMixin",
-    "MariaDBPartitionDropSuggestionMixin",
-    "MariaDBPartitionMergeSuggestionMixin",
-    "MariaDBPartitionRetentionSuggestionMixin",
+    "MariaDBPartitionMaintenanceSuggestionMixin",
     "MariaDBPartitionSchemeChangeSuggestionMixin",
-    "MariaDBPartitionSplitSuggestionMixin",
-    "MariaDBPartitionTableAlterSuggestionMixin",
-    "MariaDBPartitionTableDropSuggestionMixin",
     "MariaDBStringConcatenationSuggestionMixin",
     "MariaDBStorageEngineSuggestionMixin",
     "MariaDBSubstituteTypeSuggestionMixin",

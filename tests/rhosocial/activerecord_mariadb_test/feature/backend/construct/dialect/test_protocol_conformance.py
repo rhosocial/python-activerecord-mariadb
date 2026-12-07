@@ -157,14 +157,9 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.IdentityColumnSupport,
     # The eight partition lifecycle suggestions are answered by
     # backend.impl.mariadb.suggestion; the dialect satisfies every one.
-    suggestion_protocols.PartitionBuildSuggestionSupport,
-    suggestion_protocols.PartitionAddSuggestionSupport,
-    suggestion_protocols.PartitionDropSuggestionSupport,
-    suggestion_protocols.PartitionRetentionSuggestionSupport,
-    suggestion_protocols.PartitionTableDropSuggestionSupport,
-    suggestion_protocols.PartitionTableAlterSuggestionSupport,
-    suggestion_protocols.PartitionSplitSuggestionSupport,
-    suggestion_protocols.PartitionMergeSuggestionSupport,
+    # The partition-maintenance family: one protocol replaces the eight
+    # per-lifecycle ones.
+    suggestion_protocols.PartitionMaintenanceSuggestionSupport,
     # The four change-plan points are answered by the same suggestion package.
     suggestion_protocols.ColumnReorderSuggestionSupport,
     suggestion_protocols.TableConstraintChangeSuggestionSupport,

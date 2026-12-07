@@ -332,7 +332,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                         PartitionFallback.MANUAL_MIGRATION,
                     ),
                 )
-            retained = self.suggest_partition_retention(
+            retained = self.suggest_partition_maintenance(
                 PartitionRequest.for_retention(
                     PartitionStrategy(word),
                     table=table,
@@ -340,7 +340,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                     cutoff=cutoff,
                 )
             )
-            if retained.operations is False or retained.operations is None:
+            if not retained.is_actionable:
                 return refused(
                     point,
                     requested=_REQUESTED,
@@ -354,12 +354,12 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                 )
             operations.extend(retained.operations)
         if added_definitions:
-            added = self.suggest_partition_add(
+            added = self.suggest_partition_maintenance(
                 PartitionRequest.for_add(
                     PartitionStrategy(word), table=table, definitions=added_definitions
                 )
             )
-            if added.operations is False or added.operations is None:
+            if not added.is_actionable:
                 return refused(
                     point,
                     requested=_REQUESTED,
@@ -395,15 +395,15 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
             and new_count < old_count
         ):
             delta = old_count - new_count
-            altered = self.suggest_partition_table_alter(
-                PartitionRequest.for_table_alter(PartitionStrategy(word), table=table, count=delta)
+            altered = self.suggest_partition_maintenance(
+                PartitionRequest.for_coalesce(PartitionStrategy(word), table=table, count=delta)
             )
-            if altered.operations is False or altered.operations is None:
+            if not altered.is_actionable:
                 return refused(
                     point,
                     requested=_REQUESTED,
                     reason=PARTITION_CHAIN_UNSUPPORTED_REASON
-                    + " Run the partition table-alter suggestion directly.",
+                    + " Run the coalesce-partition operation directly.",
                     alternatives=(PartitionFallback.TABLE_ALTER,),
                 )
             return PartitionSchemeChangeSuggestion(operations=tuple(altered.operations))
