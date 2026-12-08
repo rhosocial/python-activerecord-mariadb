@@ -339,7 +339,7 @@ def test_derived_chains_render_real_sql(dialect):
     )
 
     table_drop = _answer(dialect, PartitionOperation.TABLE_DROP)
-    assert _sql(table_drop) == ("ALTER TABLE `orders` REMOVE PARTITIONING | DROP TABLE `orders`")
+    assert _sql(table_drop) == "DROP TABLE `orders`"
 
     sub_split = _answer(dialect, PartitionOperation.SUB_SPLIT)
     assert type(sub_split.operations[0]) is MariaDBReorganizePartitionExpression

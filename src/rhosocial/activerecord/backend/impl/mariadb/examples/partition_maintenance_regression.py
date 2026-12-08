@@ -209,12 +209,9 @@ def _steps(dialect, table: Table, names: Sequence[str]) -> List[Step]:
                 probe=probe,
                 request=requests[operation],
                 # ``build`` answers a CREATE TABLE clause, not a standalone
-                # statement; the whole-table drop already removes partitioning,
-                # so the remove-partitioning chain is shown but not applied;
-                # EXCHANGE PARTITION waits on a metadata lock when another
-                # session holds one, so it is shown rather than applied.
-                executable=operation
-                not in ("build", "remove_partitioning", "exchange"),
+                # statement; EXCHANGE PARTITION waits on a metadata lock when
+                # another session holds one, so it is shown rather than applied.
+                executable=operation not in ("build", "exchange"),
                 note="final cleanup" if operation == "table_drop" else "",
             )
         )
