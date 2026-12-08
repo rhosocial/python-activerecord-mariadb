@@ -167,8 +167,12 @@ CONNECT_FAILURE_ERROR_CODES = frozenset({2002, 2003, 2048})
 
 #: Message fallbacks, only consulted when neither the class nor the code has
 #: settled the category. Kept together so a wording change is one edit.
+#: "connection lost" covers the async connector's "Connection lost during
+#: read", which carries no usable errno yet is exactly the transient loss a
+#: caller recovers from with ping(reconnect=True).
 LOST_CONNECTION_MESSAGE_PATTERNS = (
     "lost connection",
+    "connection lost",
     "server has gone away",
     "gone away",
     "broken pipe",

@@ -228,7 +228,6 @@ When connection is lost (timeout, KILL, network issue):
 ========================================================================
 """
 import pytest
-import pytest_asyncio
 import asyncio
 import time
 import logging
@@ -236,6 +235,7 @@ import mariadb
 
 from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.backend.async_backend import AsyncMariaDBBackend
+from rhosocial.activerecord.backend.errors import ConnectionLostError, TransactionError
 
 
 logger = logging.getLogger(__name__)
@@ -975,33 +975,17 @@ class TestTransactionInterruption:
             mariadb_control_backend.execute(f"KILL CONNECTION {original_conn_id}")
             time.sleep(1)
 
-            # After reconnection, transaction state should be reset
-            # The next operation should trigger auto-reconnect
+            # After the kill the transaction still owns the (dead) connection:
+            # the backend must refuse to reconnect under it instead of opening
+            # a second session whose statements run in autocommit.
             print("Executing query after connection killed...")
+            with pytest.raises(ConnectionLostError):
+                mariadb_backend_single.execute("SELECT 1 AS test")
+            assert mariadb_backend_single.in_transaction is True, \
+                "The transaction still owns the connection after the refusal"
 
-            # The backend should either:
-            # 1. Raise an error indicating transaction was lost, OR
-            # 2. Successfully reconnect with transaction state reset to False
-            try:
-                result = mariadb_backend_single.execute("SELECT 1 AS test")
-                print(f"Query succeeded after reconnect: {result}")
-
-                # Check if transaction state was reset
-                in_transaction = mariadb_backend_single.in_transaction
-                print(f"Transaction active after reconnect: {in_transaction}")
-
-                # Transaction should NOT be active after reconnection
-                # because the new connection has no active transaction
-                assert in_transaction is False, \
-                    "Transaction should be inactive after reconnection (transaction was lost)"
-
-            except Exception as e:
-                # If an error is raised, it should indicate transaction loss
-                print(f"Error after reconnect (expected): {e}")
-                # This is acceptable behavior - backend explicitly reports transaction loss
-
-            # Verify the uncommitted record was rolled back
-            # Need to check from the control backend since it has a separate connection
+            # Verify the uncommitted record was rolled back by the server
+            # (checked from the control backend's independent connection).
             result = mariadb_control_backend.execute(
                 "SELECT COUNT(*) AS count FROM test_transaction_integrity"
             )
@@ -1018,19 +1002,21 @@ class TestTransactionInterruption:
                 pass
             mariadb_backend_single.execute("DROP TABLE IF EXISTS test_transaction_integrity")
 
-    def test_explicit_rollback_after_reconnect_safe(
+    def test_explicit_abort_after_connection_loss(
         self,
         mariadb_backend_single: MariaDBBackend,
         mariadb_control_backend: MariaDBBackend
     ):
         """
-        Test that calling rollback after connection loss is handled safely.
+        Test that a lost connection inside a transaction is aborted explicitly.
 
         Expected behavior:
-        - Rollback on a lost connection should not raise an error
-        - Backend should handle gracefully
+        - The next statement refuses to reconnect (ConnectionLostError)
+        - A rollback on the dead session fails loudly (TransactionError)
+        - disconnect() discards the dead session and its manager, after which
+          a fresh connection works
         """
-        print_separator("Test: Rollback After Reconnect Safety")
+        print_separator("Test: Explicit Abort After Connection Loss")
 
         # Start a transaction
         mariadb_backend_single.begin_transaction()
@@ -1040,18 +1026,25 @@ class TestTransactionInterruption:
         result = mariadb_backend_single.execute("SELECT CONNECTION_ID() AS id")
         original_conn_id = result.data[0]['id']
         mariadb_control_backend.execute(f"KILL CONNECTION {original_conn_id}")
-        time.sleep(1)
+        assert wait_until_dead(mariadb_backend_single._connection), \
+            "Connection did not die within timeout"
 
-        # Execute a query to trigger reconnect
-        mariadb_backend_single.execute("SELECT 1 AS test")
+        # The guard refuses to replace the transaction's connection.
+        with pytest.raises(ConnectionLostError):
+            mariadb_backend_single.execute("SELECT 1 AS test")
 
-        # Now try to rollback - should be safe
-        try:
+        # The dead session cannot roll back; the failure is explicit.
+        with pytest.raises(TransactionError):
             mariadb_backend_single.rollback_transaction()
-            print("Rollback after reconnect completed without error")
-        except Exception as e:
-            # Some backends may raise an error, which is also acceptable
-            print(f"Rollback raised error (acceptable): {e}")
+
+        # Aborting is explicit: drop the dead session and its manager.
+        mariadb_backend_single.disconnect()
+        assert mariadb_backend_single._connection is None
+        assert mariadb_backend_single._transaction_manager is None
+
+        # A fresh session works again.
+        mariadb_backend_single.connect()
+        assert mariadb_backend_single.execute("SELECT 1 AS test").data[0]['test'] == 1
 
 
 @pytest.mark.skip(reason="MariaDB async driver does not reliably support connection kill/reconnect scenarios")
@@ -2144,7 +2137,8 @@ class TestMultiModelSharedBackend:
                 )
                 # Record transaction
                 mariadb_backend_single.execute(
-                    f"INSERT INTO test_transactions (from_account, to_account, amount) VALUES ({alice_id}, {bob_id}, 30.00)"
+                    f"INSERT INTO test_transactions (from_account, to_account, amount) "
+                    f"VALUES ({alice_id}, {bob_id}, 30.00)"
                 )
 
                 mariadb_backend_single.commit_transaction()

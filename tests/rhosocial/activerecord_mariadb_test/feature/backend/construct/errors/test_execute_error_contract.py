@@ -178,7 +178,7 @@ class TestExecuteRetry:
     """Retry policy of the synchronous execute wrapper."""
 
     def test_transient_error_reconnects_and_retries(self, monkeypatch):
-        backend = _make_backend()
+        backend = _make_backend(options={"retry_on_transient": True})
         backend._reconnect = MagicMock(return_value=True)
         attempts = []
 
@@ -217,7 +217,7 @@ class TestExecuteRetry:
         backend._reconnect.assert_not_called()
 
     def test_exhausted_retry_raises_original_error(self, monkeypatch):
-        backend = _make_backend()
+        backend = _make_backend(options={"retry_on_transient": True})
         backend._reconnect = MagicMock(return_value=True)
         backend._handle_error = MagicMock()
         error = _transient_error()
@@ -242,6 +242,7 @@ class TestAsyncExecuteRetry:
     @pytest.mark.asyncio
     async def test_transient_error_reconnects_and_retries(self, monkeypatch):
         backend = _make_async_backend()
+        backend.config.options["retry_on_transient"] = True
         backend._reconnect = AsyncMock(return_value=True)
         attempts = []
 
@@ -283,6 +284,7 @@ class TestAsyncExecuteRetry:
     @pytest.mark.asyncio
     async def test_exhausted_retry_raises_original_error(self, monkeypatch):
         backend = _make_async_backend()
+        backend.config.options["retry_on_transient"] = True
         backend._reconnect = AsyncMock(return_value=True)
         backend._handle_error = AsyncMock()
         error = _transient_error()

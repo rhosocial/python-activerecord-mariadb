@@ -15,11 +15,16 @@ Features:
 """
 
 import logging
+import threading
 import time
 import mariadb
 from typing import Dict, List, Optional, Tuple, Union
 
-from rhosocial.activerecord.backend.base import StorageBackend
+from rhosocial.activerecord.backend.base import (
+    StorageBackend,
+    ensure_reconnect_allowed,
+    retry_allowed,
+)
 from rhosocial.activerecord.backend.base.execution_logging import (
     log_batch_start,
     log_batch_summary,
@@ -139,6 +144,10 @@ class MariaDBBackend(
 
         super().__init__(connection_config=connection_config, logging_config=logging_config)
         self._cursor = None
+        # Serialises connect/disconnect/reconnect/ping. Re-entrant because
+        # connect() initialises the session through execute(), which may
+        # itself probe and (in a pathological case) reconnect.
+        self._connection_lock = threading.RLock()
         self._version = version or (10, 11, 0)
         self._dialect = MariaDBDialect(self._version)
         self._register_mariadb_adapters()
@@ -199,41 +208,65 @@ class MariaDBBackend(
 
     def connect(self) -> None:
         """Establish a connection to the MariaDB database."""
-        try:
-            self.log(
-                logging.INFO,
-                f"Connecting to MariaDB database: {self.config.host}:{self.config.port}/{self.config.database}"
-            )
+        with self._connection_lock:
+            # Two threads that both saw "no connection" must not each open
+            # one: the second would overwrite the first and leak it.
+            if self._connection is not None:
+                return
+            try:
+                self.log(
+                    logging.INFO,
+                    f"Connecting to MariaDB database: {self.config.host}:{self.config.port}/{self.config.database}"
+                )
 
-            self._connection = mariadb.connect(**self.config.get_connection_params())
-            self.log(logging.INFO, "Connected to MariaDB database successfully")
-            self._fetch_concurrency_hint()
-            self.introspect_and_adapt()
-        except mariadb.Error as e:
-            self.log(logging.DEBUG, f"Failed to connect to MariaDB database: {str(e)}")
-            raise ConnectionError(f"Failed to connect: {str(e)}") from e
+                self._connection = mariadb.connect(**self.config.get_connection_params())
+                self.log(logging.INFO, "Connected to MariaDB database successfully")
+                self._fetch_concurrency_hint()
+                self.introspect_and_adapt()
+            except mariadb.Error as e:
+                self.log(logging.DEBUG, f"Failed to connect to MariaDB database: {str(e)}")
+                raise ConnectionError(f"Failed to connect: {str(e)}") from e
 
     def disconnect(self) -> None:
-        """Close the connection to the MariaDB database."""
-        try:
-            if self._connection:
-                self.log(logging.INFO, "Disconnecting from MariaDB database")
-                if self._transaction_manager and self._transaction_manager.is_active:
-                    self.log(logging.WARNING, "Active transaction detected during disconnect, rolling back")
-                    try:
-                        self._transaction_manager.rollback()
-                    except Exception:
-                        pass
-                self._connection.close()
+        """Close the connection to the MariaDB database.
+
+        An active transaction is rolled back first. Whatever happens to that
+        rollback (it typically fails when the session already died), the
+        connection object and the transaction manager are cleared in
+        ``finally``: keeping a dead connection around would let the next
+        statement silently run outside the caller's transaction.
+        """
+        with self._connection_lock:
+            connection = self._connection
+            manager = self._transaction_manager
+            if connection is None:
                 self._connection = None
                 self._cursor = None
                 self._transaction_manager = None
-                self.log(logging.INFO, "Disconnected from MariaDB database")
-            else:
                 self.log(logging.DEBUG, "Disconnect called on already closed connection")
-        except mariadb.Error as e:
-            self.log(logging.DEBUG, f"Error during disconnect: {str(e)}")
-            raise ConnectionError(f"Failed to disconnect: {str(e)}") from e
+                return
+
+            self.log(logging.INFO, "Disconnecting from MariaDB database")
+            try:
+                if manager is not None and manager.is_active:
+                    self.log(logging.WARNING, "Active transaction detected during disconnect, rolling back")
+                    try:
+                        manager.rollback()
+                    except Exception as exc:  # noqa: BLE001 - the close must still run
+                        self.log(
+                            logging.WARNING,
+                            f"Rollback during disconnect failed; the transaction outcome is "
+                            f"unknown and the manager is discarded: {exc}",
+                        )
+                connection.close()
+                self.log(logging.INFO, "Disconnected from MariaDB database")
+            except mariadb.Error as e:
+                self.log(logging.DEBUG, f"Error during disconnect: {str(e)}")
+                raise ConnectionError(f"Failed to disconnect: {str(e)}") from e
+            finally:
+                self._connection = None
+                self._cursor = None
+                self._transaction_manager = None
 
     def ping(self, reconnect: bool = True) -> bool:
         """Test the database connection and optionally reconnect.
@@ -243,10 +276,18 @@ class MariaDBBackend(
 
         Returns:
             True if the connection is alive or was successfully reconnected.
+
+        Raises:
+            ConnectionLostError: If a reconnect is needed while a transaction
+                is active. The transaction owns the connection; replacing it
+                would split the caller's work across two sessions.
         """
-        if not self._connection:
-            self.log(logging.DEBUG, "No active connection during ping")
-            if reconnect:
+        with self._connection_lock:
+            if not self._connection:
+                self.log(logging.DEBUG, "No active connection during ping")
+                if not reconnect:
+                    return False
+                ensure_reconnect_allowed(self, "ping")
                 try:
                     self.log(logging.INFO, "Reconnecting during ping")
                     self.connect()
@@ -254,26 +295,25 @@ class MariaDBBackend(
                 except ConnectionError as e:
                     self.log(logging.WARNING, f"Reconnection failed during ping: {str(e)}")
                     return False
-            return False
 
-        try:
-            self.log(logging.DEBUG, "Testing the connection with a liveness probe")
-            cursor = self._connection.cursor()
-            cursor.execute(*self._liveness_probe())
-            cursor.close()
-            return True
-        except mariadb.Error as e:
-            self.log(logging.WARNING, f"Ping failed: {str(e)}")
-            if reconnect:
+            try:
+                self.log(logging.DEBUG, "Testing the connection with a liveness probe")
+                cursor = self._connection.cursor()
                 try:
-                    self.log(logging.INFO, "Reconnecting after failed ping")
-                    self.disconnect()
-                    self.connect()
-                    return True
-                except ConnectionError as e:
-                    self.log(logging.WARNING, f"Reconnection failed after ping: {str(e)}")
+                    cursor.execute(*self._liveness_probe())
+                finally:
+                    cursor.close()
+                return True
+            except mariadb.Error as e:
+                self.log(logging.WARNING, f"Ping failed: {str(e)}")
+                if not reconnect:
                     return False
-            return False
+                # Raises ConnectionLostError instead of returning False when a
+                # transaction owns the connection.
+                if self._reconnect():
+                    return True
+                self.log(logging.WARNING, "Reconnection failed after ping")
+                return False
 
     def _get_cursor(self):
         """Get a database cursor with automatic connection health checking.
@@ -281,7 +321,8 @@ class MariaDBBackend(
         This method implements automatic connection health checking (Plan A):
         - Checks if connection object exists
         - Attempts a simple query to verify connection is valid
-        - Automatically reconnects if connection was lost
+        - Automatically reconnects if connection was lost -- but never while a
+          transaction owns the connection (see ``ensure_reconnect_allowed``)
         """
         if not self._connection:
             self.log(logging.DEBUG, "No connection, connecting...")
@@ -289,12 +330,17 @@ class MariaDBBackend(
         else:
             try:
                 cursor = self._connection.cursor()
-                cursor.execute(*self._liveness_probe())
-                cursor.close()
-            except (mariadb.Error, OSError, BrokenPipeError):
+                try:
+                    cursor.execute(*self._liveness_probe())
+                finally:
+                    cursor.close()
+            except (mariadb.Error, OSError, BrokenPipeError) as error:
                 self.log(logging.DEBUG, "Connection lost, reconnecting...")
-                self.disconnect()
-                self.connect()
+                ensure_reconnect_allowed(self, "reconnect after a lost connection")
+                if not self._reconnect():
+                    raise ConnectionError(
+                        "Failed to reconnect to MariaDB after the connection was lost"
+                    ) from error
 
         return self._connection.cursor()
 
@@ -328,16 +374,27 @@ class MariaDBBackend(
 
         Returns:
             True if reconnection was successful, False otherwise.
+
+        Raises:
+            ConnectionLostError: If a transaction owns the connection; the
+                caller must roll it back or abort it first.
         """
-        try:
-            self.log(logging.INFO, "Attempting to reconnect...")
-            self.disconnect()
-            self.connect()
-            self.log(logging.INFO, "Reconnection successful")
-            return True
-        except Exception as e:
-            self.log(logging.WARNING, f"Reconnection failed: {str(e)}")
-            return False
+        stale = self._connection
+        with self._connection_lock:
+            # Another thread may have replaced the connection while this one
+            # waited for the lock; reconnecting again would kill a healthy one.
+            if self._connection is not None and self._connection is not stale:
+                return True
+            ensure_reconnect_allowed(self, "reconnect")
+            try:
+                self.log(logging.INFO, "Attempting to reconnect...")
+                self.disconnect()
+                self.connect()
+                self.log(logging.INFO, "Reconnection successful")
+                return True
+            except Exception as e:
+                self.log(logging.WARNING, f"Reconnection failed: {str(e)}")
+                return False
 
     def _handle_error(self, error: Exception) -> None:
         """Handle MariaDB-specific errors.
@@ -415,6 +472,11 @@ class MariaDBBackend(
         connection loss that occurs mid-query. Only framework
         ``ConnectionError`` / ``OperationalError`` instances whose ``transient``
         flag is ``True`` are retried; every other error is raised immediately.
+        A retry is only replayed when the caller opted in with
+        ``retry_on_transient`` (see ``retry_allowed``) and no transaction is
+        active: replaying a statement whose effects may already have reached
+        the server is unsafe, and a reconnect inside a transaction would split
+        the caller's work across two sessions.
 
         Args:
             sql: The SQL statement to execute.
@@ -465,6 +527,12 @@ class MariaDBBackend(
                 # else (authentication, non-transient shutdowns, integrity or
                 # query errors) must not be retried.
                 if exc.transient is not True:
+                    raise
+                # Replaying may duplicate a statement that already ran on the
+                # server, so it needs an explicit opt-in -- and never inside a
+                # transaction, where reconnecting would abandon the session's
+                # uncommitted work.
+                if not retry_allowed(self) or self.in_transaction:
                     raise
                 if attempt >= max_retries:
                     raise

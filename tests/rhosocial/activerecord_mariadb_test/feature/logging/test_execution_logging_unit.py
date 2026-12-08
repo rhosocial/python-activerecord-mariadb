@@ -283,6 +283,8 @@ class TestAsyncBatchLogging:
         cursor = _FakeAsyncCursor(rowcount=1)
         backend = AsyncMariaDBBackend(database="logging_unit_db")
         backend._connection = _FakeAsyncConnection(cursor)
+        # This test is about batch logging, not the connection pre-ping.
+        backend._get_cursor = AsyncMock(return_value=cursor)
 
         with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
             result = await backend.execute_many(
@@ -469,6 +471,7 @@ class TestConnectionLifecycle:
         )
         cursor = _FailingSyncCursor(error)
         backend = MariaDBBackend(database="logging_unit_db")
+        backend.config.options["retry_on_transient"] = True
         backend._connection = _FakeConnection(cursor)
         backend._cursor = cursor
 

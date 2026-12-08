@@ -6,11 +6,17 @@ MariaDB databases, handling connections, queries, transactions, and type
 adaptations tailored for MariaDB's specific behaviors and SQL dialect.
 """
 
+import asyncio
 import logging
 import time
+import mariadb
 from typing import List, Optional, Tuple, Any
 
-from rhosocial.activerecord.backend.base import AsyncStorageBackend
+from rhosocial.activerecord.backend.base import (
+    AsyncStorageBackend,
+    ensure_reconnect_allowed,
+    retry_allowed,
+)
 from rhosocial.activerecord.backend.base.execution_logging import (
     log_batch_start,
     log_batch_summary,
@@ -98,6 +104,12 @@ class AsyncMariaDBBackend(
         self._version = version
         self._dialect = None
         self._transaction_manager = AsyncMariaDBTransactionManager(self, self.logger)
+        # Serialises connect/disconnect/reconnect/ping across tasks.
+        self._connection_lock = asyncio.Lock()
+        # True while connect() initialises the session: the freshly opened
+        # connection needs no liveness probe, and probing there would try to
+        # take the lock its own caller already holds.
+        self._connecting = False
 
         self._register_mariadb_adapters()
 
@@ -200,13 +212,32 @@ class AsyncMariaDBBackend(
             recorded[name] = str(value)
         self._dialect.set_server_parameters(recorded)
 
+    @property
+    def transaction_manager(self) -> AsyncMariaDBTransactionManager:
+        """Get the MariaDB async transaction manager, creating it on demand.
+
+        ``disconnect()`` discards the manager together with the connection it
+        belonged to, so the next transaction starts from a clean one.
+        """
+        if self._transaction_manager is None:
+            self._transaction_manager = AsyncMariaDBTransactionManager(self, self.logger)
+        self._transaction_manager._connection = self._connection
+        return self._transaction_manager
+
     async def connect(self):
         """Establish async connection to MariaDB database.
 
         Requires Connector/Python 2.0, which exposes the async API as
         ``mariadb.asyncConnect``.
         """
-        import mariadb
+        async with self._connection_lock:
+            await self._connect_locked()
+
+    async def _connect_locked(self):
+        """Open the connection; the caller holds ``_connection_lock``."""
+        if self._connection is not None:
+            # Two tasks that both saw "no connection" must not each open one.
+            return
 
         if not hasattr(mariadb, "asyncConnect"):
             raise ImportError(
@@ -216,12 +247,14 @@ class AsyncMariaDBBackend(
                 "mariadb.aio instead."
             )
 
-        await self._connect_mariadb_async()
+        self._connecting = True
+        try:
+            await self._connect_mariadb_async()
+        finally:
+            self._connecting = False
 
     async def _connect_mariadb_async(self):
         """Connect using mariadb async connector."""
-        import mariadb
-
         try:
             conn_params = self.config.get_connection_params()
 
@@ -246,22 +279,74 @@ class AsyncMariaDBBackend(
 
     async def disconnect(self):
         """Close async connection to MariaDB database."""
-        if self._connection:
-            try:
-                if self.transaction_manager.is_active:
-                    await self.transaction_manager.rollback()
+        async with self._connection_lock:
+            await self._disconnect_locked()
 
-                await self._connection.close()
-                self._connection = None
-                self.log(logging.INFO, "Disconnected from MariaDB database")
-            except Exception as e:
-                self.log(logging.DEBUG, f"Error during disconnect: {str(e)}")
-                raise OperationalError(f"Error during MariaDB disconnect: {str(e)}") from e
+    async def _disconnect_locked(self):
+        """Close the connection; the caller holds ``_connection_lock``.
+
+        An active transaction is rolled back first. The connection object and
+        the transaction manager are cleared in ``finally`` even when that
+        rollback fails (the usual case when the session already died): keeping
+        a dead connection installed would let the next statement run outside
+        the caller's transaction.
+        """
+        connection = self._connection
+        manager = self._transaction_manager
+        if connection is None:
+            self._connection = None
+            self._cursor = None
+            self._transaction_manager = None
+            self.log(logging.DEBUG, "Disconnect called on already closed connection")
+            return
+
+        self.log(logging.INFO, "Disconnecting from MariaDB database")
+        try:
+            if manager is not None and manager.is_active:
+                self.log(logging.WARNING, "Active transaction detected during disconnect, rolling back")
+                try:
+                    await manager.rollback()
+                except Exception as exc:  # noqa: BLE001 - the close must still run
+                    self.log(
+                        logging.WARNING,
+                        f"Rollback during disconnect failed; the transaction outcome is "
+                        f"unknown and the manager is discarded: {exc}",
+                    )
+            await connection.close()
+            self.log(logging.INFO, "Disconnected from MariaDB database")
+        except Exception as e:
+            self.log(logging.DEBUG, f"Error during disconnect: {str(e)}")
+            raise OperationalError(f"Error during MariaDB disconnect: {str(e)}") from e
+        finally:
+            self._connection = None
+            self._cursor = None
+            self._transaction_manager = None
 
     async def _get_cursor(self):
-        """Get a database cursor, ensuring connection is active."""
+        """Get a database cursor, ensuring the connection is alive.
+
+        Mirrors the synchronous pre-ping: a dead idle session is replaced
+        transparently, but never while a transaction owns it (the guard raises
+        ``ConnectionLostError`` instead).
+        """
         if not self._connection:
             await self.connect()
+            return self._connection.cursor()
+
+        if not self._connecting:
+            try:
+                probe = self._connection.cursor()
+                try:
+                    await probe.execute(*self._liveness_probe())
+                finally:
+                    await probe.close()
+            except (mariadb.Error, OSError, BrokenPipeError) as error:
+                self.log(logging.DEBUG, "Connection lost, reconnecting...")
+                ensure_reconnect_allowed(self, "reconnect after a lost connection")
+                if not await self._reconnect():
+                    raise ConnectionError(
+                        "Failed to reconnect to MariaDB after the connection was lost"
+                    ) from error
 
         return self._connection.cursor()
 
@@ -366,37 +451,43 @@ class AsyncMariaDBBackend(
 
         Returns:
             True if the connection answered, or was successfully reconnected.
+
+        Raises:
+            ConnectionLostError: If a reconnect is needed while a transaction
+                is active. The transaction owns the connection; replacing it
+                would split the caller's work across two sessions.
         """
         if not self._connection:
             self.log(logging.DEBUG, "No active connection during ping")
-            if reconnect:
-                try:
-                    self.log(logging.INFO, "Reconnecting during ping")
-                    await self.connect()
-                    return True
-                except ConnectionError as e:
-                    self.log(logging.WARNING, f"Reconnection failed during ping: {str(e)}")
-                    return False
-            return False
+            if not reconnect:
+                return False
+            ensure_reconnect_allowed(self, "ping")
+            try:
+                self.log(logging.INFO, "Reconnecting during ping")
+                await self.connect()
+                return True
+            except ConnectionError as e:
+                self.log(logging.WARNING, f"Reconnection failed during ping: {str(e)}")
+                return False
 
         try:
             self.log(logging.DEBUG, "Testing the connection with a liveness probe")
-            cursor = await self._get_cursor()
-            await cursor.execute(*self._liveness_probe())
-            await cursor.fetchone()
-            await cursor.close()
-
+            cursor = self._connection.cursor()
+            try:
+                await cursor.execute(*self._liveness_probe())
+                await cursor.fetchone()
+            finally:
+                await cursor.close()
             return True
         except Exception as e:
             self.log(logging.WARNING, f"MariaDB connection ping failed: {str(e)}")
-            if reconnect:
-                try:
-                    await self.disconnect()
-                    await self.connect()
-                    return True
-                except Exception as connect_error:
-                    self.log(logging.WARNING, f"Failed to reconnect: {str(connect_error)}")
-                    return False
+            if not reconnect:
+                return False
+            # Raises ConnectionLostError instead of returning False when a
+            # transaction owns the connection.
+            if await self._reconnect():
+                return True
+            self.log(logging.WARNING, "Failed to reconnect")
             return False
 
     async def _reconnect(self) -> bool:
@@ -404,16 +495,26 @@ class AsyncMariaDBBackend(
 
         Returns:
             True if reconnection was successful, False otherwise.
+
+        Raises:
+            ConnectionLostError: If a transaction owns the connection.
         """
-        try:
-            self.log(logging.INFO, "Attempting to reconnect...")
-            await self.disconnect()
-            await self.connect()
-            self.log(logging.INFO, "Reconnection successful")
-            return True
-        except Exception as exc:
-            self.log(logging.WARNING, f"Reconnection failed: {str(exc)}")
-            return False
+        stale = self._connection
+        async with self._connection_lock:
+            # Another task may have replaced the connection while this one
+            # waited for the lock; reconnecting again would kill a healthy one.
+            if self._connection is not None and self._connection is not stale:
+                return True
+            ensure_reconnect_allowed(self, "reconnect")
+            try:
+                self.log(logging.INFO, "Attempting to reconnect...")
+                await self._disconnect_locked()
+                await self._connect_locked()
+                self.log(logging.INFO, "Reconnection successful")
+                return True
+            except Exception as exc:
+                self.log(logging.WARNING, f"Reconnection failed: {str(exc)}")
+                return False
 
     async def _handle_error(self, error: Exception) -> None:
         """Delegate to the shared driver error mapping.
@@ -463,6 +564,8 @@ class AsyncMariaDBBackend(
         Only framework ``ConnectionError`` / ``OperationalError`` instances
         whose ``transient`` flag is ``True`` are retried after a reconnect.
         Every other error, and an exhausted retry budget, is raised unchanged.
+        A retry is only replayed when the caller opted in with
+        ``retry_on_transient`` and no transaction is active.
         """
         if options is None:
             sql_upper = sql.strip().upper()
@@ -493,6 +596,12 @@ class AsyncMariaDBBackend(
                 return await super().execute(sql, params, options=options)
             except (ConnectionError, OperationalError) as exc:
                 if exc.transient is not True:
+                    raise
+                # Replaying may duplicate a statement that already ran on the
+                # server, so it needs an explicit opt-in -- and never inside a
+                # transaction, where reconnecting would abandon the session's
+                # uncommitted work.
+                if not retry_allowed(self) or self.in_transaction:
                     raise
                 if attempt >= max_retries:
                     raise
