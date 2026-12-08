@@ -19,6 +19,14 @@ Version-specific features:
 """
 
 EXAMPLES_META = {
+    'partition_maintenance_regression.py': {
+        'title': 'Partition Maintenance Regression Walkthrough',
+        'dialect_protocols': ['PartitionSupport'],
+        'priority': 10,
+        'min_version': '10.6',
+        'max_version': '12.1',
+        'note': 'Dry run by default; --apply executes on scratch tables and drops them.',
+    },
     'transaction/basic.py': {
         'title': 'Transaction Control',
         'dialect_protocols': [],
