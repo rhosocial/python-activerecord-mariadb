@@ -30,20 +30,13 @@ from typing import Any, Iterable, List, Optional, Sequence, Tuple
 
 from rhosocial.activerecord.backend.expression import (
     Column,
-    ColumnConstraint,
-    ColumnDefinition,
-    ColumnNotNullConstraint,
-    CreateTableStatement,
     DropTableStatement,
-    IndexDefinition,
 )
 from rhosocial.activerecord.backend.expression.objects import Table
 from rhosocial.activerecord.backend.expression.statements import PartitionDefinitionExpression
-from rhosocial.activerecord.backend.expression.types import BigIntType, DateType, VarCharType
 from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.config import MariaDBConnectionConfig
 from rhosocial.activerecord.backend.impl.mariadb.expression import (
-    MariaDBPartitionByRangeColumns,
     MariaDBPartitionValue,
 )
 from rhosocial.activerecord.backend.suggestion import (
@@ -120,67 +113,20 @@ def _definition(dialect, name: str, upper: str) -> PartitionDefinitionExpression
     )
 
 
-def _create_partitioned_table(dialect) -> CreateTableStatement:
-    return CreateTableStatement(
-        dialect=dialect,
-        table=Table(dialect, SCRATCH_TABLE),
-        columns=[
-            ColumnDefinition(
-                dialect,
-                "id",
-                BigIntType(dialect),
-                constraints=[
-                    ColumnConstraint(dialect, branch=ColumnNotNullConstraint(dialect))
-                ],
-            ),
-            ColumnDefinition(
-                dialect,
-                PARTITION_COLUMN,
-                DateType(dialect),
-                constraints=[
-                    ColumnConstraint(dialect, branch=ColumnNotNullConstraint(dialect))
-                ],
-            ),
-            ColumnDefinition(dialect, "payload", VarCharType(dialect, 255)),
-        ],
-        indexes=[IndexDefinition(dialect, name="idx_created_at", columns=[PARTITION_COLUMN])],
-        partition=MariaDBPartitionByRangeColumns(
-            dialect=dialect,
-            keys=[Column(dialect, PARTITION_COLUMN)],
-            partitions=[
-                _definition(dialect, "p2026_01", "2026-02-01"),
-                _definition(dialect, "p2026_02", "2026-03-01"),
-            ],
-        ),
-        if_not_exists=True,
-    )
-
-
-def _create_staging_table(dialect) -> CreateTableStatement:
-    return CreateTableStatement(
-        dialect=dialect,
-        table=Table(dialect, STAGING_TABLE),
-        columns=[
-            ColumnDefinition(
-                dialect,
-                "id",
-                BigIntType(dialect),
-                constraints=[
-                    ColumnConstraint(dialect, branch=ColumnNotNullConstraint(dialect))
-                ],
-            ),
-            ColumnDefinition(
-                dialect,
-                PARTITION_COLUMN,
-                DateType(dialect),
-                constraints=[
-                    ColumnConstraint(dialect, branch=ColumnNotNullConstraint(dialect))
-                ],
-            ),
-            ColumnDefinition(dialect, "payload", VarCharType(dialect, 255)),
-        ],
-        if_not_exists=True,
-    )
+#: Scratch DDL, kept as readable SQL because it is the fixture, not the subject.
+SETUP_SQL: Tuple[str, ...] = (
+    f"CREATE TABLE {SCRATCH_TABLE} ("
+    f" id BIGINT NOT NULL,"
+    f" {PARTITION_COLUMN} DATE NOT NULL,"
+    f" payload VARCHAR(255),"
+    f" KEY idx_created_at ({PARTITION_COLUMN})"
+    f") PARTITION BY RANGE COLUMNS ({PARTITION_COLUMN}) ("
+    f" PARTITION p2026_01 VALUES LESS THAN ('2026-02-01'),"
+    f" PARTITION p2026_02 VALUES LESS THAN ('2026-03-01'))",
+    f"CREATE TABLE {STAGING_TABLE} ("
+    f" id BIGINT NOT NULL, {PARTITION_COLUMN} DATE NOT NULL, payload VARCHAR(255),"
+    f" KEY idx_created_at ({PARTITION_COLUMN}))",
+)
 
 
 def _live_names(backend, schema: str) -> List[str]:
@@ -263,8 +209,12 @@ def _steps(dialect, table: Table, names: Sequence[str]) -> List[Step]:
                 probe=probe,
                 request=requests[operation],
                 # ``build`` answers a CREATE TABLE clause, not a standalone
-                # statement; ``table_drop`` is the final cleanup.
-                executable=operation not in ("build",),
+                # statement; the whole-table drop already removes partitioning,
+                # so the remove-partitioning chain is shown but not applied;
+                # EXCHANGE PARTITION waits on a metadata lock when another
+                # session holds one, so it is shown rather than applied.
+                executable=operation
+                not in ("build", "remove_partitioning", "exchange"),
                 note="final cleanup" if operation == "table_drop" else "",
             )
         )
@@ -392,6 +342,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("set MARIADB_HOST / MARIADB_PORT / MARIADB_DATABASE / MARIADB_USER / MARIADB_PASSWORD", file=sys.stderr)
         return 2
 
+    backend.introspect_and_adapt()
     dialect = backend.dialect
     schema = config.database or ""
     print(f"connected: {config.host}:{config.port} database={schema}")
@@ -401,8 +352,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         if args.apply:
-            backend.execute(*_create_staging_table(dialect).to_sql())
-            backend.execute(*_create_partitioned_table(dialect).to_sql())
+            for statement in SETUP_SQL:
+                backend.execute(statement)
             backend.introspector.clear_cache()
         else:
             print(
