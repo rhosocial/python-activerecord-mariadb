@@ -121,6 +121,7 @@ class MariaDBTableMixin:
         - Storage options (ENGINE, CHARSET, COLLATE)
         - Table-level comments
         - AUTO_INCREMENT in column definitions
+        - Partition clause
 
         Raises:
             TypeError: ``expr.table`` is not a Table. A view would render as a
@@ -230,6 +231,12 @@ class MariaDBTableMixin:
                         "System-versioned tables require MariaDB 10.3 or later.",
                     )
                 parts.append("WITH SYSTEM VERSIONING")
+
+        if expr.partition is not None:
+            partition_sql, partition_params = expr.partition.to_sql()
+            if partition_sql:
+                parts.append(partition_sql.strip())
+                all_params.extend(partition_params)
 
         return ' '.join(parts), tuple(all_params)
 

@@ -317,3 +317,29 @@ def test_partition_clause_unsupported_method(dialect):
     clause.method = "BOGUS"
     with pytest.raises(ValueError, match="Invalid MariaDB partition method"):
         dialect.format_partition_clause(clause)
+
+def test_create_table_renders_the_partition_clause(dialect):
+    """The CREATE TABLE renderer keeps the partition clause (it used to drop it)."""
+    from rhosocial.activerecord.backend.expression import (
+        ColumnDefinition,
+        CreateTableStatement,
+    )
+    from rhosocial.activerecord.backend.expression.objects import Table
+    from rhosocial.activerecord.backend.expression.types import IntegerType
+
+    statement = CreateTableStatement(
+        dialect=dialect,
+        table=Table(dialect, "events"),
+        columns=[ColumnDefinition(dialect, "id", IntegerType(dialect))],
+        partition=MariaDBPartitionByRangeColumns(
+            dialect,
+            [Column(dialect, "id")],
+            partitions=[
+                PartitionDefinitionExpression(dialect, "p0", less_than=[_value(dialect, 100)]),
+            ],
+        ),
+    )
+    sql, _ = statement.to_sql()
+    assert sql.endswith(
+        "PARTITION BY RANGE COLUMNS (`id`) (PARTITION `p0` VALUES LESS THAN (100))"
+    )
