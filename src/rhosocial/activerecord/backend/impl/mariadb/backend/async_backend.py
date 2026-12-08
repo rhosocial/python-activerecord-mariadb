@@ -104,8 +104,10 @@ class AsyncMariaDBBackend(
         self._version = version
         self._dialect = None
         self._transaction_manager = AsyncMariaDBTransactionManager(self, self.logger)
-        # Serialises connect/disconnect/reconnect/ping across tasks.
-        self._connection_lock = asyncio.Lock()
+        # Serialises connect/disconnect/reconnect/ping across tasks. Created
+        # lazily: on Python 3.9 an asyncio.Lock() binds to the thread's current
+        # event loop, and a backend may be constructed before one exists.
+        self._connection_lock: Optional[asyncio.Lock] = None
         # True while connect() initialises the session: the freshly opened
         # connection needs no liveness probe, and probing there would try to
         # take the lock its own caller already holds.
@@ -224,13 +226,19 @@ class AsyncMariaDBBackend(
         self._transaction_manager._connection = self._connection
         return self._transaction_manager
 
+    def _lock(self) -> asyncio.Lock:
+        """The connection lock, created inside the running loop."""
+        if self._connection_lock is None:
+            self._connection_lock = asyncio.Lock()
+        return self._connection_lock
+
     async def connect(self):
         """Establish async connection to MariaDB database.
 
         Requires Connector/Python 2.0, which exposes the async API as
         ``mariadb.asyncConnect``.
         """
-        async with self._connection_lock:
+        async with self._lock():
             await self._connect_locked()
 
     async def _connect_locked(self):
@@ -279,7 +287,7 @@ class AsyncMariaDBBackend(
 
     async def disconnect(self):
         """Close async connection to MariaDB database."""
-        async with self._connection_lock:
+        async with self._lock():
             await self._disconnect_locked()
 
     async def _disconnect_locked(self):
@@ -500,7 +508,7 @@ class AsyncMariaDBBackend(
             ConnectionLostError: If a transaction owns the connection.
         """
         stale = self._connection
-        async with self._connection_lock:
+        async with self._lock():
             # Another task may have replaced the connection while this one
             # waited for the lock; reconnecting again would kill a healthy one.
             if self._connection is not None and self._connection is not stale:
