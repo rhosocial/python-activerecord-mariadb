@@ -130,6 +130,13 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.SubpartitionMaintenanceSupport,
     dialect_protocols.QualifyClauseSupport,
     dialect_protocols.ReturningSupport,
+    dialect_protocols.PartitionSelectionSupport,
+    dialect_protocols.PartitionSelectionOptionsSupport,
+    dialect_protocols.PartitionSelectionSelectSupport,
+    dialect_protocols.PartitionSelectionInsertSupport,
+    dialect_protocols.PartitionSelectionUpdateSupport,
+    dialect_protocols.PartitionSelectionDeleteSupport,
+    dialect_protocols.PartitionSelectionMergeSupport,
     # Core split the RETURNING aggregate into per-statement gates and an
     # options container. MariaDB answers each of them: its mixin declares the
     # per-statement switches and the clause renderer, and the dialect satisfies
@@ -452,6 +459,21 @@ class TestProtocolNonOverlap:
             ('ReturningUpdateSupport', 'ReturningSupport'),
             ('ReturningSupport', 'ReturningDeleteSupport'),
             ('ReturningDeleteSupport', 'ReturningSupport'),
+            # ``PartitionSelectionSupport`` is the compatibility aggregate of
+            # the options container and the five statement domains, so it
+            # repeats their members by design.
+            ('PartitionSelectionSupport', 'PartitionSelectionOptionsSupport'),
+            ('PartitionSelectionOptionsSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionSelectSupport'),
+            ('PartitionSelectionSelectSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionInsertSupport'),
+            ('PartitionSelectionInsertSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionUpdateSupport'),
+            ('PartitionSelectionUpdateSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionDeleteSupport'),
+            ('PartitionSelectionDeleteSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionMergeSupport'),
+            ('PartitionSelectionMergeSupport', 'PartitionSelectionSupport'),
             # Rename table shares capability detection with ALTER TABLE
             ('AlterTableSupport', 'MariaDBRenameTableSupport'),
             ('MariaDBRenameTableSupport', 'AlterTableSupport'),
