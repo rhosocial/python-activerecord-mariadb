@@ -18,7 +18,6 @@ Sync and async cases use the same method names under ``Test*`` and
 import logging
 import sys
 import types
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -688,19 +687,14 @@ class TestCliInfoLogging:
     """The CLI info handler works without a server and uses its logger."""
 
     def test_info_handle_without_connection(self, capsys):
-        args = SimpleNamespace(
-            output="json",
-            rich_ascii=False,
-            named_connection=None,
-            database=None,
-            version=None,
-            verbose=0,
-        )
+        import json
 
-        cli_info.handle(args)
+        from rhosocial.activerecord.backend.impl.mariadb.__main__ import parse_args
 
-        output = capsys.readouterr().out
-        assert '"mariadb"' in output
+        cli_info.handle(parse_args(["info", "-o", "json"]))
+
+        output = json.loads(capsys.readouterr().out)
+        assert output["backend"] == "MariaDB"
         assert cli_info.logger.name == (
             "rhosocial.activerecord.backend.mariadb.cli.info"
         )

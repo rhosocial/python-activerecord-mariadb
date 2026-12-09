@@ -70,12 +70,13 @@ class TestInfoCommand:
 
         payload = json.loads(out)
         assert isinstance(payload, dict)
-        assert payload["database"]["type"] == "mariadb"
-        assert payload["database"]["connected"] is True
-        version = payload["database"]["version_tuple"]
+        assert payload["backend"] == "MariaDB"
+        assert payload["connection"]["connected"] is True
+        assert payload["version"]["source"] == "adapted"
+        version = payload["version"]["tuple"]
         assert isinstance(version, list) and len(version) >= 2
         assert all(isinstance(part, int) for part in version)
-        assert payload["protocols"]
+        assert payload["counts"]["protocol_families"] > 0
 
 
 class TestQueryCommand:

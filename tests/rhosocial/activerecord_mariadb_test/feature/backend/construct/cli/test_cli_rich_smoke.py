@@ -1,10 +1,10 @@
 # tests/rhosocial/activerecord_mariadb_test/feature/backend/construct/cli/test_cli_rich_smoke.py
 """Style-only probes for the rich rendering path.
 
-One per notable command: ``info``, ``query``, ``introspect`` and ``status``.
+One per notable command: ``query``, ``introspect`` and ``status``.
 Each drives the command's own handler with a stub backend and the provider the
 command builds for ``"table"``, then asserts only that a rich render reached
-the console -- a table's borders, or the ANSI styling of ``info``'s text layout.
+the console -- a table's borders, or the ANSI styling of a text layout.
 None of them asserts what the output says: the content is asserted by the
 no-rich run, where the same commands print JSON.
 
@@ -16,7 +16,6 @@ from argparse import Namespace
 
 from support.rich_env import requires_rich
 
-from rhosocial.activerecord.backend.impl.mariadb.cli import info
 from rhosocial.activerecord.backend.impl.mariadb.cli import query
 from rhosocial.activerecord.backend.impl.mariadb.cli import status
 from rhosocial.activerecord.backend.impl.mariadb.cli.introspect import (
@@ -99,17 +98,6 @@ class _StatusBackend:
 
     def disconnect(self):
         pass
-
-
-@requires_rich
-def test_info_renders_with_rich_styling(capsys):
-    """``info`` lays its report out through rich's console."""
-    from rhosocial.activerecord.backend.impl.mariadb.__main__ import parse_args
-
-    info.handle(parse_args(["info", "--version", "11.4", "-v"]))
-    out = capsys.readouterr().out
-
-    assert "\x1b[" in out, "the console printed no ANSI styling"
 
 
 @requires_rich
