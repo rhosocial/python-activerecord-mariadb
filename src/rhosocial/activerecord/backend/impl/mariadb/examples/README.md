@@ -8,6 +8,10 @@ This directory contains example scripts demonstrating MariaDB-specific expressio
 - `ddl/create_index.py` - Create indexes on existing tables
 - `ddl/alter_table.py` - Add and modify table columns
 
+### Partition Maintenance
+- `partition_maintenance_regression.py` - Every partition suggestion, plus the CREATE/DROP TABLE plan walkthrough (live, `--apply` executes)
+- `partition_cli_regression.ps1` - The same intents through the backend `partition` CLI (PowerShell)
+
 ### Insert Operations
 - `insert/batch.py` - Batch insert with multiple rows
 

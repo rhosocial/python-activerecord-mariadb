@@ -19,6 +19,7 @@ Run `--help` on the entry point or on any subcommand for the full option set.
 | `query` | Execute one SQL statement and print the result | Yes |
 | `introspect` | Read the catalogue and the data families | Yes |
 | `status` | Read live server configuration and state | Yes |
+| `partition` | Partition plans, the CREATE/DROP TABLE lifecycle, capability matrix | Yes |
 | `named-expression` | Run a named expression defined in Python | Depends on the action |
 | `named-procedure` | Run a named procedure defined in Python | Depends on the action |
 | `named-procedure-graph` | Run a graph of named procedures (DAG) | Depends on the action |
@@ -238,6 +239,57 @@ type is one of nine:
 configuration, units for performance metrics, and table/view counts for
 databases. With `all` and `-o csv`/`-o tsv`, output falls back to JSON because
 the overview is nested.
+
+## `partition` — plans, the table lifecycle and the capability matrix
+
+`partition` exposes the partition suggestions and the CREATE/DROP TABLE plans.
+`status` prints the capability matrix (operation, probe, probe value, protocol
+implemented):
+
+```bash
+python -m rhosocial.activerecord.backend.impl.mariadb partition status
+```
+
+`plan` asks for one operation and prints the decision without running DDL;
+`apply` runs the chain only with `--yes`:
+
+```bash
+# CREATE side: the PARTITION BY clause a CREATE TABLE carries (a clause, not a statement)
+python -m rhosocial.activerecord.backend.impl.mariadb partition plan \
+  --table orders --op build --strategy 'RANGE COLUMNS' --key created_at \
+  --definition p2026_01=2026-02-01 --definition p2026_02=2026-03-01
+
+# DROP side: the whole-table plan
+python -m rhosocial.activerecord.backend.impl.mariadb partition plan \
+  --table orders --op table_drop
+python -m rhosocial.activerecord.backend.impl.mariadb partition apply \
+  --table orders --op table_drop --yes
+```
+
+`--op` names the intent from core's `PartitionOperation`, not the SQL verb;
+`--requested` names properties to report (each report is honoured or refused
+with a reason), and `-o json` returns the payload as one object.
+
+Direct versus equivalent support is stated, not inferred:
+
+- `direct_support` repeats the engine probe; it is `null` when the operation
+  has no probe (`build`, `retention`, `table_drop`).
+- `equivalent_support` is true when the probe says there is no direct
+  statement but the chain still exists through an equivalent mechanism (a
+  RANGE `split` rendered as `REORGANIZE PARTITION`, for example). The table
+  output prints `note: this backend has no direct statement for the operation;
+  the chain uses an equivalent mechanism`.
+
+Exit codes for `plan`/`apply`: 0 valued (and applied with `--yes`), 1 refused,
+2 no action, 3 structurally absent (no protocol), 4 usage (no strategy, or
+`apply` without `--yes` -- the chain is printed, not run), 5 execution failed.
+
+A multi-step DROP TABLE chain is non-transactional on MariaDB
+(`transactional_ddl` is `False`), so it carries the
+`non_transactional_chain`, `external_interference` and
+`no_success_guarantee` advisories with `stop_and_report`; `apply` still runs
+it. The plan fields and the CREATE/DROP ordering are in
+[MariaDB Partitioning](../mariadb_specific_features/partition.md#table-lifecycle-plans-create-and-drop).
 
 ## The named commands
 

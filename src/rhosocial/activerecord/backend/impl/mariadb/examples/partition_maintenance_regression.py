@@ -17,7 +17,10 @@ removed by ``--apply``)::
 The default is a dry run: it connects, reads the catalogue, prints each
 suggestion's decision and SQL, and executes no DDL. Pass ``--apply`` to create
 the scratch tables, execute every valued chain the server supports, and read the
-catalogue back after each step. The scratch tables are dropped in either mode.
+catalogue back after each step. The table-lifecycle section prints the full
+CREATE/DROP TABLE plan (steps, failure policy, advisories, sequence
+dispositions) and, with ``--apply``, executes the DROP chain even though it is
+non-transactional. The scratch tables are dropped in either mode.
 """
 
 from __future__ import annotations
@@ -34,24 +37,36 @@ from rhosocial.activerecord.backend.expression import (
 )
 from rhosocial.activerecord.backend.expression.objects import Table
 from rhosocial.activerecord.backend.expression.statements import PartitionDefinitionExpression
-from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
-from rhosocial.activerecord.backend.impl.mariadb.config import MariaDBConnectionConfig
-from rhosocial.activerecord.backend.impl.mariadb.expression import (
-    MariaDBPartitionValue,
-)
+from rhosocial.activerecord.backend.expression.types import IntegerType
 from rhosocial.activerecord.backend.suggestion import (
+    CommentShape,
+    ConstraintKind,
+    ConstraintShape,
     CreateTableRequest,
     DropTableRequest,
+    GeneratedKeyPreference,
+    GeneratedKeyRequest,
+    IndexShape,
     PartitionProperty,
     PartitionRequest,
     PartitionStrategy,
     SuggestionAnswerStatus,
     SuggestionValueState,
+    TableStepRole,
 )
 
-#: The scratch tables this walkthrough owns; both are dropped at the end.
+from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
+from rhosocial.activerecord.backend.impl.mariadb.config import MariaDBConnectionConfig
+from rhosocial.activerecord.backend.impl.mariadb.expression import (
+    MariaDBPartitionValue,
+)
+
+#: The scratch tables this walkthrough owns; all are dropped at the end.
 SCRATCH_TABLE = "ar_partition_regression"
 STAGING_TABLE = "ar_partition_regression_stage"
+CHILD_TABLE = "ar_partition_regression_child"
+OWNED_SEQUENCE = "ar_partition_regression_id_seq"
+EXTERNAL_SEQUENCE = "ar_partition_regression_audit_seq"
 PARTITION_COLUMN = "created_at"
 
 STRATEGY = PartitionStrategy.RANGE_COLUMNS
@@ -74,7 +89,11 @@ OPERATIONS: Tuple[Tuple[str, str, Optional[str]], ...] = (
     ("coalesce", "suggest_partition_coalesce", "supports_coalesce_partition"),
     ("retention", "suggest_partition_retention", None),
     ("drop", "suggest_partition_drop", "supports_drop_partition"),
-    ("remove_partitioning", "suggest_partition_remove_partitioning", "supports_remove_partitioning"),
+    (
+        "remove_partitioning",
+        "suggest_partition_remove_partitioning",
+        "supports_remove_partitioning",
+    ),
     ("table_drop", "suggest_partition_table_drop", None),
 )
 
@@ -195,9 +214,7 @@ def _steps(dialect, table: Table, names: Sequence[str]) -> List[Step]:
             ],
         ),
         "drop": PartitionRequest.for_drop(STRATEGY, table=table, names=(last,)),
-        "remove_partitioning": PartitionRequest.for_remove_partitioning(
-            STRATEGY, table=table
-        ),
+        "remove_partitioning": PartitionRequest.for_remove_partitioning(STRATEGY, table=table),
         "table_drop": PartitionRequest.for_table_drop(STRATEGY, table=table),
     }
     steps: List[Step] = []
@@ -287,28 +304,133 @@ def _run(backend, dialect, steps: Iterable[Step], apply: bool, schema: str) -> S
     return summary
 
 
+def _words(items: Iterable[Any]) -> str:
+    """Render a tuple of closed-vocabulary members as words."""
+    return ", ".join(str(getattr(item, "value", item)) for item in items)
+
+
+def _print_step(position: int, step: Any) -> None:
+    """Print one plan step: its role, the object it addresses and its SQL."""
+    target = f" target={step.target}" if step.target else ""
+    print(f"    step {position}: {step.role.value}{target}")
+    if step.statement is None:
+        print("      SQL: <none -- the consumer materialises this role>")
+        return
+    sql, params = step.statement.to_sql()
+    print(f"      SQL: {sql}")
+    if params:
+        print(f"      params: {tuple(params)}")
+
+
+def _print_plan(title: str, answer: Any) -> None:
+    """Print one table-lifecycle answer: the plan, its promises and warnings."""
+    print(f"\n  {title}: {answer.status.value} / {answer.state.value}")
+    print(f"    inline={answer.inline} transactional_ddl={answer.transactional_ddl}")
+    print(f"    failure policy: {answer.failure_policy.value}")
+    if answer.advisories:
+        print(f"    advisories: {_words(answer.advisories)}")
+        print("      (warnings only -- the chain is still returned and executable)")
+    else:
+        print("    advisories: <none>")
+    if answer.alternatives:
+        print(f"    alternatives: {_words(answer.alternatives)}")
+    if answer.reason:
+        print(f"    reason: {answer.reason}")
+    if answer.steps:
+        for position, step in enumerate(answer.steps, 1):
+            _print_step(position, step)
+    else:
+        print("    steps: <none -- the answer is the single table statement>")
+    generated = getattr(answer, "generated_key", None)
+    if generated is not None:
+        print(
+            f"    generated key: mechanism={generated.mechanism.value} "
+            f"origin={generated.origin.value} action={generated.action.value}"
+        )
+        sequence = getattr(generated, "sequence", None)
+        if sequence is not None:
+            print(
+                f"      sequence plan: create={sequence.create} "
+                f"name={sequence.name or '<the caller names it>'} "
+                f"owned_by={sequence.owned_by}"
+            )
+        if generated.alternatives:
+            print(f"      alternatives: {_words(generated.alternatives)}")
+        if generated.reason:
+            print(f"      reason: {generated.reason}")
+
+
 def _run_table_lifecycle(backend, dialect, apply: bool) -> None:
     """Show the CREATE TABLE / DROP TABLE suggestion pair on the staging table."""
     print("\n[table lifecycle]")
+    table = Table(dialect, STAGING_TABLE)
     created = dialect.suggest_create_table(
         CreateTableRequest(
-            table=Table(dialect, STAGING_TABLE), requested=(PartitionProperty.TABLE,)
+            table=table,
+            indexes=(IndexShape(name="ix_stage_created", columns=(PARTITION_COLUMN,)),),
+            comments=CommentShape(table=True, table_text="staging table"),
+            constraints=(
+                ConstraintShape(kind=ConstraintKind.UNIQUE, name="uq_stage_id"),
+                ConstraintShape(kind=ConstraintKind.FOREIGN_KEY, name="fk_stage_owner"),
+            ),
+            partition=PartitionRequest.for_build(
+                STRATEGY,
+                keys=(Column(dialect, PARTITION_COLUMN),),
+                definitions=[_definition(dialect, "p2026_01", "2026-02-01")],
+                requested=(PartitionProperty.TABLE,),
+            ),
+            generated_key=GeneratedKeyRequest(
+                default_type=IntegerType(dialect),
+                preference=GeneratedKeyPreference.SEQUENCE,
+                owner=f"{STAGING_TABLE}.id",
+            ),
         )
     )
-    print(
-        f"  suggest_create_table -> {created.status.value} / {created.state.value} "
-        f"(inline={created.inline}, transactional_ddl={created.transactional_ddl})"
+    _print_plan("suggest_create_table", created)
+    children = [step for step in created.steps if step.role is TableStepRole.PARTITION_CHILD]
+    print(f"    partition child steps: {len(children)} -- MariaDB inlines PARTITION BY")
+    print("    foreign keys: last inside the TABLE step -- MariaDB accepts them in CREATE TABLE")
+
+    refused = dialect.suggest_create_table(
+        CreateTableRequest(
+            table=table,
+            generated_key=GeneratedKeyRequest(
+                default_type=IntegerType(dialect),
+                preference=GeneratedKeyPreference.SERIAL,
+                owner=f"{STAGING_TABLE}.id",
+            ),
+        )
     )
+    _print_plan("suggest_create_table (SERIAL key)", refused)
+
+    child_ready = apply and dialect.supports_drop_constraint()
+    if child_ready:
+        backend.execute(
+            f"CREATE TABLE {CHILD_TABLE} (id BIGINT NOT NULL, stage_created DATE, "
+            f"CONSTRAINT fk_stage_created FOREIGN KEY (stage_created) "
+            f"REFERENCES {STAGING_TABLE} ({PARTITION_COLUMN}))"
+        )
+    if apply and dialect.supports_create_sequence():
+        backend.execute(f"CREATE SEQUENCE IF NOT EXISTS {EXTERNAL_SEQUENCE}")
     dropped = dialect.suggest_drop_table(
         DropTableRequest(
-            table=Table(dialect, STAGING_TABLE), requested=(PartitionProperty.TABLE,)
+            table=table,
+            inbound_foreign_keys=(f"{CHILD_TABLE}.fk_stage_created",),
+            owned_sequences=(OWNED_SEQUENCE,),
+            external_sequences=(EXTERNAL_SEQUENCE,),
         )
     )
-    statement = dropped.statements[0].to_sql()[0] if dropped.statements else "<none>"
-    print(f"  suggest_drop_table -> {dropped.status.value} / {dropped.state.value}: {statement}")
+    _print_plan("suggest_drop_table", dropped)
+    print("    sequence dispositions:")
+    for name, disposition in dropped.sequence_dispositions:
+        print(f"      {name}: {disposition.value}")
+    print("      (MariaDB owns no sequence through the table: a kept one needs its own drop)")
     if apply and dropped.state is SuggestionValueState.VALUED:
-        backend.execute(*dropped.statements[0].to_sql())
-        print("  applied: staging table dropped")
+        for statement in dropped.statements:
+            backend.execute(*statement.to_sql())
+        print(f"    applied: {len(dropped.statements)} statement(s) executed")
+    if child_ready:
+        backend.execute(f"DROP TABLE IF EXISTS {CHILD_TABLE}")
 
 
 def _config_from_environment() -> MariaDBConnectionConfig:
@@ -336,7 +458,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         backend.connect()
     except Exception as error:  # noqa: BLE001 -- a live database is required
         print(f"cannot connect to MariaDB at {config.host}:{config.port}: {error}", file=sys.stderr)
-        print("set MARIADB_HOST / MARIADB_PORT / MARIADB_DATABASE / MARIADB_USER / MARIADB_PASSWORD", file=sys.stderr)
+        print(
+            "set MARIADB_HOST / MARIADB_PORT / MARIADB_DATABASE / MARIADB_USER / MARIADB_PASSWORD",
+            file=sys.stderr,
+        )
         return 2
 
     backend.introspect_and_adapt()
@@ -365,20 +490,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     finally:
         if args.apply:
             backend.execute(
-                *DropTableStatement(
-                    dialect, Table(dialect, SCRATCH_TABLE), if_exists=True
-                ).to_sql()
+                *DropTableStatement(dialect, Table(dialect, SCRATCH_TABLE), if_exists=True).to_sql()
             )
             backend.execute(
-                *DropTableStatement(
-                    dialect, Table(dialect, STAGING_TABLE), if_exists=True
-                ).to_sql()
+                *DropTableStatement(dialect, Table(dialect, STAGING_TABLE), if_exists=True).to_sql()
             )
+            backend.execute(
+                *DropTableStatement(dialect, Table(dialect, CHILD_TABLE), if_exists=True).to_sql()
+            )
+            if dialect.supports_drop_sequence():
+                backend.execute(f"DROP SEQUENCE IF EXISTS {EXTERNAL_SEQUENCE}")
         backend.disconnect()
 
     print("\nsummary")
     print(f"  valued={summary.valued} refused={summary.refused} absent={summary.absent}")
-    print(f"  executed={summary.executed} skipped={summary.skipped} unimplemented={summary.unimplemented}")
+    print(
+        f"  executed={summary.executed} skipped={summary.skipped} unimplemented={summary.unimplemented}"
+    )
     for failure in summary.failures:
         print(f"  failure: {failure}")
     return 1 if summary.failures else 0

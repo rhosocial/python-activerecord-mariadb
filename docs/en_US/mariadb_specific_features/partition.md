@@ -85,6 +85,64 @@ The request's vocabularies are core enums, not free strings: `strategy` is a
 the mechanism a caller still has in `alternatives` with a `PartitionFallback`
 kind; the prose that names the concrete path stays in `reason`.
 
+## Table lifecycle plans: CREATE and DROP
+
+`suggest_create_table(CreateTableRequest(...))` and
+`suggest_drop_table(DropTableRequest(...))` return an ordered plan alongside
+the flat statement chain:
+
+| Field | Meaning |
+|-------|---------|
+| `steps` | Ordered `TableStep`s: a `role` (`TableStepRole`), an optional `statement` (real expression, or `None` when the consumer materialises the role) and an optional `target` naming the object addressed |
+| `failure_policy` | `atomic` only where DDL joins the transaction; `stop_and_report` for a multi-step chain that cannot roll back; `single_statement` for one step |
+| `advisories` | `non_transactional_chain`, `external_interference`, `no_success_guarantee` -- warnings, never a refusal |
+| `alternatives` / `reason` | Where a refusal or limit points instead |
+| `sequence_dispositions` | Per named sequence: `dropped_with_table`, `kept` or `external_owner` |
+| `transactional_ddl` | MariaDB's answer is always `False`: DDL commits implicitly |
+
+MariaDB inlines indexes, comments, foreign keys and the partition clause in
+CREATE TABLE, so the declaration itself is one `table` step: there is no
+`partition_child` step and foreign keys are last inside the statement, not a
+`constraint` step after it. A bare table reference keeps the historical
+answer: `steps` is empty and the flat `statements` chain is the whole answer;
+`inline` is the stronger claim that the plan is exactly one `table` step.
+What MariaDB does add is the generated-key prelude:
+when a column's key comes from a `SEQUENCE` (10.3+), the plan starts with a
+`generated_key_object` step before the table. The caller names the sequence,
+so the step's statement is `None` until it does; `suggest_generated_key`
+returns the plan (`create=True`, `owned_by`) that names it. `AUTO_INCREMENT`
+needs no pre-step.
+
+DROP TABLE is the reverse order: `dependent_constraint` steps for inbound
+foreign keys (each an `ALTER TABLE ... DROP CONSTRAINT` where the version has
+the grammar; before 10.2.1 the step keeps its target but carries no SQL),
+then `table`, then `sequence` steps for sequences the caller marked external.
+`DROP SEQUENCE` exists from 10.3, so below that the sequence step is named
+without a statement the server would reject. `sequence_dispositions` says what
+the engine does with each sequence: MariaDB does **not** drop a table-owned
+sequence with the table, so an owned sequence is `kept` (it needs its own
+drop), and an external one is `external_owner`.
+
+DDL autocommits, so a multi-step chain is `stop_and_report` with all three
+advisories: it is still returned and still executable, but a later failure
+leaves the earlier steps applied.
+
+```python
+from rhosocial.activerecord.backend.suggestion import DropTableRequest
+
+answer = dialect.suggest_drop_table(
+    DropTableRequest(
+        table=Table(dialect, "orders"),
+        inbound_foreign_keys=("order_items.order_id",),
+        owned_sequences=("orders_id_seq",),
+        external_sequences=("orders_audit_seq",),
+    )
+)
+# [roles] dependent_constraint, table, sequence
+# [policy] stop_and_report; advisories include NON_TRANSACTIONAL_CHAIN
+# [dispositions] orders_id_seq: kept, orders_audit_seq: external_owner
+```
+
 ## Subpartitioning
 
 MariaDB supports subpartitioning only with `HASH` and `KEY` (and their

@@ -18,6 +18,7 @@ python -m rhosocial.activerecord.backend.impl.mariadb <命令> [选项]
 | `query` | 执行单条 SQL 并打印结果 | 需要 |
 | `introspect` | 读取 catalogue 与数据类家族 | 需要 |
 | `status` | 读取服务器当前配置与状态 | 需要 |
+| `partition` | 分区计划、CREATE/DROP TABLE 生命周期、能力矩阵 | 需要 |
 | `named-expression` | 执行 Python 中定义的命名表达式 | 视操作而定 |
 | `named-procedure` | 执行 Python 中定义的命名过程 | 视操作而定 |
 | `named-procedure-graph` | 执行命名过程图（DAG） | 视操作而定 |
@@ -220,6 +221,52 @@ python -m rhosocial.activerecord.backend.impl.mariadb status all \
 `-v` 为 rich 的 `all` 视图追加列：配置项的说明与只读标记、性能指标的计量单位、
 database 的表/视图计数。`all` 配 `-o csv`/`-o tsv` 时回落到 JSON，因为总览是
 嵌套结构。
+
+## `partition` —— 计划、表生命周期与能力矩阵
+
+`partition` 暴露分区建议与 CREATE/DROP TABLE 计划。`status` 打印能力矩阵
+（操作、探针、探针值、协议是否实现）：
+
+```bash
+python -m rhosocial.activerecord.backend.impl.mariadb partition status
+```
+
+`plan` 只询问一个操作并打印决策，不执行 DDL；`apply` 只有带 `--yes` 才执行语句链：
+
+```bash
+# CREATE 侧：CREATE TABLE 将携带的 PARTITION BY 子句（是子句，不是语句）
+python -m rhosocial.activerecord.backend.impl.mariadb partition plan \
+  --table orders --op build --strategy 'RANGE COLUMNS' --key created_at \
+  --definition p2026_01=2026-02-01 --definition p2026_02=2026-03-01
+
+# DROP 侧：整表计划
+python -m rhosocial.activerecord.backend.impl.mariadb partition plan \
+  --table orders --op table_drop
+python -m rhosocial.activerecord.backend.impl.mariadb partition apply \
+  --table orders --op table_drop --yes
+```
+
+`--op` 命名的是核心库 `PartitionOperation` 中的意图，而不是 SQL 动词；
+`--requested` 指定要报告的属性（每份报告要么已兑现、要么被拒绝并给出原因），
+`-o json` 以单个对象返回内容。
+
+直接支持与等价支持会被明确写出，而不是靠推断：
+
+- `direct_support` 重复引擎探针的结果；操作本身没有探针时（`build`、`retention`、
+  `table_drop`）为 `null`。
+- `equivalent_support` 在“探针说没有直接语句、但语句链通过等价机制仍然存在”时为
+  真（例如以 `REORGANIZE PARTITION` 渲染的 RANGE `split`）。表格输出会打印
+  `note: this backend has no direct statement for the operation; the chain uses an equivalent mechanism`。
+
+`plan`/`apply` 的退出码：0 有值（带 `--yes` 时已执行），1 被拒绝，2 无需操作，
+3 结构上不存在（无协议），4 用法问题（缺少策略，或 `apply` 未带 `--yes`——只打印
+不执行），5 执行失败。
+
+在 MariaDB 上多步 DROP TABLE 语句链是非事务性的（`transactional_ddl` 为 `False`），
+因此会携带 `non_transactional_chain`、`external_interference` 与
+`no_success_guarantee` 警告并报告 `stop_and_report`；`apply` 仍会执行它。计划字段
+与 CREATE/DROP 次序见
+[MariaDB 分区](../../en_US/mariadb_specific_features/partition.md)（该页目前只有英文版）。
 
 ## 五个命名命令
 

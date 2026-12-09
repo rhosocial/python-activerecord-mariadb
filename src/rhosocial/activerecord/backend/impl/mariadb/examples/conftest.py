@@ -25,7 +25,7 @@ EXAMPLES_META = {
         'priority': 10,
         'min_version': '10.6',
         'max_version': '12.1',
-        'note': 'Dry run by default; --apply executes on scratch tables and drops them.',
+        'note': 'Dry run by default; --apply executes on scratch tables and drops them. The table-lifecycle section prints the full CREATE/DROP TABLE plan (steps, failure policy, advisories, sequence dispositions).',
     },
     'transaction/basic.py': {
         'title': 'Transaction Control',
