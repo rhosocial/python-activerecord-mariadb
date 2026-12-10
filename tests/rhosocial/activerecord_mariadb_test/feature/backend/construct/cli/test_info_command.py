@@ -197,7 +197,8 @@ def test_the_partition_section_equals_the_partition_cli_payload():
 def test_suggestions_are_grouped_and_explained():
     payload = _json(["suggestions"])["suggestions"]
     assert payload, "MariaDB implements suggestion protocols"
-    for category, entries in payload.items():
+    families = payload["families"]
+    for category, entries in families.items():
         assert category in info_cli.SUGGESTION_CATEGORY_ORDER
         assert entries
         for entry in entries:
@@ -206,5 +207,5 @@ def test_suggestions_are_grouped_and_explained():
 
     code, text = _run(["suggestions"])
     assert code == info_cli.EXIT_ACTION
-    for category in payload:
-        assert category + ":" in text
+    for category in families:
+        assert category + " (" in text
