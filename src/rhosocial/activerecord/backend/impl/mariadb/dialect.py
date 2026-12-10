@@ -168,6 +168,7 @@ from .suggestion import (
     MariaDBCreateTableLayoutSuggestionMixin,
     MariaDBCreateTableSuggestionMixin,
     MariaDBDropTableSuggestionMixin,
+    MariaDBAlterTableSuggestionMixin,
     MariaDBDataTypeSuggestionsMixin,
     MariaDBDMLReturningSuggestionMixin,
     MariaDBExplainFormatSuggestionMixin,
@@ -264,6 +265,7 @@ class MariaDBDialect(
     MariaDBPartitionSchemeChangeSuggestionMixin,
     MariaDBCreateTableSuggestionMixin,
     MariaDBDropTableSuggestionMixin,
+    MariaDBAlterTableSuggestionMixin,
     MariaDBCreateTableLayoutSuggestionMixin,
     MariaDBGeneratedKeySuggestionMixin,
     # MariaDB's concatenation spelling. Core's format_concatenation_operation
