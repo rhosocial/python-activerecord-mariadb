@@ -23,6 +23,7 @@ from ....suggestion import (
     SuggestionValueState,
     TableObjectOperation,
     chain_advisories,
+    dialect_transactional_ddl,
     failure_policy,
     suggestion_property_reports,
 )
@@ -342,7 +343,7 @@ class MariaDBAlterTableSuggestionMixin:
         requires_data = any(
             column.needs_backfill or column.data_change for column in request.columns
         )
-        transactional = self.supports_transactional_ddl()
+        transactional = dialect_transactional_ddl(self)
         honoured = tuple(item.value for item in request.requested)
         return AlterTableSuggestion(
             status=SuggestionAnswerStatus.SATISFIED,
