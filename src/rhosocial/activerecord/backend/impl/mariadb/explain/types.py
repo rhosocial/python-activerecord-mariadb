@@ -6,9 +6,10 @@ MariaDB's default tabular EXPLAIN output has 12 fixed columns:
   id, select_type, table, partitions, type, possible_keys,
   key, key_len, ref, rows, filtered, Extra
 
-MariaDB 10.6+ supports EXPLAIN FORMAT=JSON, EXPLAIN FORMAT=TREE,
-and EXPLAIN ANALYZE.
+MariaDB 10.6+ supports EXPLAIN FORMAT=JSON/TRADITIONAL and
+ANALYZE FORMAT=JSON/TRADITIONAL; ANALYZE executes the statement.
 """
+
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
@@ -139,10 +140,10 @@ class MariaDBExplainJsonResult(BaseExplainResult):
 
 
 class MariaDBExplainAnalyzeResult(BaseExplainResult):
-    """MariaDB EXPLAIN ANALYZE result.
+    """MariaDB ``ANALYZE`` result.
 
-    MariaDB 10.6+ supports EXPLAIN ANALYZE which actually executes
-    the query and provides real timing information.
+    MariaDB 10.6+ executes the query with ``ANALYZE`` and reports real
+    timing and row counts alongside the plan.
     """
 
     raw_output: str = ""

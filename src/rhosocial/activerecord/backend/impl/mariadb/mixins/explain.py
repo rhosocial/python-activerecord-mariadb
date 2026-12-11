@@ -6,28 +6,33 @@ from .backend import MARIADB_VERSION_BOUNDARIES
 class MariaDBExplainMixin:
     """MariaDB EXPLAIN support.
 
-    MariaDB's grammar admits ``EXPLAIN [ANALYZE] [FORMAT=JSON|TRADITIONAL]``
-    from 10.6, and nothing else. Each support switch below answers one
-    question about that grammar, so ``supports_explain_format_traditional``
-    and ``supports_explain_format_tree`` are different answers rather than two
+    MariaDB's grammar admits ``EXPLAIN [FORMAT=JSON|TRADITIONAL]`` and the
+    profiling statement ``ANALYZE [FORMAT=JSON|TRADITIONAL]`` from 10.6, and
+    nothing else. Each support switch below answers one question about that
+    grammar, so ``supports_explain_format_traditional`` and
+    ``supports_explain_format_tree`` are different answers rather than two
     spellings of one probe.
+
+    ``supports_explain_analyze`` means "actual runtime metrics are available":
+    MariaDB's spelling is ``ANALYZE SELECT``, not MySQL's ``EXPLAIN ANALYZE``.
     """
     # Each member answers its own question; there is no group-level gate.
     __capability_gate__ = False
 
     def supports_explain_analyze(self) -> bool:
-        """EXPLAIN ANALYZE is supported since MariaDB 10.6."""
+        """Runtime profiling (``ANALYZE``) is supported since MariaDB 10.6."""
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['EXPLAIN_FORMAT'])
 
     # --- formats ---------------------------------------------------------
     #: MariaDB spells the human-readable plan ``FORMAT=TRADITIONAL`` and the
-    #: machine-readable one ``FORMAT=JSON``. There is no ``TEXT``, ``XML``,
-    #: ``YAML`` or ``TREE`` keyword in its grammar -- measured against the
-    #: wired servers, all four are rejected with errno 1064, and ``TREE`` is
-    #: the MySQL 8.0 spelling this backend has never advertised.
+    #: machine-readable one ``FORMAT=JSON``. Text is the default tabular
+    #: output and has no named keyword. There is no ``XML``, ``YAML`` or
+    #: ``TREE`` keyword in its grammar -- measured against the wired servers,
+    #: all three are rejected with errno 1064, and ``TREE`` is the MySQL 8.0
+    #: spelling this backend has never advertised.
     def supports_explain_format_text(self) -> bool:
-        """MariaDB has no ``FORMAT=TEXT``."""
-        return False
+        """Whether a text plan is available (the default tabular output)."""
+        return True
 
     def supports_explain_format_json(self) -> bool:
         """``FORMAT=JSON`` is supported since MariaDB 10.6."""

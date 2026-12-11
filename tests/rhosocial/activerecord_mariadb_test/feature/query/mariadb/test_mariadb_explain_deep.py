@@ -22,10 +22,9 @@ constructed statement (no raw SQL, per the REV2 rule):
 
 Two DB-level cases deliberately do **not** appear here:
 
-* ``EXPLAIN ANALYZE ...`` is emitted by the dialect renderer with the
-  PostgreSQL / MySQL-8 spelling, which MariaDB rejects with errno 1064; only
-  the capability gate and the rendered text are pinned (a backend limitation,
-  reported with this change).
+* ``ANALYZE ...`` is emitted by the dialect renderer for ``--analyze``; only
+  the capability gate and the rendered text are pinned here because profiling
+  executes the statement.
 * MariaDB's ``format_create_table_statement`` drops the ``partition=`` field of
   a ``CreateTableStatement``, so a partitioned table cannot be created through
   the expression system. Per the REV2 rule no hand-built DDL is substituted;
@@ -143,7 +142,7 @@ class TestMariaDBExplainCapabilities:
         [
             ("supports_explain_format_json", True),
             ("supports_explain_format_traditional", True),
-            ("supports_explain_format_text", False),
+            ("supports_explain_format_text", True),
             ("supports_explain_format_tree", False),
             ("supports_explain_format_xml", False),
             ("supports_explain_format_yaml", False),
@@ -187,12 +186,12 @@ class TestMariaDBExplainRendering:
 
     def test_analyze_boolean_flag(self):
         sql, params = _render(ExplainOptions(analyze=True))
-        assert sql == f"EXPLAIN ANALYZE {_BASE_SQL}"
+        assert sql == f"ANALYZE {_BASE_SQL}"
         assert params == (1,)
 
     def test_analyze_via_type(self):
         sql, _ = _render(ExplainOptions(type=ExplainType.ANALYZE))
-        assert sql == f"EXPLAIN ANALYZE {_BASE_SQL}"
+        assert sql == f"ANALYZE {_BASE_SQL}"
 
     def test_format_uses_equals_sign(self):
         sql, _ = _render(ExplainOptions(format=ExplainFormat.JSON))
@@ -205,7 +204,7 @@ class TestMariaDBExplainRendering:
 
     def test_analyze_and_format_combined(self):
         sql, _ = _render(ExplainOptions(analyze=True, format=ExplainFormat.JSON))
-        assert sql == f"EXPLAIN ANALYZE FORMAT=JSON {_BASE_SQL}"
+        assert sql == f"ANALYZE FORMAT=JSON {_BASE_SQL}"
 
     def test_costs_off_is_refused_not_emitted(self):
         # MariaDB has no COSTS option. Dropping it silently would answer a
@@ -230,7 +229,7 @@ class TestMariaDBExplainRendering:
 
     @pytest.mark.parametrize(
         "fmt",
-        [ExplainFormat.TEXT, ExplainFormat.TREE, ExplainFormat.XML, ExplainFormat.YAML],
+        [ExplainFormat.TREE, ExplainFormat.XML, ExplainFormat.YAML],
     )
     def test_formats_mariadb_does_not_accept_are_refused(self, fmt):
         # The switch answers False and the formatter enforces the same answer.

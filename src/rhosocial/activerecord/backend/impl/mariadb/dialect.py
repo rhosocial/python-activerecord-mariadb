@@ -1336,14 +1336,17 @@ class MariaDBDialect(
 
         parts = ["EXPLAIN"]
 
-        if (hasattr(options, "type") and options.type == ExplainType.ANALYZE) or options.analyze:
+        analyze = (hasattr(options, "type") and options.type == ExplainType.ANALYZE) or options.analyze
+        if analyze:
             if not self.supports_explain_analyze():
                 raise UnsupportedFeatureError(
                     self.name,
-                    "EXPLAIN ANALYZE",
-                    "MariaDB has no EXPLAIN ANALYZE spelling below 10.6.",
+                    "ANALYZE",
+                    "MariaDB has no ANALYZE statement below 10.6.",
                 )
-            parts.append("ANALYZE")
+            # MariaDB executes and profiles with ``ANALYZE SELECT``; there is
+            # no ``EXPLAIN ANALYZE`` spelling in its grammar.
+            parts = ["ANALYZE"]
 
         if options.format:
             probe = {
@@ -1360,7 +1363,8 @@ class MariaDBDialect(
                     f"EXPLAIN FORMAT={options.format.value}",
                     "MariaDB accepts FORMAT=JSON and FORMAT=TRADITIONAL only.",
                 )
-            parts.append(f"FORMAT={options.format.value.upper()}")
+            if options.format is not ExplainFormat.TEXT:
+                parts.append(f"FORMAT={options.format.value.upper()}")
 
         if not options.costs:
             if not self.supports_explain_costs():
