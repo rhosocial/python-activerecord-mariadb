@@ -172,7 +172,7 @@ class TestHandleValidation:
             "builtins.open", mock_open(read_data="SELECT 42")
         ) as opened:
             mod.handle(args)
-        opened.assert_called_once_with("query.sql", "r", encoding="utf-8")
+        opened.assert_called_once_with("query.sql", "r", encoding="utf-8-sig")
         assert execute.call_args[0][0] == "SELECT 42"
 
     def test_sql_is_read_from_stdin_when_not_a_tty(self):
