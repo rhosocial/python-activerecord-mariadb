@@ -5,6 +5,11 @@ Offline only: a dialect and expression references, no connection.
 """
 
 from rhosocial.activerecord.backend.expression.objects import Table
+from rhosocial.activerecord.backend.expression.statements import (
+    ColumnDefinition,
+    IndexDefinition,
+)
+from rhosocial.activerecord.backend.expression.types import IntegerType
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.statements.table_options import (
     MariaDBCreateTableOptions,
@@ -50,13 +55,28 @@ def test_in_place_plan_orders_drop_before_add_and_keeps_index_after_column():
         table=_table(dialect),
         columns=(
             ColumnChangeShape("legacy", TableObjectOperation.DROP),
-            ColumnChangeShape("code", TableObjectOperation.CREATE),
+            ColumnChangeShape(
+                "code",
+                TableObjectOperation.CREATE,
+                new_declaration=ColumnDefinition(
+                    dialect, "code", IntegerType(dialect)
+                ),
+            ),
         ),
-        indexes=(IndexChangeShape("idx_code", TableObjectOperation.CREATE),),
+        indexes=(
+            IndexChangeShape(
+                "idx_code",
+                TableObjectOperation.CREATE,
+                declaration=IndexDefinition(
+                    dialect, name="idx_code", columns=["code"]
+                ),
+            ),
+        ),
     )
     answer = dialect.suggest_alter_table(request)
     assert answer.status is SuggestionAnswerStatus.SATISFIED
-    assert answer.state is SuggestionValueState.ABSORBED
+    assert answer.state is SuggestionValueState.VALUED
+    assert len(answer.statements) == 3
     assert answer.step_roles == (
         AlterStepRole.DROP_COLUMN,
         AlterStepRole.ADD_COLUMN,
@@ -70,7 +90,15 @@ def test_a_sequence_create_precedes_the_column_and_a_drop_follows_it():
     dialect = _dialect()
     request = AlterTableRequest(
         table=_table(dialect),
-        columns=(ColumnChangeShape("code", TableObjectOperation.CREATE),),
+        columns=(
+            ColumnChangeShape(
+                "code",
+                TableObjectOperation.CREATE,
+                new_declaration=ColumnDefinition(
+                    dialect, "code", IntegerType(dialect)
+                ),
+            ),
+        ),
         sequences=(SequenceChangeShape(TableObjectOperation.CREATE, name="demo_seq"),),
     )
     answer = dialect.suggest_alter_table(request)
@@ -137,6 +165,9 @@ def test_a_backfill_marks_the_plan_incomplete():
             ColumnChangeShape(
                 "code",
                 TableObjectOperation.CREATE,
+                new_declaration=ColumnDefinition(
+                    _dialect(), "code", IntegerType(_dialect())
+                ),
                 needs_backfill=True,
             ),
         ),
