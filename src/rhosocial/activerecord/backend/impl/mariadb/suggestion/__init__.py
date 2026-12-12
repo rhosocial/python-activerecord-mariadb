@@ -53,6 +53,7 @@ from .string_concatenation_suggestion import MariaDBStringConcatenationSuggestio
 from .substitute_type_suggestion import MariaDBSubstituteTypeSuggestionMixin
 from .table_constraint_change_suggestion import MariaDBTableConstraintChangeSuggestionMixin
 from .table_index_change_suggestion import MariaDBTableIndexChangeSuggestionMixin
+from .table_reshape_suggestion import MariaDBTableReshapeSuggestionMixin
 from .text_encoding_suggestion import MariaDBTextEncodingSuggestionMixin
 
 __all__ = [
@@ -101,5 +102,6 @@ __all__ = [
     "MariaDBSubstituteTypeSuggestionMixin",
     "MariaDBTableConstraintChangeSuggestionMixin",
     "MariaDBTableIndexChangeSuggestionMixin",
+    "MariaDBTableReshapeSuggestionMixin",
     "MariaDBTextEncodingSuggestionMixin",
 ]

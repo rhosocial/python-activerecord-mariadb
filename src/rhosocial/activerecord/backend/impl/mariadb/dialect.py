@@ -198,9 +198,10 @@ from .suggestion import (
     MariaDBStringConcatenationSuggestionMixin,
     MariaDBStorageEngineSuggestionMixin,
     MariaDBSubstituteTypeSuggestionMixin,
-    MariaDBTextEncodingSuggestionMixin,
     MariaDBTableConstraintChangeSuggestionMixin,
     MariaDBTableIndexChangeSuggestionMixin,
+    MariaDBTableReshapeSuggestionMixin,
+    MariaDBTextEncodingSuggestionMixin,
 )
 from .reserved_words import reserved_words_for_version
 from .show.dialect import MariaDBShowDialectMixin
@@ -266,6 +267,7 @@ class MariaDBDialect(
     MariaDBCreateTableSuggestionMixin,
     MariaDBDropTableSuggestionMixin,
     MariaDBAlterTableSuggestionMixin,
+    MariaDBTableReshapeSuggestionMixin,
     MariaDBCreateTableLayoutSuggestionMixin,
     MariaDBGeneratedKeySuggestionMixin,
     # MariaDB's concatenation spelling. Core's format_concatenation_operation
