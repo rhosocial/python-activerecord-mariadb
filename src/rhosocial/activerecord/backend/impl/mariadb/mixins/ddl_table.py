@@ -871,7 +871,7 @@ class MariaDBAlterTableMixin:
             )
         action_part, action_params = action.to_sql()
         all_params.extend(action_params)
-        parts.append(" " + action_part)
+        parts.append(action_part)
         return " ".join(parts), tuple(all_params)
 
     def format_rename_index_statement(

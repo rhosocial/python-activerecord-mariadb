@@ -22,6 +22,21 @@ class MariaDBDDLColumnMixin:
     # Answers no single capability question; holds members of finer domains.
     __capability_kind__ = "container"
 
+    def supports_alter_column_type(self) -> bool:
+        """Whether MariaDB accepts the SQL-standard ``ALTER COLUMN ... SET DATA TYPE``.
+
+        It does not: MariaDB spells a type change as ``MODIFY COLUMN`` with the
+        complete column definition. The intent is answered True by
+        ``supports_modify_column``; this probe names the standard spelling the
+        shared ``AlterColumnAction`` node renders, so it answers False here and
+        the formatter refuses instead of emitting grammar MariaDB rejects.
+        """
+        return False
+
+    def supports_alter_column_default(self) -> bool:
+        """MariaDB spells defaults ``ALTER COLUMN c SET DEFAULT`` / ``DROP DEFAULT``."""
+        return True
+
     def supports_if_not_exists_table(self) -> bool:
         return True
 
@@ -167,3 +182,28 @@ class MariaDBAlterColumnModifierMixin:
         if getattr(expr, "if_exists", None) is True:
             return f"DROP COLUMN IF EXISTS {self.format_identifier(expr.column_name)}", ()
         return f"DROP COLUMN {self.format_identifier(expr.column_name)}", ()
+
+    def format_alter_column_action(self, expr) -> Tuple[str, tuple]:
+        """Refuse the SQL-standard type-change clause MariaDB does not have.
+
+        MariaDB spells a type change as ``MODIFY COLUMN`` with the complete
+        column definition; ``ALTER COLUMN ... SET DATA TYPE`` is not its
+        grammar. The alter-table suggestion emits ``MODIFY COLUMN`` from the
+        full declaration, which preserves nullability and defaults.
+        """
+        from rhosocial.activerecord.backend.dialect.exceptions import (
+            UnsupportedFeatureError,
+        )
+        from rhosocial.activerecord.backend.expression.statements.ddl_alter import (
+            operation_spelling,
+        )
+
+        if operation_spelling(expr.operation) == "SET DATA TYPE":
+            raise UnsupportedFeatureError(
+                self.name,
+                "ALTER COLUMN SET DATA TYPE",
+                "MariaDB spells a type change as MODIFY COLUMN with the complete "
+                "column definition; ALTER COLUMN ... SET DATA TYPE is not MariaDB "
+                "grammar. The alter-table suggestion emits MODIFY COLUMN.",
+            )
+        return super().format_alter_column_action(expr)

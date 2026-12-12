@@ -211,7 +211,7 @@ def test_column_reorder_with_full_definitions_reorders_in_place():
     assert answer.state == "actions"
     assert isinstance(answer.operations[0].action, ModifyColumnAction)
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  MODIFY COLUMN `id` INT AFTER `created_at`"
+        "ALTER TABLE `events` MODIFY COLUMN `id` INT AFTER `created_at`"
     ]
     # In-place repositioning only: no DROP TABLE, no DROP + ADD pair.
     assert all(isinstance(op.action, ModifyColumnAction) for op in answer.operations)
@@ -228,7 +228,7 @@ def test_column_reorder_uses_first_for_the_new_first_column():
     assert answer.state == "actions"
     action = answer.operations[0].action
     assert action.first is True and action.after_column is None
-    assert _sql(answer.operations) == ["ALTER TABLE `events`  MODIFY COLUMN `ts` INT FIRST"]
+    assert _sql(answer.operations) == ["ALTER TABLE `events` MODIFY COLUMN `ts` INT FIRST"]
 
 
 def test_column_reorder_emits_one_statement_per_moved_column():
@@ -243,8 +243,8 @@ def test_column_reorder_emits_one_statement_per_moved_column():
     assert len(answer.operations) == 2
     assert [op.action.column.name for op in answer.operations] == ["a", "b"]
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  MODIFY COLUMN `a` INT AFTER `d`",
-        "ALTER TABLE `events`  MODIFY COLUMN `b` INT AFTER `a`",
+        "ALTER TABLE `events` MODIFY COLUMN `a` INT AFTER `d`",
+        "ALTER TABLE `events` MODIFY COLUMN `b` INT AFTER `a`",
     ]
 
 
@@ -304,8 +304,8 @@ def test_constraint_change_renders_drop_then_add():
     assert isinstance(answer.operations[0].action, DropTableConstraintAction)
     assert isinstance(answer.operations[1].action, AddTableConstraintAction)
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  DROP CONSTRAINT `uq_old`",
-        "ALTER TABLE `events`  ADD CONSTRAINT `uq_new` UNIQUE (`created_at`)",
+        "ALTER TABLE `events` DROP CONSTRAINT `uq_old`",
+        "ALTER TABLE `events` ADD CONSTRAINT `uq_new` UNIQUE (`created_at`)",
     ]
 
 
@@ -324,7 +324,7 @@ def test_constraint_add_from_frozen_projection_with_explicit_kind():
     )
     assert answer.state == "actions"
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  ADD CONSTRAINT `uq_frozen` UNIQUE (`created_at`)"
+        "ALTER TABLE `events` ADD CONSTRAINT `uq_frozen` UNIQUE (`created_at`)"
     ]
 
 
@@ -337,7 +337,7 @@ def test_constraint_drop_below_the_drop_constraint_floor_uses_drop_index():
     )
     assert answer.state == "actions"
     assert isinstance(answer.operations[0].action, DropIndexAction)
-    assert _sql(answer.operations) == ["ALTER TABLE `events`  DROP INDEX `uq_old`"]
+    assert _sql(answer.operations) == ["ALTER TABLE `events` DROP INDEX `uq_old`"]
 
 
 def test_primary_key_drop_uses_drop_primary_key_on_every_version():
@@ -350,7 +350,7 @@ def test_primary_key_drop_uses_drop_primary_key_on_every_version():
             TableConstraintChangeSuggestion(table_name="events", old_constraints=(constraint,))
         )
         assert answer.state == "actions"
-        assert _sql(answer.operations) == ["ALTER TABLE `events`  DROP PRIMARY KEY"]
+        assert _sql(answer.operations) == ["ALTER TABLE `events` DROP PRIMARY KEY"]
 
 
 def test_ambiguous_frozen_constraint_add_is_refused():
@@ -452,7 +452,7 @@ def test_constraint_add_uses_live_declaration_over_ambiguous_frozen_projection()
     assert action.constraint is declaration
     assert isinstance(action.constraint.branch, TableUniqueConstraint)
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  ADD CONSTRAINT `uq_created` UNIQUE (`created_at`)"
+        "ALTER TABLE `events` ADD CONSTRAINT `uq_created` UNIQUE (`created_at`)"
     ]
 
 
@@ -471,7 +471,7 @@ def test_constraint_add_preserves_primary_key_branch_from_live_declaration():
     assert answer.state == "actions"
     assert isinstance(answer.operations[0].action.constraint.branch, TablePrimaryKeyConstraint)
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  ADD CONSTRAINT `pk_id` PRIMARY KEY (`id`)"
+        "ALTER TABLE `events` ADD CONSTRAINT `pk_id` PRIMARY KEY (`id`)"
     ]
 
 
@@ -495,10 +495,10 @@ def test_constraint_add_of_all_spellable_kinds_from_live_declarations():
         name="fk_user",
     )
     for declaration, expected in (
-        (check, "ALTER TABLE `events`  ADD CONSTRAINT `ck_age` CHECK (`age` >= 0)"),
+        (check, "ALTER TABLE `events` ADD CONSTRAINT `ck_age` CHECK (`age` >= 0)"),
         (
             foreign_key,
-            "ALTER TABLE `events`  ADD CONSTRAINT `fk_user` FOREIGN KEY (`user_id`) "
+            "ALTER TABLE `events` ADD CONSTRAINT `fk_user` FOREIGN KEY (`user_id`) "
             "REFERENCES `users` (`id`) ON DELETE CASCADE",
         ),
     ):
@@ -553,8 +553,8 @@ def test_constraint_drop_then_add_uses_both_live_declaration_fields():
     assert isinstance(answer.operations[0].action, DropTableConstraintAction)
     assert answer.operations[1].action.constraint is new
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  DROP CONSTRAINT `uq_old`",
-        "ALTER TABLE `events`  ADD CONSTRAINT `uq_new` UNIQUE (`created_at`)",
+        "ALTER TABLE `events` DROP CONSTRAINT `uq_old`",
+        "ALTER TABLE `events` ADD CONSTRAINT `uq_new` UNIQUE (`created_at`)",
     ]
 
 
@@ -573,8 +573,8 @@ def test_index_change_renders_drop_then_add():
     assert isinstance(answer.operations[0].action, DropIndexAction)
     assert isinstance(answer.operations[1].action, AddIndexAction)
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  DROP INDEX `idx_old`",
-        "ALTER TABLE `events`  ADD INDEX `idx_new` (`created_at`)",
+        "ALTER TABLE `events` DROP INDEX `idx_old`",
+        "ALTER TABLE `events` ADD INDEX `idx_new` (`created_at`)",
     ]
 
 
@@ -615,7 +615,7 @@ def test_drop_index_if_exists_follows_the_dialect_probe():
         TableIndexChangeSuggestion(table_name="events", old_indexes=(index,))
     )
     assert answer.state == "actions"
-    assert _sql(answer.operations) == ["ALTER TABLE `events`  DROP INDEX IF EXISTS `idx_id`"]
+    assert _sql(answer.operations) == ["ALTER TABLE `events` DROP INDEX IF EXISTS `idx_id`"]
 
     monkeypatched = _dialect()
     monkeypatched.supports_index_if_exists = lambda: False
@@ -658,8 +658,8 @@ def test_enriched_index_declarations_do_not_change_the_index_answer():
     assert isinstance(answer.operations[0].action, DropIndexAction)
     assert isinstance(answer.operations[1].action, AddIndexAction)
     assert _sql(answer.operations) == [
-        "ALTER TABLE `events`  DROP INDEX `idx_old`",
-        "ALTER TABLE `events`  ADD INDEX `idx_new` (`created_at`)",
+        "ALTER TABLE `events` DROP INDEX `idx_old`",
+        "ALTER TABLE `events` ADD INDEX `idx_new` (`created_at`)",
     ]
 
 
