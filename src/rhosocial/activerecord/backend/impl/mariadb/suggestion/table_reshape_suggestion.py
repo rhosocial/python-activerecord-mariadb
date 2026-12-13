@@ -26,6 +26,7 @@ All three methods return values only, never SQL text and never a callback.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Optional, Tuple
 
 from ....expression.objects import Table
@@ -309,7 +310,18 @@ class MariaDBTableReshapeSuggestionMixin:
         elif mode is ReshapeMode.MERGE:
             mapping = request.column_mappings[0] if request.column_mappings else ()
             pairings = [
-                (source_index, 0, None, mapping) for source_index in range(len(source_tables))
+                (
+                    source_index,
+                    0,
+                    (
+                        request.merge_rules[source_index]
+                        if request.merge_rules
+                        and hasattr(request.merge_rules[source_index], "to_sql")
+                        else None
+                    ),
+                    mapping,
+                )
+                for source_index in range(len(source_tables))
             ]
         else:
             mapping = request.column_mappings[0] if request.column_mappings else ()
@@ -396,6 +408,28 @@ class MariaDBTableReshapeSuggestionMixin:
                 )
             copies.append(copy_answer)
 
+        backup_statements = []
+        backup_rollbacks = []
+        backup_steps = []
+        if mode is not ReshapeMode.RESHAPE:
+            for position, source in enumerate(source_tables):
+                if position >= len(request.backup_names):
+                    continue
+                backup = Table(
+                    self,
+                    request.backup_names[position],
+                    catalog_name=source.catalog_name,
+                    schema_name=source.schema_name,
+                )
+                statement = MariaDBRenameTableStatement(self, [(source, backup)])
+                backup_statements.append(statement)
+                backup_rollbacks.append(
+                    MariaDBRenameTableStatement(self, [(backup, source)])
+                )
+                backup_steps.append(
+                    ReshapeStep(ReshapeStepRole.SWAP_BEFORE, statement, source.name)
+                )
+
         swaps = []
         if mode is ReshapeMode.RESHAPE:
             swap_requests = (
@@ -439,6 +473,14 @@ class MariaDBTableReshapeSuggestionMixin:
                     property_reports=suggestion_property_reports(
                         requested, (), {name: reason for name in requested}
                     ),
+                )
+            if backup_statements and not swaps:
+                swap_answer = replace(
+                    swap_answer,
+                    steps=tuple(backup_steps) + swap_answer.steps,
+                    statements=tuple(backup_statements) + swap_answer.statements,
+                    rollback_statements=swap_answer.rollback_statements
+                    + tuple(reversed(backup_rollbacks)),
                 )
             swaps.append(swap_answer)
 
@@ -693,6 +735,11 @@ class MariaDBTableReshapeSuggestionMixin:
             chunk_key=chunk_key,
             batch_limit=request.batch_size,
             order_key=order_key,
+            source_filter=(
+                request.source_filter
+                if hasattr(request.source_filter, "to_sql")
+                else None
+            ),
             identity_policy=(
                 IdentityPolicy.PRESERVE if request.preserve_identity else IdentityPolicy.RESET
             ),

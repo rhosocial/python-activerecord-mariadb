@@ -401,11 +401,13 @@ def test_split_carries_two_swaps_and_two_copies():
     assert len(answer.copies) == 2
     assert all(swap.is_actionable for swap in answer.swaps)
     assert all(copy.is_actionable for copy in answer.copies)
-    assert len(answer.statements) == 4
+    assert len(answer.statements) == 5
     assert all(step.statement is not None for step in answer.steps)
 
-    first_sql, _ = answer.swaps[0].statements[0].to_sql()
+    backup_sql, _ = answer.swaps[0].statements[0].to_sql()
+    first_sql, _ = answer.swaps[0].statements[1].to_sql()
     second_sql, _ = answer.swaps[1].statements[0].to_sql()
+    assert backup_sql == "RENAME TABLE `orders` TO `orders__backup`"
     assert first_sql == "RENAME TABLE `orders_a__staging` TO `orders_a`"
     assert second_sql == "RENAME TABLE `orders_b__staging` TO `orders_b`"
     assert all(copy.chunk_key == ("id",) for copy in answer.copies)
@@ -447,9 +449,14 @@ def test_merge_carries_one_swap_and_a_copy_per_source():
     assert answer.route is ReshapeRoute.SPLIT_MERGE
     assert len(answer.swaps) == 1
     assert len(answer.copies) == 2
-    assert len(answer.statements) == 2
+    assert len(answer.statements) == 4
     assert all(copy.chunk_key == ("id",) for copy in answer.copies)
-    sql, _ = answer.swaps[0].statements[0].to_sql()
+    backup_sql = [statement.to_sql()[0] for statement in answer.swaps[0].statements[:-1]]
+    assert backup_sql == [
+        "RENAME TABLE `orders_2026` TO `orders_2026__backup`",
+        "RENAME TABLE `orders_2027` TO `orders_2027__backup`",
+    ]
+    sql, _ = answer.swaps[0].statements[-1].to_sql()
     assert sql == "RENAME TABLE `orders__staging` TO `orders`"
 
 
