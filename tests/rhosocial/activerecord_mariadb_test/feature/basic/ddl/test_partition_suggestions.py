@@ -44,11 +44,36 @@ from rhosocial.activerecord.backend.suggestion import (
     CreateTableSuggestion,
     DropTableRequest,
     DropTableSuggestion,
+    PartitionAddRequest,
+    PartitionAnalyzeRequest,
+    PartitionAttachRequest,
+    PartitionBuildRequest,
+    PartitionCheckRequest,
+    PartitionCoalesceRequest,
+    PartitionDetachRequest,
+    PartitionDropRequest,
+    PartitionExchangeRequest,
+    PartitionMergeRequest,
+    PartitionMoveRequest,
     PartitionOperation,
+    PartitionOptimizeRequest,
     PartitionProperty,
-    PartitionRequest,
+    PartitionRebuildRequest,
+    PartitionRemovePartitioningRequest,
+    PartitionRepairRequest,
+    PartitionRetentionRequest,
+    PartitionSplitRequest,
     PartitionStrategy,
+    PartitionSubAddRequest,
+    PartitionSubCoalesceRequest,
+    PartitionSubDropRequest,
+    PartitionSubExchangeRequest,
+    PartitionSubMergeRequest,
+    PartitionSubMoveRequest,
+    PartitionSubSplitRequest,
     PartitionSubpartition,
+    PartitionTableDropRequest,
+    PartitionTruncateRequest,
     SuggestionAnswerStatus,
     SuggestionValueState,
 )
@@ -89,10 +114,10 @@ def _fields(dialect, operation):
         PartitionOperation.ADD: dict(table=table, definitions=(_range(dialect, "p2", 300),)),
         PartitionOperation.DROP: dict(table=table, names=("p0",)),
         PartitionOperation.TRUNCATE: dict(table=table, names=("p0",)),
-        PartitionOperation.DETACH: dict(table=table, names=("p0",), target="plain"),
-        PartitionOperation.ATTACH: dict(table=table, names=("p0",), target="plain"),
+        PartitionOperation.DETACH: dict(table=table, names=("p0",), target=("plain",)),
+        PartitionOperation.ATTACH: dict(table=table, names=("p0",), target=("plain",)),
         PartitionOperation.EXCHANGE: dict(
-            table=table, names=("p0",), target="plain", validation=True
+            table=table, names=("p0",), target=("plain",), validation=True
         ),
         PartitionOperation.SPLIT: dict(
             table=table,
@@ -124,9 +149,40 @@ def _fields(dialect, operation):
         PartitionOperation.SUB_ADD: dict(table=table, names=("p0",)),
         PartitionOperation.SUB_DROP: dict(table=table, names=("p0",)),
         PartitionOperation.SUB_MOVE: dict(table=table, names=("p0",)),
-        PartitionOperation.SUB_EXCHANGE: dict(table=table, names=("p0",), target="plain"),
+        PartitionOperation.SUB_EXCHANGE: dict(table=table, names=("p0",), target=("plain",)),
         PartitionOperation.SUB_COALESCE: dict(table=table, count=2),
     }[operation]
+
+
+#: operation -> its own request class (one operation, one request).
+_REQUEST_CLASSES = {
+    PartitionOperation.BUILD: PartitionBuildRequest,
+    PartitionOperation.ADD: PartitionAddRequest,
+    PartitionOperation.DROP: PartitionDropRequest,
+    PartitionOperation.TRUNCATE: PartitionTruncateRequest,
+    PartitionOperation.DETACH: PartitionDetachRequest,
+    PartitionOperation.ATTACH: PartitionAttachRequest,
+    PartitionOperation.EXCHANGE: PartitionExchangeRequest,
+    PartitionOperation.SPLIT: PartitionSplitRequest,
+    PartitionOperation.MERGE: PartitionMergeRequest,
+    PartitionOperation.COALESCE: PartitionCoalesceRequest,
+    PartitionOperation.REMOVE_PARTITIONING: PartitionRemovePartitioningRequest,
+    PartitionOperation.MOVE: PartitionMoveRequest,
+    PartitionOperation.ANALYZE: PartitionAnalyzeRequest,
+    PartitionOperation.CHECK: PartitionCheckRequest,
+    PartitionOperation.OPTIMIZE: PartitionOptimizeRequest,
+    PartitionOperation.REBUILD: PartitionRebuildRequest,
+    PartitionOperation.REPAIR: PartitionRepairRequest,
+    PartitionOperation.RETENTION: PartitionRetentionRequest,
+    PartitionOperation.TABLE_DROP: PartitionTableDropRequest,
+    PartitionOperation.SUB_ADD: PartitionSubAddRequest,
+    PartitionOperation.SUB_DROP: PartitionSubDropRequest,
+    PartitionOperation.SUB_SPLIT: PartitionSubSplitRequest,
+    PartitionOperation.SUB_MERGE: PartitionSubMergeRequest,
+    PartitionOperation.SUB_MOVE: PartitionSubMoveRequest,
+    PartitionOperation.SUB_EXCHANGE: PartitionSubExchangeRequest,
+    PartitionOperation.SUB_COALESCE: PartitionSubCoalesceRequest,
+}
 
 
 def _request(dialect, operation, **overrides):
@@ -138,7 +194,7 @@ def _request(dialect, operation, **overrides):
     strategy = overrides.pop("strategy", strategy)
     fields = _fields(dialect, operation)
     fields.update(overrides)
-    return getattr(PartitionRequest, f"for_{operation.value}")(strategy, **fields)
+    return _REQUEST_CLASSES[operation](strategy, **fields)
 
 
 def _answer(dialect, operation, **overrides):
@@ -177,11 +233,7 @@ def test_protocol_presence_and_resolution_agree(dialect, operation):
     method_name = f"suggest_partition_{operation.value}"
     offered = isinstance(dialect, _protocol(operation))
     assert offered == callable(getattr(dialect, method_name, None)), operation
-    request = PartitionRequest(
-        operation=operation,
-        strategy=PartitionStrategy.RANGE,
-        requested=(),
-    )
+    request = _REQUEST_CLASSES[operation](PartitionStrategy.RANGE)
     resolution = _TableDeriver.partition_suggestion_outcome(dialect, request)
     assert resolution.implemented is offered, operation
     if offered:
@@ -352,6 +404,29 @@ def test_derived_chains_render_real_sql(dialect):
 # -- refusals, absence and capability gates ----------------------------------
 
 
+def test_exchange_validation_is_version_gated():
+    """WITH VALIDATION parses from 11.4.13; below that the request is refused."""
+    modern = MariaDBDialect(version=(11, 4, 13))
+    valued = modern.suggest_partition_exchange(
+        _request(modern, PartitionOperation.EXCHANGE)
+    )
+    assert valued.status is SuggestionAnswerStatus.SATISFIED
+    assert valued.state is SuggestionValueState.VALUED
+
+    older = MariaDBDialect(version=(10, 6, 28))
+    refused = older.suggest_partition_exchange(
+        _request(older, PartitionOperation.EXCHANGE)
+    )
+    assert refused.status is SuggestionAnswerStatus.REFUSED
+    assert refused.state is SuggestionValueState.ABSENT
+    assert refused.operations == ()
+    assert refused.alternatives == (PartitionOperation.EXCHANGE,)
+    assert any(
+        report.name is PartitionProperty.VALIDATION and not report.honoured
+        for report in refused.property_reports
+    )
+
+
 def test_no_names_is_a_satisfied_absent_answer(dialect):
     for operation in (
         PartitionOperation.DROP,
@@ -426,4 +501,4 @@ def test_bare_table_names_are_refused(dialect):
     with pytest.raises(TypeError):
         DropTableRequest(table="orders")
     with pytest.raises(TypeError):
-        PartitionRequest.for_table_drop(PartitionStrategy.RANGE, table="orders")
+        PartitionTableDropRequest(PartitionStrategy.RANGE, table="orders")

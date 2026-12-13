@@ -48,9 +48,24 @@ from rhosocial.activerecord.backend.suggestion import (
     GeneratedKeyPreference,
     GeneratedKeyRequest,
     IndexShape,
+    PartitionAddRequest,
+    PartitionAnalyzeRequest,
+    PartitionBuildRequest,
+    PartitionCheckRequest,
+    PartitionCoalesceRequest,
+    PartitionDropRequest,
+    PartitionExchangeRequest,
+    PartitionMergeRequest,
+    PartitionOptimizeRequest,
     PartitionProperty,
-    PartitionRequest,
+    PartitionRebuildRequest,
+    PartitionRemovePartitioningRequest,
+    PartitionRepairRequest,
+    PartitionRetentionRequest,
+    PartitionSplitRequest,
     PartitionStrategy,
+    PartitionTableDropRequest,
+    PartitionTruncateRequest,
     SuggestionAnswerStatus,
     SuggestionValueState,
     TableStepRole,
@@ -245,7 +260,7 @@ def _steps(dialect, table: Table, names: Sequence[str]) -> List[Step]:
     next_upper = "2026-05-01"
 
     requests = {
-        "build": PartitionRequest.for_build(
+        "build": PartitionBuildRequest(
             STRATEGY,
             keys=[Column(dialect, PARTITION_COLUMN)],
             definitions=[
@@ -258,12 +273,12 @@ def _steps(dialect, table: Table, names: Sequence[str]) -> List[Step]:
                 PartitionProperty.DEFINITIONS,
             ),
         ),
-        "add": PartitionRequest.for_add(
+        "add": PartitionAddRequest(
             STRATEGY,
             table=table,
             definitions=[_definition(dialect, "p2026_03", next_upper)],
         ),
-        "split": PartitionRequest.for_split(
+        "split": PartitionSplitRequest(
             STRATEGY,
             table=table,
             source=second,
@@ -272,21 +287,21 @@ def _steps(dialect, table: Table, names: Sequence[str]) -> List[Step]:
                 _definition(dialect, "p2026_02b", "2026-03-01"),
             ],
         ),
-        "merge": PartitionRequest.for_merge(STRATEGY, table=table, names=(first, second)),
-        "exchange": PartitionRequest.for_exchange(
+        "merge": PartitionMergeRequest(STRATEGY, table=table, names=(first, second)),
+        "exchange": PartitionExchangeRequest(
             STRATEGY,
             table=table,
             names=(first,),
             target=(Table(dialect, STAGING_TABLE),),
         ),
-        "truncate": PartitionRequest.for_truncate(STRATEGY, table=table, names=(last,)),
-        "analyze": PartitionRequest.for_analyze(STRATEGY, table=table, names=(first,)),
-        "check": PartitionRequest.for_check(STRATEGY, table=table, names=(first,)),
-        "optimize": PartitionRequest.for_optimize(STRATEGY, table=table, names=(first,)),
-        "rebuild": PartitionRequest.for_rebuild(STRATEGY, table=table, names=(first,)),
-        "repair": PartitionRequest.for_repair(STRATEGY, table=table, names=(first,)),
-        "coalesce": PartitionRequest.for_coalesce(STRATEGY, table=table, count=1),
-        "retention": PartitionRequest.for_retention(
+        "truncate": PartitionTruncateRequest(STRATEGY, table=table, names=(last,)),
+        "analyze": PartitionAnalyzeRequest(STRATEGY, table=table, names=(first,)),
+        "check": PartitionCheckRequest(STRATEGY, table=table, names=(first,)),
+        "optimize": PartitionOptimizeRequest(STRATEGY, table=table, names=(first,)),
+        "rebuild": PartitionRebuildRequest(STRATEGY, table=table, names=(first,)),
+        "repair": PartitionRepairRequest(STRATEGY, table=table, names=(first,)),
+        "coalesce": PartitionCoalesceRequest(STRATEGY, table=table, count=1),
+        "retention": PartitionRetentionRequest(
             STRATEGY,
             table=table,
             cutoff="2026-02-01",
@@ -295,9 +310,9 @@ def _steps(dialect, table: Table, names: Sequence[str]) -> List[Step]:
                 _definition(dialect, "p2026_02", "2026-03-01"),
             ],
         ),
-        "drop": PartitionRequest.for_drop(STRATEGY, table=table, names=(last,)),
-        "remove_partitioning": PartitionRequest.for_remove_partitioning(STRATEGY, table=table),
-        "table_drop": PartitionRequest.for_table_drop(STRATEGY, table=table),
+        "drop": PartitionDropRequest(STRATEGY, table=table, names=(last,)),
+        "remove_partitioning": PartitionRemovePartitioningRequest(STRATEGY, table=table),
+        "table_drop": PartitionTableDropRequest(STRATEGY, table=table),
     }
     steps: List[Step] = []
     for operation, method, probe in OPERATIONS:
@@ -455,7 +470,7 @@ def _run_table_lifecycle(backend, dialect, apply: bool) -> None:
                 ConstraintShape(kind=ConstraintKind.UNIQUE, name="uq_stage_id"),
                 ConstraintShape(kind=ConstraintKind.FOREIGN_KEY, name="fk_stage_owner"),
             ),
-            partition=PartitionRequest.for_build(
+            partition=PartitionBuildRequest(
                 STRATEGY,
                 keys=(Column(dialect, PARTITION_COLUMN),),
                 definitions=[_definition(dialect, "p2026_01", "2026-02-01")],

@@ -25,9 +25,13 @@ from ....expression.bases.bases import BaseExpression
 from ....expression.objects import Table
 from ....expression.statements import PartitionDefinitionExpression
 from ....suggestion.definitions import (
+    PartitionAddRequest,
+    PartitionBuildRequest,
+    PartitionCoalesceRequest,
     PartitionOperation,
     PartitionProperty,
-    PartitionRequest,
+    PartitionRequestBase,
+    PartitionRetentionRequest,
     PartitionStrategy,
     PartitionSubpartition,
     SuggestionAnswerStatus,
@@ -106,7 +110,7 @@ def _table(dialect: Any, plan: object) -> Optional[Table]:
     nobody declared, so an unnamed target is reported as ``None`` and every
     caller refuses instead.
     """
-    if isinstance(plan, PartitionRequest):
+    if isinstance(plan, PartitionRequestBase):
         table = plan.table
     elif isinstance(plan, Mapping):
         table = plan.get("table", plan.get("table_name"))
@@ -121,7 +125,9 @@ def _table(dialect: Any, plan: object) -> Optional[Table]:
 
 def _definitions(plan: object) -> tuple:
     """Return the plan's partition definitions in declaration order."""
-    if isinstance(plan, PartitionRequest):
+    if isinstance(
+        plan, (PartitionBuildRequest, PartitionAddRequest, PartitionRetentionRequest)
+    ):
         definitions = plan.definitions
     elif isinstance(plan, Mapping):
         definitions = plan.get("definitions", plan.get("partitions", ()))
@@ -136,7 +142,7 @@ def _definitions(plan: object) -> tuple:
 
 def _keys(dialect: Any, plan: object) -> tuple:
     """Return the plan's partition keys as renderable expression nodes."""
-    if isinstance(plan, (PartitionRequest, PartitionSubpartition)):
+    if isinstance(plan, (PartitionBuildRequest, PartitionSubpartition)):
         keys = plan.keys
     elif isinstance(plan, Mapping):
         keys = plan.get("keys", plan.get("partition_keys", plan.get("expression", ())))
@@ -157,7 +163,7 @@ def _keys(dialect: Any, plan: object) -> tuple:
 
 def _count(plan: object, default: int = 1) -> int:
     """Return a positive partition count for COALESCE/HASH clauses."""
-    if isinstance(plan, PartitionRequest):
+    if isinstance(plan, (PartitionBuildRequest, PartitionCoalesceRequest)):
         count = plan.count
     elif isinstance(plan, Mapping):
         count = plan.get("count", plan.get("partitions_count"))
@@ -168,17 +174,8 @@ def _count(plan: object, default: int = 1) -> int:
     return default
 
 
-def _names(plan: object, definitions: tuple) -> tuple:
-    """Return partition names for DROP, from the plan or its definitions."""
-    if isinstance(plan, PartitionRequest):
-        names: object = plan.names
-    elif isinstance(plan, Mapping):
-        names = plan.get(
-            "partition_names",
-            plan.get("partitions", plan.get("names", plan.get("partition", ()))),
-        )
-    else:
-        names = ()
+def _names(names: object, definitions: tuple = ()) -> tuple:
+    """Normalise partition names, falling back to the definitions' names."""
     if isinstance(names, str) or not isinstance(names, (list, tuple)):
         names = (names,)
     result = []
@@ -364,7 +361,7 @@ def _named_operation(
     """Answer one ``ALTER TABLE ... <ACTION> PARTITION <names>`` operation."""
     word = _word(request.strategy)
     table = _table(dialect, request)
-    names = _names(request, ())
+    names = _names(request.names)
     supported = word in (strategies or _SUPPORTED) and probe()
     honoured = (
         ([PartitionProperty.TABLE] if table is not None else [])

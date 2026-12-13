@@ -19,8 +19,8 @@ from rhosocial.activerecord.backend.suggestion import (
     GeneratedKeyPreference,
     GeneratedKeyRequest,
     IndexShape,
+    PartitionBuildRequest,
     PartitionProperty,
-    PartitionRequest,
     PartitionStrategy,
     SequenceDisposition,
     SuggestionAnswerStatus,
@@ -120,7 +120,7 @@ class TestCreatePlan:
 
     def test_foreign_key_and_partition_stay_in_the_table_statement(self):
         dialect = _dialect()
-        partition = PartitionRequest.for_build(
+        partition = PartitionBuildRequest(
             PartitionStrategy.RANGE,
             keys=("id",),
             requested=(PartitionProperty.TABLE,),

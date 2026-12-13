@@ -5,18 +5,29 @@ Everything here is offline: a connection-less ``MariaDBDialect`` answers the
 lifecycle protocols with MariaDB-owned expression nodes, and the only SQL shown
 is what ``expr.to_sql()`` renders.  No hand-built SQL text and no ``ctx.apply()``.
 
-Covered: table_drop, table_alter, add, drop, split, merge, retention, and the
-explicit unsupported (``operations is False``) paths.  Every call takes one
-``PartitionRequest``: ``table``, ``definitions``, ``names``, ``source``, ``target``,
-``cutoff``, ``count`` and ``mode`` are named fields, built by the matching
-``PartitionRequest.for_*`` intent constructor.  ``table_drop`` still needs a
-table.  The strategy argument is a ``PartitionStrategy`` member.
+Covered: table_drop, remove_partitioning, coalesce, add, drop, split, retention,
+the structural skip of an operation MariaDB does not implement (merge), and the
+explicit refusal paths.  One operation is one request class: each call takes the
+request for its own operation, carrying only the fields that operation reads.
 """
 
+from rhosocial.activerecord.backend.expression.objects import Table
 from rhosocial.activerecord.backend.expression.statements import (
     PartitionDefinitionExpression,
 )
-from rhosocial.activerecord.backend.suggestion import PartitionRequest, PartitionStrategy
+from rhosocial.activerecord.backend.suggestion import (
+    PartitionAddRequest,
+    PartitionCoalesceRequest,
+    PartitionDropRequest,
+    PartitionMergeRequest,
+    PartitionRemovePartitioningRequest,
+    PartitionRetentionRequest,
+    PartitionSplitRequest,
+    PartitionStrategy,
+    PartitionTableDropRequest,
+    SuggestionValueState,
+    resolve_partition_suggestion,
+)
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
@@ -25,16 +36,20 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partitio
 
 
 def render(label, suggestion):
-    """Render a suggestion's expression tuple using only expr.to_sql()."""
+    """Render a suggestion's answer and every expression it carries."""
     print(f"\n=== {label} ===")
-    operations = suggestion.operations
-    if operations is False:
-        print("unsupported: operations is False (no SQL rendered)")
+    print(f"{suggestion.status.value} / {suggestion.state.value}")
+    for report in suggestion.property_reports:
+        if not report.honoured:
+            print(f"  {report.name.value}: {report.reason}")
+    if suggestion.alternatives:
+        print(
+            "  alternatives: "
+            + ", ".join(item.value for item in suggestion.alternatives)
+        )
+    if suggestion.state is not SuggestionValueState.VALUED:
         return
-    if operations is None:
-        print("nothing to do: operations is None")
-        return
-    for index, expr in enumerate(operations, 1):
+    for index, expr in enumerate(suggestion.operations, 1):
         sql, params = expr.to_sql()
         print(f"[{index}] {type(expr).__name__}")
         print(sql)
@@ -42,8 +57,19 @@ def render(label, suggestion):
             print(f"    params: {params}")
 
 
+def resolve(label, dialect, request):
+    """Show the structural answer: implemented, or a skip with no value."""
+    resolution = resolve_partition_suggestion(dialect, request)
+    print(f"\n=== {label} ===")
+    if not resolution.implemented:
+        print("structurally absent: this dialect does not implement the protocol")
+        return
+    render(label, resolution.answer)
+
+
 def main():
     dialect = MariaDBDialect()
+    events = Table(dialect, "events")
     defs = (
         PartitionDefinitionExpression(
             dialect, "p0", less_than=(MariaDBPartitionValue(dialect, 10),)
@@ -57,29 +83,31 @@ def main():
     )
     range_strategy = PartitionStrategy.RANGE
 
-    # table_drop: a target table is required; without one the answer is False.
+    # table_drop: a Table reference is required; without one the answer is a refusal.
     render(
         "table_drop / no table",
-        dialect.suggest_partition_table_drop(PartitionRequest.for_table_drop(range_strategy)),
+        dialect.suggest_partition_table_drop(PartitionTableDropRequest(range_strategy)),
     )
     render(
         "table_drop / with table",
         dialect.suggest_partition_table_drop(
-            PartitionRequest.for_table_drop(range_strategy, table="events")
+            PartitionTableDropRequest(range_strategy, table=events)
         ),
     )
 
-    # table_alter: HASH/KEY -> COALESCE PARTITION; RANGE/LIST -> REMOVE PARTITIONING.
+    # remove_partitioning keeps the table and its rows.
     render(
-        "table_alter / HASH -> COALESCE",
-        dialect.suggest_partition_table_alter(
-            PartitionRequest.for_table_alter(PartitionStrategy.HASH, table="events", count=2)
+        "remove_partitioning / RANGE",
+        dialect.suggest_partition_remove_partitioning(
+            PartitionRemovePartitioningRequest(range_strategy, table=events)
         ),
     )
+
+    # coalesce shrinks a HASH/KEY scheme by count.
     render(
-        "table_alter / RANGE -> REMOVE",
-        dialect.suggest_partition_table_alter(
-            PartitionRequest.for_table_alter(range_strategy, table="events")
+        "coalesce / HASH",
+        dialect.suggest_partition_coalesce(
+            PartitionCoalesceRequest(PartitionStrategy.HASH, table=events, count=2)
         ),
     )
 
@@ -92,23 +120,15 @@ def main():
     render(
         "add / RANGE",
         dialect.suggest_partition_add(
-            PartitionRequest.for_add(range_strategy, table="events", definitions=new_def)
+            PartitionAddRequest(range_strategy, table=events, definitions=new_def)
         ),
     )
 
-    # drop: names can be given explicitly or read back from the definitions.
+    # drop: names are read from the request's own field.
     render(
         "drop / explicit names",
         dialect.suggest_partition_drop(
-            PartitionRequest.for_drop(range_strategy, table="events", names=["p0"])
-        ),
-    )
-    render(
-        "drop / names from definitions",
-        dialect.suggest_partition_drop(
-            PartitionRequest.for_drop(
-                range_strategy, table="events", names=[definition.name for definition in defs]
-            )
+            PartitionDropRequest(range_strategy, table=events, names=["p0"])
         ),
     )
 
@@ -124,28 +144,25 @@ def main():
     render(
         "split / RANGE",
         dialect.suggest_partition_split(
-            PartitionRequest.for_split(
-                range_strategy, table="events", source="p1", target=split_into
+            PartitionSplitRequest(
+                range_strategy, table=events, source="p1", target=split_into
             )
         ),
     )
 
-    # merge: MariaDB has no MERGE PARTITION DDL -> always unsupported.
-    render(
-        "merge / RANGE (always False)",
-        dialect.suggest_partition_merge(
-            PartitionRequest.for_merge(
-                range_strategy, table="events", source="p1", target=split_into
-            )
-        ),
+    # merge: MariaDB does not implement the protocol -> a structural skip, not a value.
+    resolve(
+        "merge / RANGE (structurally absent)",
+        dialect,
+        PartitionMergeRequest(range_strategy, table=events, source="p1", target=split_into),
     )
 
     # retention: one DROP PARTITION per RANGE definition older than the cutoff.
     render(
         "retention / RANGE",
         dialect.suggest_partition_retention(
-            PartitionRequest.for_retention(
-                range_strategy, table="events", definitions=defs, cutoff=20
+            PartitionRetentionRequest(
+                range_strategy, table=events, definitions=defs, cutoff=20
             )
         ),
     )
@@ -157,28 +174,33 @@ def main():
     render(
         "retention / LIST (unsupported)",
         dialect.suggest_partition_retention(
-            PartitionRequest.for_retention(
-                PartitionStrategy.LIST, table="events", definitions=list_defs, cutoff=20
+            PartitionRetentionRequest(
+                PartitionStrategy.LIST, table=events, definitions=list_defs, cutoff=20
             )
         ),
     )
 
-    # Unsupported strategy on the lifecycle points -> explicit False tri-state.
-    # "WRONG" is a word the strategy vocabulary does not name, which is the case
-    # the dialect answers explicitly rather than rendering.
-    wrong_requests = {
-        "add": PartitionRequest.for_add("WRONG", table="events", definitions=new_def),
-        "drop": PartitionRequest.for_drop("WRONG", table="events", names=["p0"]),
-        "split": PartitionRequest.for_split(
-            "WRONG", table="events", source="p1", target=split_into
+    # Unknown strategy on a lifecycle point -> an explicit refusal with the
+    # operation's own alternatives. "WRONG" is a word the strategy vocabulary
+    # does not name, which is the case the dialect answers rather than renders.
+    render(
+        "add / unknown strategy",
+        dialect.suggest_partition_add(
+            PartitionAddRequest("WRONG", table=events, definitions=new_def)
         ),
-        "table_alter": PartitionRequest.for_table_alter("WRONG", table="events"),
-    }
-    for name, request in wrong_requests.items():
-        render(
-            f"{name} / unknown strategy",
-            getattr(dialect, f"suggest_partition_{name}")(request),
-        )
+    )
+    render(
+        "drop / unknown strategy",
+        dialect.suggest_partition_drop(
+            PartitionDropRequest("WRONG", table=events, names=["p0"])
+        ),
+    )
+    render(
+        "split / unknown strategy",
+        dialect.suggest_partition_split(
+            PartitionSplitRequest("WRONG", table=events, source="p1", target=split_into)
+        ),
+    )
 
 
 if __name__ == "__main__":

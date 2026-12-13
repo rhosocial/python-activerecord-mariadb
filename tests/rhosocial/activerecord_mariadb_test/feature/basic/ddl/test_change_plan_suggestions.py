@@ -35,7 +35,7 @@ from rhosocial.activerecord.backend.expression.types import IntegerType
 from rhosocial.activerecord.backend.suggestion import (
     ChangePointFallback,
     ColumnReorderSuggestion,
-    PartitionRequest,
+    PartitionRetentionRequest,
     PartitionSchemeChangeSuggestion,
     PartitionStrategy,
     TableConstraintChangeSuggestion,
@@ -813,7 +813,7 @@ def test_partition_retention_is_only_cutoff_driven():
     # Retention is cutoff-driven: without one the answer is a refusal, never
     # a blanket drop, and the refusal carries the fallback and the reason.
     answer = dialect.suggest_partition_retention(
-        PartitionRequest.for_retention(
+        PartitionRetentionRequest(
             PartitionStrategy.RANGE, table=None, definitions=(p0,), cutoff=None
         )
     )

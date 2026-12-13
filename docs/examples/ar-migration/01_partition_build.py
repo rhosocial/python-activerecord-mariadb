@@ -2,8 +2,9 @@
 """MariaDB AR migration example: offline dry-run of the partition BUILD suggestion.
 
 No database and no ``ctx.apply()`` are involved.  We construct a ``MariaDBDialect``
-with no connection, build an explicit ``PartitionRequest``, ask the dialect for
-its build suggestion, and print the SQL rendered by each expression's ``to_sql()``.
+with no connection, build an explicit ``PartitionBuildRequest``, ask the dialect
+for its build suggestion, and print the SQL rendered by each expression's
+``to_sql()``.
 
 MariaDB is one of the few backends with eight distinct ``PARTITION BY`` spellings;
 this script walks all eight, one subpartitioned build, and the explicit
@@ -18,9 +19,10 @@ from rhosocial.activerecord.backend.expression.statements import (
     PartitionDefinitionExpression,
 )
 from rhosocial.activerecord.backend.suggestion import (
-    PartitionRequest,
+    PartitionBuildRequest,
     PartitionStrategy,
     PartitionSubpartition,
+    SuggestionValueState,
 )
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
@@ -30,16 +32,20 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partitio
 
 
 def render(label, suggestion):
-    """Render a suggestion's expression tuple using only expr.to_sql()."""
+    """Render a suggestion's answer and every expression it carries."""
     print(f"\n=== {label} ===")
-    operations = suggestion.operations
-    if operations is False:
-        print("unsupported: operations is False (no SQL rendered)")
+    print(f"{suggestion.status.value} / {suggestion.state.value}")
+    for report in suggestion.property_reports:
+        if not report.honoured:
+            print(f"  {report.name.value}: {report.reason}")
+    if suggestion.alternatives:
+        print(
+            "  alternatives: "
+            + ", ".join(item.value for item in suggestion.alternatives)
+        )
+    if suggestion.state is not SuggestionValueState.VALUED:
         return
-    if operations is None:
-        print("nothing to do: operations is None")
-        return
-    for index, expr in enumerate(operations, 1):
+    for index, expr in enumerate(suggestion.operations, 1):
         sql, params = expr.to_sql()
         print(f"[{index}] {type(expr).__name__}")
         print(sql)
@@ -62,7 +68,7 @@ def main():
     render(
         "build / RANGE",
         dialect.suggest_partition_build(
-            PartitionRequest.for_build(
+            PartitionBuildRequest(
                 PartitionStrategy.RANGE, keys=["created_at"], definitions=range_defs
             )
         ),
@@ -70,7 +76,7 @@ def main():
     render(
         "build / RANGE COLUMNS",
         dialect.suggest_partition_build(
-            PartitionRequest.for_build(
+            PartitionBuildRequest(
                 PartitionStrategy.RANGE_COLUMNS, keys=["created_at"], definitions=range_defs
             )
         ),
@@ -88,7 +94,7 @@ def main():
     render(
         "build / LIST",
         dialect.suggest_partition_build(
-            PartitionRequest.for_build(
+            PartitionBuildRequest(
                 PartitionStrategy.LIST, keys=["region"], definitions=list_defs
             )
         ),
@@ -96,7 +102,7 @@ def main():
     render(
         "build / LIST COLUMNS",
         dialect.suggest_partition_build(
-            PartitionRequest.for_build(
+            PartitionBuildRequest(
                 PartitionStrategy.LIST_COLUMNS, keys=["region"], definitions=list_defs
             )
         ),
@@ -112,7 +118,7 @@ def main():
         render(
             f"build / {strategy}",
             dialect.suggest_partition_build(
-                PartitionRequest.for_build(strategy, keys=["id"], count=4)
+                PartitionBuildRequest(strategy, keys=["id"], count=4)
             ),
         )
 
@@ -123,7 +129,7 @@ def main():
     render(
         "build / RANGE subpartitioned",
         dialect.suggest_partition_build(
-            PartitionRequest.for_build(
+            PartitionBuildRequest(
                 PartitionStrategy.RANGE,
                 keys=["created_at"],
                 definitions=range_defs,
@@ -132,11 +138,11 @@ def main():
         ),
     )
 
-    # A HASH parent has no SUBPARTITION BY slot: explicit unsupported tri-state.
+    # A HASH parent has no SUBPARTITION BY slot: the answer is a refusal.
     render(
         "build / HASH subpartitioned (unsupported)",
         dialect.suggest_partition_build(
-            PartitionRequest.for_build(
+            PartitionBuildRequest(
                 PartitionStrategy.HASH,
                 keys=["id"],
                 count=4,
@@ -145,11 +151,11 @@ def main():
         ),
     )
 
-    # Unknown strategy: explicit unsupported tri-state, no expression and no SQL.
-    # The word is deliberately one the strategy vocabulary does not name.
+    # Unknown strategy: a refusal, no expression and no SQL. The word is
+    # deliberately one the strategy vocabulary does not name.
     render(
         "build / unknown strategy",
-        dialect.suggest_partition_build(PartitionRequest.for_build("NOT A STRATEGY")),
+        dialect.suggest_partition_build(PartitionBuildRequest("NOT A STRATEGY")),
     )
 
 

@@ -30,8 +30,8 @@ class MariaDBDropTableSuggestionMixin:
 
     def suggest_drop_table(self, request) -> DropTableSuggestion:
         # The partition table-drop adapter reuses this method with a
-        # PartitionRequest, so facts only DropTableRequest declares are read
-        # behind an isinstance branch.
+        # PartitionTableDropRequest, so facts only DropTableRequest declares
+        # are read behind an isinstance branch.
         table = request.table
         if isinstance(request, DropTableRequest):
             if_exists = request.if_exists

@@ -51,7 +51,9 @@ from ....expression import Column
 from ....expression.statements import PartitionDefinitionExpression
 from ....suggestion import (
     ChangePointFallback,
-    PartitionRequest,
+    PartitionAddRequest,
+    PartitionCoalesceRequest,
+    PartitionRetentionRequest,
     PartitionSchemeChangeSuggestion,
     PartitionStrategy,
 )
@@ -339,7 +341,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
                     ),
                 )
             retained = self.suggest_partition_retention(
-                PartitionRequest.for_retention(
+                PartitionRetentionRequest(
                     PartitionStrategy(word),
                     table=table,
                     definitions=old_definitions,
@@ -361,7 +363,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
             operations.extend(retained.operations)
         if added_definitions:
             added = self.suggest_partition_add(
-                PartitionRequest.for_add(
+                PartitionAddRequest(
                     PartitionStrategy(word), table=table, definitions=added_definitions
                 )
             )
@@ -402,7 +404,9 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
         ):
             delta = old_count - new_count
             altered = self.suggest_partition_coalesce(
-                PartitionRequest.for_coalesce(PartitionStrategy(word), table=table, count=delta)
+                PartitionCoalesceRequest(
+                    PartitionStrategy(word), table=table, count=delta
+                )
             )
             if not altered.is_actionable:
                 return refused(

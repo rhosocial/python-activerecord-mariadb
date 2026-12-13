@@ -40,35 +40,41 @@ Lifecycle expressions cover `ADD`, `DROP`, `TRUNCATE`, `REORGANIZE`,
 MariaDB exposes its partition capability through two backend mechanisms:
 
 1. **Backend suggestions** answer *how* each partition operation is spelled in
-   MariaDB.  The dialect implements all eight core partition lifecycle
-   suggestion protocols; each answer is a tuple of real expression nodes (or
-   an explicit `False`/`None` tri-state when the strategy is unsupported).
+   MariaDB.  One operation is one protocol, one method and one frozen value
+   class: the dialect implements the protocols it can answer and leaves the
+   rest structurally absent.  A value carries either a tuple of real
+   expression nodes, an explicit no-action answer, or a refusal whose
+   `alternatives` name other `PartitionOperation`s.
 2. **Introspection** answers *what* the server currently reports, via
    `information_schema.PARTITIONS` (the `MariaDBPartitionQuery` statement
    and the neutral `PartitionState` returned by
    `get_partition_state()`).
 
 ```python
-from rhosocial.activerecord.backend.suggestion import PartitionRequest
+from rhosocial.activerecord.backend.expression.objects import Table
+from rhosocial.activerecord.backend.suggestion import (
+    PartitionAddRequest,
+    PartitionStrategy,
+    resolve_partition_suggestion,
+)
 from rhosocial.activerecord.backend.suggestion.protocols import (
     PartitionAddSuggestionSupport,
 )
-from rhosocial.activerecord.backend.expression import Column
-from rhosocial.activerecord.backend.expression.statements import PartitionByRangeClause
-from rhosocial.activerecord.base.derivation import partition_suggestion_operations
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 
 dialect = MariaDBDialect()
 assert isinstance(dialect, PartitionAddSuggestionSupport)
-strategy = PartitionByRangeClause(dialect, [Column(dialect, "id")])
 
-# One explicit request carries every named field the suggestion may read:
-# `table`, `keys`, `definitions`, `names`, `source`, `target`, `cutoff`,
-# `count` and `mode`.  Build it with the intent constructor for the verb.
-request = PartitionRequest.for_add(
-    strategy, table="events", definitions=definitions
+# Each operation has its own request class carrying only the fields it reads.
+request = PartitionAddRequest(
+    PartitionStrategy.RANGE,
+    table=Table(dialect, "events"),
+    definitions=definitions,
 )
-operations = partition_suggestion_operations(dialect, "add", request)  # doctest: +SKIP
+resolution = resolve_partition_suggestion(dialect, request)  # doctest: +SKIP
+if resolution.implemented:
+    answer = resolution.answer  # PartitionAddSuggestion
+    operations = answer.operations_or_none()
 ```
 
 Planning, validation and retention policy belong to the application layer.
@@ -79,11 +85,12 @@ Like other DDL, partition statements are statement-level rather than
 transaction-level: MariaDB commits them implicitly.
 
 The request's vocabularies are core enums, not free strings: `strategy` is a
-`PartitionStrategy`, `mode` a `PartitionMode`, and every property named in
-`requested` (and in a report's `name`) a `PartitionProperty`. Each is a
-`str`-Enum, so a historical word still reads as its member. A refusal names
-the mechanism a caller still has in `alternatives` with a `PartitionFallback`
-kind; the prose that names the concrete path stays in `reason`.
+`PartitionStrategy`, every property named in `requested` (and in a report's
+`name`) a `PartitionProperty`, and a refusal's `alternatives` are
+`PartitionOperation` members. Each is a `str`-Enum, so a historical word still
+reads as its member. A value states its answer through `status` and `state`
+(`SuggestionAnswerStatus` / `SuggestionValueState`); the prose behind a
+property that could not be honoured stays in its `property_reports` entry.
 
 ## Table lifecycle plans: CREATE and DROP
 
@@ -160,12 +167,12 @@ capability, or a declaration the clause node cannot render — is an explicit
 
 ```python
 from rhosocial.activerecord.backend.suggestion import (
-    PartitionRequest,
+    PartitionBuildRequest,
     PartitionStrategy,
     PartitionSubpartition,
 )
 
-request = PartitionRequest.for_build(
+request = PartitionBuildRequest(
     PartitionStrategy.RANGE,
     keys=["created_at"],
     definitions=definitions,
