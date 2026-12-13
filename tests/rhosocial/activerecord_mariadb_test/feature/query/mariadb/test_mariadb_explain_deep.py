@@ -5,23 +5,26 @@ The shared testsuite contract only asserts that EXPLAIN *can run*. This file
 interprets what MariaDB actually returns, using the expression system for every
 constructed statement (no raw SQL, per the REV2 rule):
 
-* Construction level (no DB): the capability probes are version-gated at 10.6
-  for ANALYZE / FORMAT, and ``format_explain_statement`` renders
-  ``EXPLAIN [ANALYZE] [FORMAT=<TYPE>] ...`` with an equals sign (MariaDB's
-  spelling, unlike core's ``FORMAT <TYPE>``). ``TREE`` is MySQL-only and is
-  never advertised by this dialect. MariaDB's partition expression objects
-  render the ``PARTITION BY RANGE COLUMNS`` clause used for pruning.
-* Execution level (real DB in CI): the default tabular plan yields opaque dict
-  rows keyed by MariaDB's columns -- ``select_type`` / ``table`` / ``type`` /
+* Construction level (no DB): every EXPLAIN capability is a parameterless
+  switch, gated at 10.6 for ``ANALYZE`` / ``FORMAT=JSON`` / ``FORMAT=TRADITIONAL``
+  and answering False for ``TEXT``/``XML``/``YAML``/``TREE``. The formatter
+  renders ``EXPLAIN [ANALYZE] [FORMAT=<TYPE>] ...`` with an equals sign
+  (MariaDB's spelling, unlike core's ``FORMAT <TYPE>``), and raises for an
+  option MariaDB has no spelling for rather than dropping it.
+* Execution level (real DB in CI): the tabular plan yields opaque dict rows
+  keyed by MariaDB's columns -- ``select_type`` / ``table`` / ``type`` /
   ``key`` / ``Extra`` ... -- from which scan-vs-index evidence is read. The
   public ``Model.query().explain(...).aggregate()`` path is used throughout.
+  Because ``Model.query().explain()`` now resolves the dialect's JSON
+  recommendation on 10.6+, these tabular readers ask for
+  ``FORMAT=TRADITIONAL`` explicitly; below 10.6 there is no ``FORMAT`` clause
+  and the plain plan is already tabular.
 
 Two DB-level cases deliberately do **not** appear here:
 
-* ``EXPLAIN ANALYZE ...`` is emitted by the dialect renderer with the
-  PostgreSQL / MySQL-8 spelling, which MariaDB rejects with errno 1064; only
-  the capability gate and the rendered text are pinned (a backend limitation,
-  reported with this change).
+* ``ANALYZE ...`` is emitted by the dialect renderer for ``--analyze``; only
+  the capability gate and the rendered text are pinned here because profiling
+  executes the statement.
 * MariaDB's ``format_create_table_statement`` drops the ``partition=`` field of
   a ``CreateTableStatement``, so a partitioned table cannot be created through
   the expression system. Per the REV2 rule no hand-built DDL is substituted;
@@ -34,12 +37,13 @@ directory-owned scenario database and are gated by ``supports_*`` probes.
 from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
+from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from rhosocial.activerecord.backend.expression import (
     AllColumnsWildcard,
     Column,
     ComparisonPredicate,
     ExplainStatement,
-    Literal,
+    Parameter,
     QueryStatement,
 )
 from rhosocial.activerecord.backend.expression.objects import Table
@@ -49,12 +53,12 @@ from rhosocial.activerecord.backend.expression.statements import (
     ExplainFormat,
     ExplainOptions,
     ExplainType,
+    PartitionDefinitionExpression,
 )
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression import (
     MariaDBPartitionByRangeColumns,
-    MariaDBPartitionDefinition,
     MariaDBPartitionMaxValue,
     MariaDBPartitionValue,
 )
@@ -74,7 +78,7 @@ def _query(dialect: MariaDBDialect) -> QueryStatement:
         from_=NamedRelationRef(dialect, Table(dialect, "users")),
         where=WhereClause(
             dialect,
-            condition=ComparisonPredicate(dialect, "=", Column(dialect, "id"), Literal(dialect, 1)),
+            condition=ComparisonPredicate(dialect, "=", Column(dialect, "id"), Parameter(dialect, 1)),
         ),
     )
 
@@ -104,6 +108,19 @@ def _col(plan: List[Dict[str, Any]], name: str) -> List[Any]:
     return values
 
 
+def _tabular_options(dialect) -> Dict[str, Any]:
+    """Ask for the tabular plan where MariaDB can spell it.
+
+    ``Model.query().explain()`` resolves to ``FORMAT=JSON`` on 10.6+, so a
+    reader of the tabular columns must request ``TRADITIONAL`` explicitly.
+    Below 10.6 the grammar has no ``FORMAT`` clause; the plain plan already
+    has those columns.
+    """
+    if dialect.supports_explain_format_traditional():
+        return {"format": ExplainFormat.TRADITIONAL}
+    return {}
+
+
 @pytest.mark.mariadb
 class TestMariaDBExplainCapabilities:
     """Capability probes are pure version gates; no DB needed."""
@@ -121,22 +138,31 @@ class TestMariaDBExplainCapabilities:
         assert _dialect(version).supports_explain_analyze() is expected
 
     @pytest.mark.parametrize(
-        "fmt, expected",
+        "switch, expected_on_10_6",
         [
-            ("JSON", True),
-            ("TRADITIONAL", True),
-            ("json", True),
-            ("TREE", False),
-            ("XML", False),
+            ("supports_explain_format_json", True),
+            ("supports_explain_format_traditional", True),
+            ("supports_explain_format_text", True),
+            ("supports_explain_format_tree", False),
+            ("supports_explain_format_xml", False),
+            ("supports_explain_format_yaml", False),
+            # MariaDB's grammar has none of the option keywords below.
+            ("supports_explain_verbose", False),
+            ("supports_explain_costs", False),
+            ("supports_explain_buffers", False),
+            ("supports_explain_timing", False),
+            ("supports_explain_settings", False),
+            ("supports_explain_wal", False),
         ],
     )
-    def test_supports_explain_format_on_10_6(self, fmt, expected):
-        assert _dialect((10, 6, 0)).supports_explain_format(fmt) is expected
+    def test_support_switch_answers(self, switch, expected_on_10_6):
+        dialect = _dialect((10, 6, 0))
+        assert getattr(dialect, switch)() is expected_on_10_6
 
     def test_supports_explain_format_before_10_6(self):
         dialect = _dialect((10, 5, 4))
-        assert dialect.supports_explain_format("JSON") is False
-        assert dialect.supports_explain_format("TRADITIONAL") is False
+        assert dialect.supports_explain_format_json() is False
+        assert dialect.supports_explain_format_traditional() is False
         assert dialect.supports_explain_analyze() is False
 
     def test_explain_plan_and_partitioning_are_declared(self):
@@ -160,12 +186,12 @@ class TestMariaDBExplainRendering:
 
     def test_analyze_boolean_flag(self):
         sql, params = _render(ExplainOptions(analyze=True))
-        assert sql == f"EXPLAIN ANALYZE {_BASE_SQL}"
+        assert sql == f"ANALYZE {_BASE_SQL}"
         assert params == (1,)
 
     def test_analyze_via_type(self):
         sql, _ = _render(ExplainOptions(type=ExplainType.ANALYZE))
-        assert sql == f"EXPLAIN ANALYZE {_BASE_SQL}"
+        assert sql == f"ANALYZE {_BASE_SQL}"
 
     def test_format_uses_equals_sign(self):
         sql, _ = _render(ExplainOptions(format=ExplainFormat.JSON))
@@ -178,11 +204,18 @@ class TestMariaDBExplainRendering:
 
     def test_analyze_and_format_combined(self):
         sql, _ = _render(ExplainOptions(analyze=True, format=ExplainFormat.JSON))
-        assert sql == f"EXPLAIN ANALYZE FORMAT=JSON {_BASE_SQL}"
+        assert sql == f"ANALYZE FORMAT=JSON {_BASE_SQL}"
 
-    def test_costs_off_and_verbose_are_rendered(self):
-        sql, _ = _render(ExplainOptions(costs=False, verbose=True))
-        assert sql == f"EXPLAIN COSTS OFF VERBOSE {_BASE_SQL}"
+    def test_costs_off_is_refused_not_emitted(self):
+        # MariaDB has no COSTS option. Dropping it silently would answer a
+        # different question than the caller asked, so the formatter refuses.
+        with pytest.raises(UnsupportedFeatureError):
+            _render(ExplainOptions(costs=False))
+
+    def test_verbose_is_refused_not_emitted(self):
+        # MariaDB's spelling is EXTENDED; VERBOSE is not in its grammar.
+        with pytest.raises(UnsupportedFeatureError):
+            _render(ExplainOptions(verbose=True))
 
     def test_render_matches_dialect_formatter(self):
         dialect = _dialect()
@@ -194,13 +227,35 @@ class TestMariaDBExplainRendering:
         expr = ExplainStatement(dialect, statement=query, options=ExplainOptions())
         assert expr.to_sql() == dialect.format_explain_statement(expr)
 
-    def test_tree_format_is_not_advertised(self):
-        # The renderer emits whatever format the caller passes; TREE must be
-        # gated out by supports_explain_format() before it reaches the dialect.
-        dialect = _dialect()
-        assert dialect.supports_explain_format("TREE") is False
-        sql, _ = _render(ExplainOptions(format=ExplainFormat.TREE))
-        assert "FORMAT=TREE" in sql
+    @pytest.mark.parametrize(
+        "fmt",
+        [ExplainFormat.TREE, ExplainFormat.XML, ExplainFormat.YAML],
+    )
+    def test_formats_mariadb_does_not_accept_are_refused(self, fmt):
+        # The switch answers False and the formatter enforces the same answer.
+        with pytest.raises(UnsupportedFeatureError):
+            _render(ExplainOptions(format=fmt))
+
+    def test_analyze_below_10_6_is_refused(self):
+        with pytest.raises(UnsupportedFeatureError):
+            _render(ExplainOptions(analyze=True), version=(10, 5, 0))
+
+    def test_format_json_below_10_6_is_refused(self):
+        with pytest.raises(UnsupportedFeatureError):
+            _render(ExplainOptions(format=ExplainFormat.JSON), version=(10, 5, 0))
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            ExplainOptions(buffers=True),
+            ExplainOptions(timing=True, analyze=True),
+            ExplainOptions(settings=True),
+            ExplainOptions(wal=True),
+        ],
+    )
+    def test_options_without_a_mariadb_spelling_are_refused(self, options):
+        with pytest.raises(UnsupportedFeatureError):
+            _render(options)
 
 
 @pytest.mark.mariadb
@@ -218,13 +273,15 @@ class TestMariaDBPartitionClauseRendering:
             dialect,
             [Column(dialect, "created_at")],
             partitions=[
-                MariaDBPartitionDefinition(
-                    "p0", less_than=[MariaDBPartitionValue(dialect, "2024-01-01")]
+                PartitionDefinitionExpression(
+                    dialect, "p0", less_than=[MariaDBPartitionValue(dialect, "2024-01-01")]
                 ),
-                MariaDBPartitionDefinition(
-                    "p1", less_than=[MariaDBPartitionValue(dialect, "2025-01-01")]
+                PartitionDefinitionExpression(
+                    dialect, "p1", less_than=[MariaDBPartitionValue(dialect, "2025-01-01")]
                 ),
-                MariaDBPartitionDefinition("pmax", less_than=[MariaDBPartitionMaxValue(dialect)]),
+                PartitionDefinitionExpression(
+                    dialect, "pmax", less_than=[MariaDBPartitionMaxValue(dialect)]
+                ),
             ],
         )
         sql, params = clause.to_sql()
@@ -249,8 +306,8 @@ class TestMariaDBExplainDeepSync:
 
     def test_tabular_plan_shape(self, order_fixtures):
         User, _, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = User.query().explain(**_tabular_options(dialect)).aggregate()
         assert isinstance(plan, list) and plan, "EXPLAIN must return a non-empty plan"
         assert _cell(plan[0], "select_type") is not None, "expected MariaDB tabular columns"
         assert _cell(plan[0], "type") is not None, "expected the access-type column"
@@ -259,8 +316,8 @@ class TestMariaDBExplainDeepSync:
     def test_full_scan_on_unindexed_column(self, order_fixtures):
         """users.age has no index, so a range filter plans as a full scan."""
         User, _, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().where(User.c.age > 30).explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = User.query().where(User.c.age > 30).explain(**_tabular_options(dialect)).aggregate()
         types = [str(t).upper() for t in _col(plan, "type")]
         assert "ALL" in types, f"expected a full scan (type=ALL), got {types}"
 
@@ -271,10 +328,15 @@ class TestMariaDBExplainDeepSync:
         ``Impossible WHERE`` and reports no access type / key at all.
         """
         User, _, _ = order_fixtures
-        self._require_explain(User)
+        dialect = self._require_explain(User)
         user = User(username="explain_pk_user", email="explain_pk@example.com", age=30)
         user.save()
-        plan = User.query().where(User.c.id == user.id).explain().aggregate()
+        plan = (
+            User.query()
+            .where(User.c.id == user.id)
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         types = [str(t).upper() for t in _col(plan, "type")]
         assert any(t in ("CONST", "REF", "EQ_REF") for t in types), types
         keys = [str(k).upper() for k in _col(plan, "key")]
@@ -283,8 +345,13 @@ class TestMariaDBExplainDeepSync:
     def test_join_plan_references_both_tables(self, order_fixtures):
         """A two-table JOIN produces one plan row per table."""
         User, Order, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().join(Order, on=(User.c.id == Order.c.user_id)).explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = (
+            User.query()
+            .join(Order, on=(User.c.id == Order.c.user_id))
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         tables = [str(t).lower() for t in _col(plan, "table")]
         assert any("users" in t for t in tables), tables
         assert any("orders" in t for t in tables), tables
@@ -292,15 +359,15 @@ class TestMariaDBExplainDeepSync:
     def test_explain_last_call_wins(self, order_fixtures):
         """A later explain() overrides earlier options (last call wins)."""
         User, _, _ = order_fixtures
-        self._require_explain(User)
-        plan = User.query().explain(analyze=True).explain().aggregate()
+        dialect = self._require_explain(User)
+        plan = User.query().explain(analyze=True).explain(**_tabular_options(dialect)).aggregate()
         assert plan
-        assert _cell(plan[0], "select_type") is not None, "last plain explain -> tabular plan"
+        assert _cell(plan[0], "select_type") is not None, "last explain -> tabular plan"
 
     def test_format_json_when_supported(self, order_fixtures):
         User, _, _ = order_fixtures
         dialect = self._require_explain(User)
-        if not dialect.supports_explain_format("JSON"):
+        if not dialect.supports_explain_format_json():
             pytest.skip("MariaDB < 10.6 has no FORMAT=JSON")
         plan = User.query().explain(format=ExplainFormat.JSON).aggregate()
         assert isinstance(plan, list) and plan
@@ -321,8 +388,8 @@ class TestMariaDBExplainDeepAsync:
 
     async def test_tabular_plan_shape(self, async_order_fixtures):
         AsyncUser, _, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
-        plan = await AsyncUser.query().explain().aggregate()
+        dialect = self._require_explain(AsyncUser)
+        plan = await AsyncUser.query().explain(**_tabular_options(dialect)).aggregate()
         assert isinstance(plan, list) and plan
         assert _cell(plan[0], "select_type") is not None
         assert _cell(plan[0], "type") is not None
@@ -330,19 +397,29 @@ class TestMariaDBExplainDeepAsync:
 
     async def test_full_scan_on_unindexed_column(self, async_order_fixtures):
         AsyncUser, _, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
-        plan = await AsyncUser.query().where(AsyncUser.c.age > 30).explain().aggregate()
+        dialect = self._require_explain(AsyncUser)
+        plan = (
+            await AsyncUser.query()
+            .where(AsyncUser.c.age > 30)
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         types = [str(t).upper() for t in _col(plan, "type")]
         assert "ALL" in types, f"expected a full scan (type=ALL), got {types}"
 
     async def test_primary_key_lookup_uses_index(self, async_order_fixtures):
         AsyncUser, _, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
+        dialect = self._require_explain(AsyncUser)
         user = AsyncUser(
             username="explain_pk_user_async", email="explain_pk_async@example.com", age=30
         )
         await user.save()
-        plan = await AsyncUser.query().where(AsyncUser.c.id == user.id).explain().aggregate()
+        plan = (
+            await AsyncUser.query()
+            .where(AsyncUser.c.id == user.id)
+            .explain(**_tabular_options(dialect))
+            .aggregate()
+        )
         types = [str(t).upper() for t in _col(plan, "type")]
         assert any(t in ("CONST", "REF", "EQ_REF") for t in types), types
         keys = [str(k).upper() for k in _col(plan, "key")]
@@ -350,11 +427,11 @@ class TestMariaDBExplainDeepAsync:
 
     async def test_join_plan_references_both_tables(self, async_order_fixtures):
         AsyncUser, AsyncOrder, _ = async_order_fixtures
-        self._require_explain(AsyncUser)
+        dialect = self._require_explain(AsyncUser)
         plan = (
             await AsyncUser.query()
             .join(AsyncOrder, on=(AsyncUser.c.id == AsyncOrder.c.user_id))
-            .explain()
+            .explain(**_tabular_options(dialect))
             .aggregate()
         )
         tables = [str(t).lower() for t in _col(plan, "table")]

@@ -1,7 +1,7 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/status.py
 """MariaDB server-status SQL generation.
 
-The formatters the :mod:`..expression.status` nodes delegate to. Every query is
+The formatters the :mod:`..expression.introspection.status` nodes delegate to. Every query is
 a tree of core expression nodes -- projections, a join, a where clause, an
 ordering -- so what the query *asks* is a structure; only the spellings MariaDB
 owns (the ``@@`` sigil, the catalogue's own relation names) are written here.
@@ -10,7 +10,7 @@ owns (the ``@@`` sigil, the catalogue's own relation names) are written here.
 from typing import Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
-    from ..expression.status import (
+    from ..expression.introspection.status import (
         MariaDBDatabaseListQuery,
         MariaDBSessionInfoQuery,
         MariaDBStorageSizeQuery,
@@ -22,6 +22,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class MariaDBStatusDialectMixin:
     """Formatters for the MariaDB server-status expression nodes."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     # ------------------------------------------------------------------ #
     # The catalogue readers
@@ -38,7 +40,7 @@ class MariaDBStatusDialectMixin:
         from rhosocial.activerecord.backend.expression import (
             Column,
             InPredicate,
-            Literal,
+            Parameter,
             LogicalPredicate,
         )
 
@@ -48,7 +50,7 @@ class MariaDBStatusDialectMixin:
             self,
             "NOT",
             InPredicate(
-                self, Column(self, "TABLE_SCHEMA"), Literal(self, SYSTEM_SCHEMAS, inline=True)
+                self, Column(self, "TABLE_SCHEMA"), Parameter(self, SYSTEM_SCHEMAS, inline=True)
             ),
         )
 
@@ -130,7 +132,7 @@ class MariaDBStatusDialectMixin:
             GroupByHavingClause,
             JoinClause,
             JoinType,
-            Literal,
+            Parameter,
             NamedRelationRef,
             OrderByClause,
             QueryStatement,
@@ -150,9 +152,9 @@ class MariaDBStatusDialectMixin:
                                 self,
                                 "eq",
                                 Column(self, "table_type", table="t"),
-                                Literal(self, table_type, inline=True),
+                                Parameter(self, table_type, inline=True),
                             ),
-                            Literal(self, 1, inline=True),
+                            Parameter(self, 1, inline=True),
                         )
                     ],
                 ),
@@ -242,7 +244,7 @@ class MariaDBStatusDialectMixin:
             QueryStatement,
         )
 
-        from ..expression.status import MariaDBSystemVariableExpression
+        from ..expression.introspection.status import MariaDBSystemVariableExpression
 
         query = QueryStatement(
             self,

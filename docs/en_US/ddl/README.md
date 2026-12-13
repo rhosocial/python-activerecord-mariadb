@@ -72,6 +72,21 @@ describes what one statement did, not something that can be rolled back with
 the surrounding transaction. See
 [Transaction Support](../transaction_support/README.md).
 
+## Table lifecycle plans
+
+`suggest_create_table(CreateTableRequest(...))` and
+`suggest_drop_table(DropTableRequest(...))` return an ordered plan in addition
+to the flat statements: `steps` (role plus optional SQL and target),
+`failure_policy`, `advisories`, `alternatives`/`reason`, and for DROP the
+per-sequence `sequence_dispositions`. MariaDB inlines indexes, comments,
+foreign keys and partitioning in CREATE TABLE, so the table is one step; a
+sequence-backed key adds a `generated_key_object` prelude, and an external
+sequence adds a `sequence` step after the table (10.3+). Because DDL
+autocommits, a multi-step chain is `stop_and_report` with the
+non-transactional advisories, but it is still executable. Details and the
+CREATE/DROP ordering are in
+[MariaDB Partitioning](../mariadb_specific_features/partition.md#table-lifecycle-plans-create-and-drop).
+
 ## Runnable example
 
 [`examples/chapter_04_ddl/ddl.py`](../../examples/chapter_04_ddl/ddl.py) creates

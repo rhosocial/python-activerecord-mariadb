@@ -1,0 +1,1 @@
+{"kind":"mariadb_partition_query","params":{"schema":"x","table_name":"x","include_stats":true}}

@@ -4,7 +4,6 @@
 Provides shared non-I/O methods for both sync and async MariaDB backends.
 """
 import logging
-from datetime import date, datetime, time
 import mariadb
 from rhosocial.activerecord.backend.errors import (
     ConnectionError,
@@ -16,13 +15,13 @@ from rhosocial.activerecord.backend.errors import (
     QueryError,
     attach_diagnostics,
 )
-from decimal import Decimal
-from enum import Enum
-from typing import Dict, List, Optional, Tuple, Type, TYPE_CHECKING
-from uuid import UUID
+from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from rhosocial.activerecord.backend.type_adapter import SQLTypeAdapter
 from rhosocial.activerecord.backend.result import QueryResult
+
+from ..suggestion.data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
+from ..suggestion.specific_data_adapter_suggestion import MariaDBSpecificDataAdapterSuggestionMixin
 
 if TYPE_CHECKING:
     from ..dialect import MariaDBDialect
@@ -46,9 +45,27 @@ MARIADB_VERSION_BOUNDARIES = {
     'INTERSECT_EXCEPT': (10, 3, 0),
     'SEQUENCE': (10, 3, 0),
     'SYSTEM_VERSIONING': (10, 3, 0),
+    # Each statement has its own RETURNING threshold, measured on the live
+    # 10.2-13.1 grid: DELETE accepts the clause from 10.2, INSERT from 10.5,
+    # and UPDATE only from 13.0 (see ``RETURNING_UPDATE``). Reading one key
+    # for all three would either refuse DELETE on 10.2-10.4 or admit INSERT
+    # on the same servers.
+    'RETURNING_DELETE': (10, 2, 0),
     'RETURNING': (10, 5, 0),
     'EXPLAIN_FORMAT': (10, 6, 0),
     'INSTEAD_OF_TRIGGER': (10, 4, 0),
+    # ``CREATE TRIGGER IF NOT EXISTS`` and ``CREATE VIEW IF NOT EXISTS``
+    # arrived together in 10.1.4, the release whose notes say "Consistent
+    # support for IF EXISTS, IF NOT EXISTS, and OR REPLACE clauses was added
+    # to: ... CREATE INDEX and DROP INDEX ... CREATE TRIGGER and DROP TRIGGER"
+    # (https://mariadb.com/docs/release-notes/community-server/old-releases/10.1/10.1.4.md,
+    # MDEV-7284 / MDEV-7286). The 10.0.15 grammar has no slot for either:
+    # ``trigger_tail`` goes straight from ``remember_name`` to ``sp_name``,
+    # and the view rule is ``view_suid VIEW_SYM table_ident``. Verified live
+    # on 10.2.44 through 13.1.1: both spellings are accepted, and a sentinel
+    # inserted between the clause and the name is rejected with errno 1064.
+    'TRIGGER_IF_NOT_EXISTS': (10, 1, 4),
+    'VIEW_IF_NOT_EXISTS': (10, 1, 4),
     # The two FOR UPDATE wait modifiers do not travel together on MariaDB,
     # so they get separate keys -- core's own ``supports_for_update_nowait``
     # docstring spells out why a shared probe would have to be answered
@@ -75,6 +92,32 @@ MARIADB_VERSION_BOUNDARIES = {
     'GRANT_OR_REPLACE': (10, 1, 4),
     'GRANT_IF_EXISTS': (10, 1, 4),
     'CHECK_CONSTRAINT': (10, 2, 1),
+    # ``ALTER TABLE ... DROP CONSTRAINT`` first appears in the ALTER TABLE
+    # grammar in 10.2.1: 10.2.0 and every 10.1 version have no such rule, so
+    # below that floor the statement does not exist to format. The rule arrives
+    # already carrying ``opt_if_exists_table_element``, which is why the
+    # statement probe and the ``IF EXISTS`` qualifier probe read the same
+    # boundary. Verified live on 10.2.44 through 13.1.1: the IF EXISTS spelling
+    # is accepted for an absent constraint (warning 1091) while the bare
+    # spelling of the same absent name is rejected with errno 1091.
+    #
+    # A version below 10.2.1 is not without the *capability*: the 10.0.15
+    # grammar already has ``DROP FOREIGN KEY``, ``DROP PRIMARY KEY`` and
+    # ``DROP INDEX`` / ``DROP KEY``. It has no ``DROP CONSTRAINT``, and CHECK
+    # constraints do not exist before 10.2.1 either, so the old spellings cover
+    # every constraint kind that exists on those releases.
+    'DROP_CONSTRAINT': (10, 2, 1),
+    # Multiple triggers for one timing/event and the FOLLOWS/PRECEDES clauses
+    # that order them arrived in the same release. The 10.2.3 release notes
+    # List "Multiple triggers per table (MDEV-6112)" and "The FOLLOWS/PRECEDES
+    # clauses have been added to CREATE TRIGGER"; the 10.2.3 ``sql_trigger.cc``
+    # carries the ordering walk over the trigger chain, and 10.0.15's grammar
+    # has no ``FOLLOWS_SYM`` / ``PRECEDES_SYM`` tokens at all. Verified live:
+    # 10.2.44 accepts three BEFORE INSERT triggers on one table, fires all
+    # three, and reports ACTION_ORDER 1/2/3 in ``information_schema.TRIGGERS``.
+    # https://mariadb.com/docs/release-notes/community-server/old-releases/10.2/10.2.3.md
+    'TRIGGER_ORDER': (10, 2, 3),
+    'MULTIPLE_TRIGGERS_PER_TIMING': (10, 2, 3),
     # --- 10.7 (UUID data type) ---
     # https://mariadb.com/docs/server/reference/data-types/string-data-types/uuid-data-type
     'UUID': (10, 7, 0),
@@ -124,8 +167,12 @@ CONNECT_FAILURE_ERROR_CODES = frozenset({2002, 2003, 2048})
 
 #: Message fallbacks, only consulted when neither the class nor the code has
 #: settled the category. Kept together so a wording change is one edit.
+#: "connection lost" covers the async connector's "Connection lost during
+#: read", which carries no usable errno yet is exactly the transient loss a
+#: caller recovers from with ping(reconnect=True).
 LOST_CONNECTION_MESSAGE_PATTERNS = (
     "lost connection",
+    "connection lost",
     "server has gone away",
     "gone away",
     "broken pipe",
@@ -192,7 +239,10 @@ def _outcome_from_message(error_msg: str):
     return None
 
 
-class MariaDBBackendMixin:
+class MariaDBBackendMixin(
+    MariaDBDataAdapterSuggestionMixin,
+    MariaDBSpecificDataAdapterSuggestionMixin,
+):
     """MariaDB backend common functionality.
 
     Provides shared non-I/O methods for both sync and async MariaDB backends.
@@ -217,6 +267,7 @@ class MariaDBBackendMixin:
             MariaDBDecimalAdapter,
             MariaDBEnumAdapter,
             MariaDBGeometryAdapter,
+            MariaDBIPAddressAdapter,
             MariaDBJSONAdapter,
             MariaDBMacAddressAdapter,
             MariaDBRangeAdapter,
@@ -237,6 +288,7 @@ class MariaDBBackendMixin:
             # Neutral adapters are keyed by their neutral Python type, so they
             # cannot shadow the JSON/date/... adapters above.
             MariaDBGeometryAdapter(),
+            MariaDBIPAddressAdapter(),
             MariaDBJSONAdapter(),
             MariaDBMacAddressAdapter(),
             MariaDBRangeAdapter(),
@@ -272,59 +324,6 @@ class MariaDBBackendMixin:
         """Check if manual commit is required for this database."""
         return not getattr(self.config, 'autocommit', False)
 
-    def get_default_adapter_suggestions(self) -> Dict[Type, Tuple[SQLTypeAdapter, Type]]:
-        """Provide default type adapter suggestions for MariaDB.
-
-        The framework defaults
-        (:meth:`TypeAdaptionMixin.get_default_adapter_suggestions`) are the
-        base; MariaDB merges its own pairs on top, including the neutral
-        families it carries as TEXT/BLOB text.
-        """
-        from rhosocial.activerecord.backend.adapters import (
-            BitString,
-            Geometry,
-            MacAddress,
-            Multirange,
-            Range,
-            Vector,
-        )
-        from rhosocial.activerecord.backend.base.type_adaption import (
-            merge_adapter_suggestions,
-        )
-
-        base = super().get_default_adapter_suggestions()
-
-        type_mappings = [
-            (bool, int),
-            (datetime, str),
-            (date, str),
-            (time, str),
-            (Decimal, float),
-            (UUID, str),
-            (dict, str),
-            (list, str),
-            (Enum, str),
-            (set, str),
-            (frozenset, str),
-            # Neutral families: MariaDB carries them as TEXT/BLOB text.
-            (Geometry, str),
-            (Vector, str),
-            (BitString, str),
-            (Range, str),
-            (Multirange, str),
-            (MacAddress, str),
-        ]
-
-        suggestions = merge_adapter_suggestions(base, type_mappings, self.adapter_registry)
-        for py_type, db_type in type_mappings:
-            if py_type not in suggestions:
-                self.log(
-                    logging.DEBUG,
-                    f"No adapter found for ({py_type.__name__}, {db_type.__name__}). "
-                    "Suggestion will not be provided for this type.",
-                )
-        return suggestions
-
     def get_type_adapters(self) -> List["SQLTypeAdapter"]:
         """Return the adapter instances this backend provides.
 
@@ -349,12 +348,12 @@ class MariaDBBackendMixin:
         cached = getattr(self, "_liveness_probe_sql", None)
         if cached is None:
             from rhosocial.activerecord.backend.expression import (
-                Literal,
+                Parameter,
                 QueryStatement,
             )
 
             cached = QueryStatement(
-                self.dialect, select=[Literal(self.dialect, 1, inline=True)]
+                self.dialect, select=[Parameter(self.dialect, 1, inline=True)]
             ).to_sql()
             self._liveness_probe_sql = cached
         return cached

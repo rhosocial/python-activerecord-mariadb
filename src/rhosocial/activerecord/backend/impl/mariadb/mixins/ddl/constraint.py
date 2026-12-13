@@ -1,17 +1,25 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/ddl/constraint.py
 """MariaDB ALTER TABLE DROP CONSTRAINT qualifier formatting."""
 
-from typing import Tuple
+from typing import Tuple, cast
+
+from ..backend import MARIADB_VERSION_BOUNDARIES
 
 
 class MariaDBAlterConstraintModifierMixin:
     """MariaDB ``DROP CONSTRAINT [IF EXISTS]`` formatting.
 
     MariaDB supports ``DROP CONSTRAINT IF EXISTS`` for named UNIQUE,
-    FOREIGN KEY, and CHECK constraints since 10.0.2. The special
-    ``DROP PRIMARY KEY`` form never takes ``IF EXISTS`` (MariaDB has a
-    separate ``DROP PRIMARY KEY`` clause), so that path is preserved and
-    emits the bare form even when ``if_exists=True``.
+    FOREIGN KEY, and CHECK constraints from 10.2.1, the release that
+    introduced ``DROP CONSTRAINT`` itself together with the ``IF EXISTS``
+    qualifier. Before 10.2.1 the older per-kind spellings carry the same
+    capability -- ``DROP FOREIGN KEY``, ``DROP PRIMARY KEY`` and ``DROP
+    INDEX`` / ``DROP KEY`` all exist in the 10.0.15 grammar; CHECK
+    constraints are absent too, so there is nothing the older spellings
+    cannot reach. The special ``DROP PRIMARY KEY`` form never takes
+    ``IF EXISTS`` (MariaDB has a separate ``DROP PRIMARY KEY`` clause), so
+    that path is preserved and emits the bare form even when
+    ``if_exists=True``.
 
     Measured on **13.1.1** (scenario ``mariadb_131rc``, TLSv1.2)::
 
@@ -70,34 +78,101 @@ class MariaDBAlterConstraintModifierMixin:
     NOT ENFORCED`` (and only for CHECK -- a FOREIGN KEY answers 3941 there).
     MariaDB accepts neither. A value copied between the two backends would be
     wrong in both directions.
+
+    **A declaration is not a by-kind drop here.** Core's
+    ``DropTableConstraintAction`` may carry the constraint's *declaration*
+    instead of a name, which lets a dialect spell the drop by kind. MariaDB
+    does not advertise that: ``supports_drop_constraint_by_kind()`` is
+    inherited ``False``, because the kind spellings this mixin keeps
+    (``DROP PRIMARY KEY``, and the pre-10.2.1 ``DROP FOREIGN KEY`` / ``DROP
+    INDEX`` capability) are internal to it and a declaration cannot decide
+    between them -- a primary key symbol is not in the name space. A
+    declaration-only action is therefore refused by feature name
+    (``UnsupportedFeatureError`` naming ``DROP CONSTRAINT by kind``). An
+    action carrying both addresses renders by the **name** only when the
+    declaration carries that same name -- an unequal or unnamed declaration is
+    an **ambiguous address** and is refused, never resolved by preference.
+
+    The addressing rule is core's, not restated here: this formatter calls
+    ``ConstraintMixin._resolve_drop_constraint_address`` first and spells
+    only the answer ``"name"``. A kind answer (a subclass that advertises
+    ``supports_drop_constraint_by_kind()``) has no name to render here, so it
+    raises ``NotImplementedError`` naming the override requirement instead of
+    inventing a spelling.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_drop_constraint_if_exists(self) -> bool:
-        """``DROP CONSTRAINT IF EXISTS`` is supported since MariaDB 10.0.2.
+        """``DROP CONSTRAINT IF EXISTS`` is supported from MariaDB 10.2.1.
+
+        The qualifier shares ``MARIADB_VERSION_BOUNDARIES['DROP_CONSTRAINT']``
+        with the statement itself: the whole ``DROP CONSTRAINT`` clause
+        arrives in 10.2.1 already carrying ``IF EXISTS``, so there is no
+        version that has the statement without the qualifier. 10.2.0 and every
+        10.1 version have no ``DROP CONSTRAINT`` rule at all.
 
         Exception: ``DROP PRIMARY KEY`` does not accept ``IF EXISTS``.
 
-        Measured on **13.1.1**, and re-measured on 10.2.44 / 10.4.34 / 10.5.29 /
-        12.0.2 / 12.1.2 / 13.1.1: the form is accepted on all six, **including
-        for a constraint that does not exist**, where it is a silent no-op
-        (against ``1091`` without ``IF EXISTS``). Every measured MariaDB
-        therefore accepts it, and none of the six is where the 10.0.2 floor
-        would show up.
+        Verified live on 10.2.44 / 10.4.34 / 10.5.29 / 10.6.28 / 10.11.19 /
+        11.4.13 / 12.0.2 / 13.1.1: the form is accepted on all eight,
+        **including for a constraint that does not exist**, where it is a
+        silent no-op (warning 1091; the bare spelling of the same absent name
+        is errno 1091).
 
         This is the shape MySQL has no answer for at all -- see the class
         docstring.
         """
-        return True
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['DROP_CONSTRAINT'])
 
-    def format_drop_table_constraint_action(self, action) -> Tuple[str, tuple]:
-        name = action.constraint_name
+    def format_drop_table_constraint_action(self, expr) -> Tuple[str, tuple]:
+        from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+
+        # The addressing decision is core's, made once for every backend by
+        # ``_resolve_drop_constraint_address``: name-only is an address, a
+        # declaration-only action is a kind address (refused by feature name
+        # here, because ``supports_drop_constraint_by_kind()`` is inherited
+        # ``False`` and stays that way -- the kind spellings this mixin keeps
+        # are its internals, not a service it offers), a declaration
+        # accompanying a name only confirms that name, and an unequal or
+        # unnamed declaration is an ambiguous address refused by feature name.
+        # Neither address keeps core's ValueError, and a non-TableConstraint
+        # declaration its TypeError -- this override used to restate these
+        # checks locally, which let it drift from the name-only formatter core
+        # applies to every other backend.
+        address = self._resolve_drop_constraint_address(expr)
+        if address != "name":
+            # Reachable only when a subclass advertises
+            # ``supports_drop_constraint_by_kind()``; the resolver returned a
+            # kind address, and this formatter has no kind spelling to render.
+            raise NotImplementedError(
+                f"{self.name} advertises supports_drop_constraint_by_kind() "
+                f"but does not override format_drop_table_constraint_action; "
+                f"a declaration-only drop has no name to render."
+            )
+        name = cast(str, expr.constraint_name)
         # MariaDB PRIMARY KEY goes through DROP PRIMARY KEY (no IF EXISTS).
         if name.upper() == "PRIMARY":
             return "DROP PRIMARY KEY", ()
-        if getattr(action, "if_exists", None) is True:
+        if not self.supports_drop_constraint():
+            raise UnsupportedFeatureError(
+                self.name,
+                "ALTER TABLE DROP CONSTRAINT",
+                "DROP CONSTRAINT requires MariaDB 10.2.1 or later. Earlier "
+                "releases spell it by kind: DROP FOREIGN KEY for a foreign "
+                "key, DROP PRIMARY KEY for the primary key, and "
+                "DROP INDEX / DROP KEY for an index."
+            )
+        if getattr(expr, "if_exists", None) is True:
+            if not self.supports_drop_constraint_if_exists():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "DROP CONSTRAINT IF EXISTS",
+                    "DROP CONSTRAINT IF EXISTS requires MariaDB 10.2.1 or later."
+                )
             result = f"DROP CONSTRAINT IF EXISTS {self.format_identifier(name)}"
         else:
             result = f"DROP CONSTRAINT {self.format_identifier(name)}"
-        if getattr(action, "cascade", None):
+        if getattr(expr, "cascade", None):
             result += " CASCADE"
         return result, ()

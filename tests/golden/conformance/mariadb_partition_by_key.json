@@ -1,0 +1,1 @@
+{"kind":"mariadb_partition_by_key","params":{"keys":[],"partitions_count":null,"linear":false}}

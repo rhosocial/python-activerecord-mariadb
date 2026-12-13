@@ -10,10 +10,12 @@ HASH, KEY, and their LINEAR variants.
 
 ```python
 from rhosocial.activerecord.backend.expression import Column
-from rhosocial.activerecord.backend.impl.mariadb.expression.partition import (
+from rhosocial.activerecord.backend.expression.statements import PartitionDefinitionExpression
+from rhosocial.activerecord.backend.impl.mariadb.expression.operators.partition import (
     MariaDBAddPartitionExpression,
+)
+from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
     MariaDBPartitionByRange,
-    MariaDBPartitionDefinition,
     MariaDBPartitionValue,
 )
 from rhosocial.activerecord.backend.expression.objects import Table
@@ -22,7 +24,9 @@ expression = MariaDBPartitionByRange(
     dialect,
     [Column(dialect, "created_at")],
     partitions=[
-        MariaDBPartitionDefinition("p2026", less_than=[MariaDBPartitionValue(dialect, "2027-01-01")]),
+        PartitionDefinitionExpression(
+            dialect, "p2026", less_than=[MariaDBPartitionValue(dialect, "2027-01-01")]
+        ),
     ],
 )
 ```
@@ -31,58 +35,113 @@ Lifecycle expressions cover `ADD`, `DROP`, `TRUNCATE`, `REORGANIZE`,
 `EXCHANGE`, `REMOVE PARTITIONING`, `COALESCE`, and the `ANALYZE` / `CHECK` /
 `OPTIMIZE` / `REBUILD` / `REPAIR` maintenance spells.
 
-## Backend-Level Maintenance
+## Suggestions and Introspection
 
-`MariaDBPartitionMaintenance` turns a caller-owned plan into the three
-operations an application needs: add missing partitions, report the partition
-tree, and drop partitions older than a cutoff.  It carries no table names,
-calendar vocabulary, or retention defaults.
+MariaDB exposes its partition capability through two backend mechanisms:
+
+1. **Backend suggestions** answer *how* each partition operation is spelled in
+   MariaDB.  The dialect implements all eight core partition lifecycle
+   suggestion protocols; each answer is a tuple of real expression nodes (or
+   an explicit `False`/`None` tri-state when the strategy is unsupported).
+2. **Introspection** answers *what* the server currently reports, via
+   `information_schema.PARTITIONS` (the `MariaDBPartitionQuery` statement
+   and the neutral `PartitionState` returned by
+   `get_partition_state()`).
 
 ```python
+from rhosocial.activerecord.backend.suggestion import PartitionRequest
+from rhosocial.activerecord.backend.suggestion.protocols import (
+    PartitionAddSuggestionSupport,
+)
 from rhosocial.activerecord.backend.expression import Column
-from rhosocial.activerecord.backend.impl.mariadb.expression.partition import (
-    MariaDBPartitionDefinition, MariaDBPartitionValue,
-)
-from rhosocial.activerecord.backend.impl.mariadb.partition_maintenance import (
-    MariaDBPartitionMaintenance, MariaDBPartitionPlan,
-)
+from rhosocial.activerecord.backend.expression.statements import PartitionByRangeClause
+from rhosocial.activerecord.base.derivation import partition_suggestion_operations
+from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 
-plan = MariaDBPartitionPlan(
-    "orders",
-    (
-        MariaDBPartitionDefinition("p2026_01", less_than=[MariaDBPartitionValue(dialect, "2026-02-01")]),
-        MariaDBPartitionDefinition("p2026_02", less_than=[MariaDBPartitionValue(dialect, "2026-03-01")]),
-    ),
-)
-maintenance = MariaDBPartitionMaintenance(backend)
+dialect = MariaDBDialect()
+assert isinstance(dialect, PartitionAddSuggestionSupport)
+strategy = PartitionByRangeClause(dialect, [Column(dialect, "id")])
 
-report = maintenance.ensure(plan)                 # add what is missing
-report = maintenance.list("orders", plan=plan)    # tree + missing + orphans
-report = maintenance.validate(plan)               # method/boundary findings
-report = maintenance.drop_before(plan, cutoff, dry_run=True)
+# One explicit request carries every named field the suggestion may read:
+# `table`, `keys`, `definitions`, `names`, `source`, `target`, `cutoff`,
+# `count` and `mode`.  Build it with the intent constructor for the verb.
+request = PartitionRequest.for_add(
+    strategy, table="events", definitions=definitions
+)
+operations = partition_suggestion_operations(dialect, "add", request)  # doctest: +SKIP
 ```
 
-Planning rules are reported rather than hidden:
+Planning, validation and retention policy belong to the application layer.
+The backend only supplies the MariaDB statement for each operation, so there
+is no backend-specific report, executor or maintenance type to import.
 
-- a definition above the current RANGE maximum is appended with
-  `ADD PARTITION`;
-- a definition in a gap below the maximum reorganises the following partition
-  with `REORGANIZE PARTITION ... INTO (missing definitions, that partition)`;
-- a definition that must land before an existing `MAXVALUE` partition
-  reorganises that `MAXVALUE` partition the same way;
-- an existing partition the plan does not name, boundary or method drift, and
-  a subpartitioned reorganisation target are reported in `skipped` with the
-  reason the DDL is unsafe;
-- `validate` compares `PARTITION_NAME`, `PARTITION_METHOD` and
-  `PARTITION_DESCRIPTION`, filling `missing`, `orphans` and `issues`;
-- `drop_before` treats a partition whose upper bound equals the cutoff as
-  expired (`<=`) and never drops the last partition of a table;
-- `drop_before` is a dry run unless `dry_run=False` is passed.
+Like other DDL, partition statements are statement-level rather than
+transaction-level: MariaDB commits them implicitly.
 
-`ensure`, `validate` and `drop_before` are statement-level, not
-transaction-level: MariaDB partition DDL implicitly commits.  A report
-describes what one statement did.  `AsyncMariaDBPartitionMaintenance` offers
-the same methods with `await`.
+The request's vocabularies are core enums, not free strings: `strategy` is a
+`PartitionStrategy`, `mode` a `PartitionMode`, and every property named in
+`requested` (and in a report's `name`) a `PartitionProperty`. Each is a
+`str`-Enum, so a historical word still reads as its member. A refusal names
+the mechanism a caller still has in `alternatives` with a `PartitionFallback`
+kind; the prose that names the concrete path stays in `reason`.
+
+## Table lifecycle plans: CREATE and DROP
+
+`suggest_create_table(CreateTableRequest(...))` and
+`suggest_drop_table(DropTableRequest(...))` return an ordered plan alongside
+the flat statement chain:
+
+| Field | Meaning |
+|-------|---------|
+| `steps` | Ordered `TableStep`s: a `role` (`TableStepRole`), an optional `statement` (real expression, or `None` when the consumer materialises the role) and an optional `target` naming the object addressed |
+| `failure_policy` | `atomic` only where DDL joins the transaction; `stop_and_report` for a multi-step chain that cannot roll back; `single_statement` for one step |
+| `advisories` | `non_transactional_chain`, `external_interference`, `no_success_guarantee` -- warnings, never a refusal |
+| `alternatives` / `reason` | Where a refusal or limit points instead |
+| `sequence_dispositions` | Per named sequence: `dropped_with_table`, `kept` or `external_owner` |
+| `transactional_ddl` | MariaDB's answer is always `False`: DDL commits implicitly |
+
+MariaDB inlines indexes, comments, foreign keys and the partition clause in
+CREATE TABLE, so the declaration itself is one `table` step: there is no
+`partition_child` step and foreign keys are last inside the statement, not a
+`constraint` step after it. A bare table reference keeps the historical
+answer: `steps` is empty and the flat `statements` chain is the whole answer;
+`inline` is the stronger claim that the plan is exactly one `table` step.
+What MariaDB does add is the generated-key prelude:
+when a column's key comes from a `SEQUENCE` (10.3+), the plan starts with a
+`generated_key_object` step before the table. The caller names the sequence,
+so the step's statement is `None` until it does; `suggest_generated_key`
+returns the plan (`create=True`, `owned_by`) that names it. `AUTO_INCREMENT`
+needs no pre-step.
+
+DROP TABLE is the reverse order: `dependent_constraint` steps for inbound
+foreign keys (each an `ALTER TABLE ... DROP CONSTRAINT` where the version has
+the grammar; before 10.2.1 the step keeps its target but carries no SQL),
+then `table`, then `sequence` steps for sequences the caller marked external.
+`DROP SEQUENCE` exists from 10.3, so below that the sequence step is named
+without a statement the server would reject. `sequence_dispositions` says what
+the engine does with each sequence: MariaDB does **not** drop a table-owned
+sequence with the table, so an owned sequence is `kept` (it needs its own
+drop), and an external one is `external_owner`.
+
+DDL autocommits, so a multi-step chain is `stop_and_report` with all three
+advisories: it is still returned and still executable, but a later failure
+leaves the earlier steps applied.
+
+```python
+from rhosocial.activerecord.backend.suggestion import DropTableRequest
+
+answer = dialect.suggest_drop_table(
+    DropTableRequest(
+        table=Table(dialect, "orders"),
+        inbound_foreign_keys=("order_items.order_id",),
+        owned_sequences=("orders_id_seq",),
+        external_sequences=("orders_audit_seq",),
+    )
+)
+# [roles] dependent_constraint, table, sequence
+# [policy] stop_and_report; advisories include NON_TRANSACTIONAL_CHAIN
+# [dispositions] orders_id_seq: kept, orders_audit_seq: external_owner
+```
 
 ## Subpartitioning
 
@@ -90,9 +149,38 @@ MariaDB supports subpartitioning only with `HASH` and `KEY` (and their
 `LINEAR` variants).  `SUBPARTITION BY RANGE` or `LIST` raises
 `UnsupportedFeatureError` instead of being silently downgraded.
 
+A build request may carry the same declaration as a `PartitionSubpartition`
+(`strategy`, `keys`, `count`, `definitions`); the build suggestion then appends
+the backend's own `SUBPARTITION BY` clause to the parent clause. MariaDB's
+grammar only accepts one after a `RANGE`/`LIST` (or `RANGE COLUMNS`/`LIST
+COLUMNS`) parent, and only on a server that reports subpartitioning, so a
+subpartition asked for anywhere else — a `HASH`/`KEY` parent, a withdrawn
+capability, or a declaration the clause node cannot render — is an explicit
+`False` with a reason rather than a statement the server would reject.
+
 ```python
-from rhosocial.activerecord.backend.impl.mariadb.expression.partition import (
-    MariaDBSubpartitionClause, MariaDBSubpartitionStrategy,
+from rhosocial.activerecord.backend.suggestion import (
+    PartitionRequest,
+    PartitionStrategy,
+    PartitionSubpartition,
+)
+
+request = PartitionRequest.for_build(
+    PartitionStrategy.RANGE,
+    keys=["created_at"],
+    definitions=definitions,
+    subpartition=PartitionSubpartition(
+        strategy=PartitionStrategy.HASH,
+        keys=["tenant_id"],
+        count=2,
+    ),
+)
+```
+
+```python
+from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
+    MariaDBSubpartitionClause,
+    MariaDBSubpartitionStrategy,
 )
 
 subpartition_by = MariaDBSubpartitionClause(
@@ -103,5 +191,7 @@ subpartition_by = MariaDBSubpartitionClause(
 )
 ```
 
-A partition definition may carry explicit `subpartition_definitions`; those
-names override the template for that parent partition.
+A partition definition may carry explicit `subpartitions`
+(`SubpartitionDefinitionExpression` nodes); those names override the template
+for that parent partition. Storage options travel in the definition's `options`
+(`PartitionOptionsExpression`) field.

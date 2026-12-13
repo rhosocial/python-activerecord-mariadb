@@ -14,6 +14,8 @@ from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeature
 from rhosocial.activerecord.backend.expression.statements.ddl_alter import (
     AddColumnAction,
     AlterTableStatement,
+    ChangeColumnAction,
+    RenameColumnAction,
 )
 from rhosocial.activerecord.backend.expression.statements.ddl_table import ColumnDefinition
 from rhosocial.activerecord.backend.expression.statements.ddl_function import (
@@ -26,10 +28,10 @@ from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression import (
     MariaDBAlterTableExpression,
 )
-from rhosocial.activerecord.backend.impl.mariadb.expression.rename_index import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.statements.rename_index import (
     MariaDBRenameIndexStatement,
 )
-from rhosocial.activerecord.backend.impl.mariadb.expression.admin import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.statements.admin import (
     AccountSpec,
     GrantPrivilege,
     MariaDBAlterUserStatement,
@@ -46,18 +48,18 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.admin import (
     FlushOption,
     KillTarget,
 )
-from rhosocial.activerecord.backend.impl.mariadb.expression.maintenance import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.statements.maintenance import (
     MariaDBTableMaintenanceStatement,
     TableMaintenanceOperation,
 )
-from rhosocial.activerecord.backend.impl.mariadb.expression.routine import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.statements.routine import (
     MariaDBCallStatement,
     MariaDBCreateFunctionStatement,
     MariaDBCreateProcedureStatement,
     MariaDBDropFunctionStatement,
     MariaDBDropProcedureStatement,
 )
-from rhosocial.activerecord.backend.impl.mariadb.expression.rename_table import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.statements.rename_table import (
     MariaDBRenameTableStatement,
 )
 from rhosocial.activerecord.backend.expression.objects import (
@@ -221,7 +223,7 @@ class TestMariaDBAlterTableStatement:
     def test_basic_alter(self):
         dialect = _dialect((10, 6, 0))
         expr = AlterTableStatement(
-            dialect, Table(dialect, 'users'), [self._add_column_action(dialect)]
+            dialect, Table(dialect, 'users'), self._add_column_action(dialect)
         )
         sql, params = expr.to_sql()
         assert 'ALTER TABLE `users`' in sql
@@ -230,7 +232,7 @@ class TestMariaDBAlterTableStatement:
     def test_alter_if_exists(self):
         dialect = _dialect((10, 6, 0))
         expr = MariaDBAlterTableExpression(
-            dialect, Table(dialect, 'users'), [self._add_column_action(dialect)],
+            dialect, Table(dialect, 'users'), self._add_column_action(dialect),
             if_exists=True,
         )
         sql, params = expr.to_sql()
@@ -241,7 +243,7 @@ class TestMariaDBAlterTableStatement:
         dialect = _dialect((10, 4, 0))
         assert dialect.supports_alter_table_if_exists() is False
         expr = MariaDBAlterTableExpression(
-            dialect, Table(dialect, 'users'), [self._add_column_action(dialect)],
+            dialect, Table(dialect, 'users'), self._add_column_action(dialect),
             if_exists=True,
         )
         with pytest.raises(UnsupportedFeatureError):
@@ -250,7 +252,7 @@ class TestMariaDBAlterTableStatement:
     def test_alter_wait(self):
         dialect = _dialect((10, 6, 0))
         expr = MariaDBAlterTableExpression(
-            dialect, Table(dialect, 'users'), [self._add_column_action(dialect)],
+            dialect, Table(dialect, 'users'), self._add_column_action(dialect),
             wait=4,
         )
         sql, params = expr.to_sql()
@@ -260,7 +262,7 @@ class TestMariaDBAlterTableStatement:
     def test_alter_if_exists_nowait(self):
         dialect = _dialect((10, 6, 0))
         expr = MariaDBAlterTableExpression(
-            dialect, Table(dialect, 'users'), [self._add_column_action(dialect)],
+            dialect, Table(dialect, 'users'), self._add_column_action(dialect),
             if_exists=True, nowait=True,
         )
         sql, params = expr.to_sql()
@@ -292,6 +294,48 @@ class TestMariaDBRenameIndex:
         )
         with pytest.raises(UnsupportedFeatureError):
             expr.to_sql()
+
+
+class TestMariaDBRenameColumn:
+    """RENAME COLUMN is a 10.5.2 spelling; older servers use CHANGE COLUMN.
+
+    The probe used to inherit core's unconditional ``True``, so a 10.5.1
+    dialect advertised a statement its grammar does not have. These tests pin
+    the version gate and the two spellings it selects between.
+    """
+
+    def test_probe_is_gated_on_10_5_2(self):
+        assert _dialect((10, 4, 34)).supports_rename_column() is False
+        assert _dialect((10, 5, 1)).supports_rename_column() is False
+        assert _dialect((10, 5, 2)).supports_rename_column() is True
+        assert _dialect((11, 4, 0)).supports_rename_column() is True
+
+    def test_unadapted_dialect_does_not_claim_it(self):
+        """A dialect that cannot name its version must not claim the feature."""
+        assert MariaDBDialect().supports_rename_column() is False
+
+    def test_rename_column_renders_on_10_5_2(self):
+        dialect = _dialect((10, 5, 2))
+        action = RenameColumnAction(dialect, 'email', 'contact_email')
+        sql, params = action.to_sql()
+        assert sql == 'RENAME COLUMN `email` TO `contact_email`'
+        assert params == ()
+
+    def test_rename_column_is_refused_on_10_5_1(self):
+        dialect = _dialect((10, 5, 1))
+        with pytest.raises(UnsupportedFeatureError, match='RENAME COLUMN'):
+            RenameColumnAction(dialect, 'email', 'contact_email').to_sql()
+
+    def test_change_column_is_the_older_spelling(self):
+        dialect = _dialect((10, 5, 1))
+        action = ChangeColumnAction(
+            dialect=dialect,
+            old_name='email',
+            column=ColumnDefinition(dialect, 'contact_email', TextType(dialect)),
+        )
+        sql, params = action.to_sql()
+        assert sql == 'CHANGE COLUMN `email` `contact_email` TEXT'
+        assert params == ()
 
 
 class TestMariaDBTableMaintenance:

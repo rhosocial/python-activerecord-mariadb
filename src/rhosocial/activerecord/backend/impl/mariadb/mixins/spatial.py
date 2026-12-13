@@ -4,9 +4,17 @@
 MariaDB supports spatial data types with the same syntax as MySQL.
 Available in MyISAM, Aria, and InnoDB (MariaDB 10.0+).
 """
-from typing import Optional, Tuple, Union
+from typing import Optional, Tuple, Union, TYPE_CHECKING
 
 from rhosocial.activerecord.backend.expression.objects import Index, Table
+
+if TYPE_CHECKING:
+    from ..expression.functions.spatial import (
+        MariaDBSTContainsExpression,
+        MariaDBSTDistanceExpression,
+        MariaDBSTGeomFromTextExpression,
+        MariaDBSTWithinExpression,
+    )
 
 
 class MariaDBSpatialMixin:
@@ -28,22 +36,8 @@ class MariaDBSpatialMixin:
     - SPATIAL indexes: MariaDB 10.0+ (InnoDB)
     - GeoJSON support: MariaDB 10.2.3+
     """
-
-    def supports_spatial_type(self, type_name: str) -> bool:
-        """Check if specific spatial type is supported.
-
-        Args:
-            type_name: Name of the spatial type.
-
-        Returns:
-            True if the type is valid.
-        """
-        valid_types = {
-            'GEOMETRY', 'POINT', 'LINESTRING', 'POLYGON',
-            'MULTIPOINT', 'MULTILINESTRING', 'MULTIPOLYGON',
-            'GEOMETRYCOLLECTION'
-        }
-        return type_name.upper() in valid_types
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_spatial_index(self) -> bool:
         """Whether SPATIAL indexes are supported.
@@ -85,21 +79,6 @@ class MariaDBSpatialMixin:
         """Whether GEOMETRYCOLLECTION is supported."""
         return True
 
-    def format_spatial_literal(
-        self,
-        wkt: str,
-        srid: Optional[int] = None
-    ) -> Tuple[str, tuple]:
-        """Format spatial literal from WKT (Well-Known Text).
-
-        Args:
-            wkt: Well-Known Text representation.
-            srid: Optional Spatial Reference System Identifier.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        return self._format_spatial_literal_parts(wkt, srid)
 
     def _format_spatial_literal_parts(
         self, wkt: str, srid: Optional[int] = None
@@ -109,14 +88,14 @@ class MariaDBSpatialMixin:
             return f"ST_GeomFromText({self.p()}, {self.p()})", (wkt, srid)
         return f"ST_GeomFromText({self.p()})", (wkt,)
 
-    def format_st_geom_from_text_expression(self, expr) -> Tuple[str, tuple]:
+    def format_st_geom_from_text_expression(self, expr: "MariaDBSTGeomFromTextExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBSTGeomFromTextExpression` node."""
         sql, params = self._format_spatial_literal_parts(expr.wkt, None)
         if expr.alias:
             sql = f"{sql} AS {self.format_identifier(expr.alias)}"
         return sql, params
 
-    def format_st_geom_from_wkb(
+    def _format_st_geom_from_wkb_parts(
         self,
         wkb: bytes,
         srid: Optional[int] = None
@@ -134,7 +113,7 @@ class MariaDBSpatialMixin:
             return f"ST_GeomFromWKB({self.p()}, {self.p()})", (wkb, srid)
         return f"ST_GeomFromWKB({self.p()})", (wkb,)
 
-    def format_st_as_text(self, geom: str) -> Tuple[str, tuple]:
+    def render_st_as_text(self, expr: str) -> Tuple[str, tuple]:
         """Format ST_AsText function.
 
         Args:
@@ -143,9 +122,9 @@ class MariaDBSpatialMixin:
         Returns:
             Tuple of (SQL string, parameters tuple).
         """
-        return f"ST_AsText({geom})", ()
+        return f"ST_AsText({expr})", ()
 
-    def format_st_as_geojson(self, geom: str) -> Tuple[str, tuple]:
+    def render_st_as_geojson(self, expr: str) -> Tuple[str, tuple]:
         """Format ST_AsGeoJSON function.
 
         MariaDB 10.2.3+ supports ST_AsGeoJSON.
@@ -166,16 +145,16 @@ class MariaDBSpatialMixin:
                 "GeoJSON functions",
                 "GeoJSON functions require MariaDB 10.2.3 or later."
             )
-        return f"ST_AsGeoJSON({geom})", ()
+        return f"ST_AsGeoJSON({expr})", ()
 
-    def format_st_distance_expression(self, expr) -> Tuple[str, tuple]:
+    def format_st_distance_expression(self, expr: "MariaDBSTDistanceExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBSTDistanceExpression` node."""
         sql = f"ST_Distance({expr.geom1}, {expr.geom2})"
         if expr.alias:
             sql = f"{sql} AS {self.format_identifier(expr.alias)}"
         return sql, ()
 
-    def format_st_distance_sphere(
+    def _format_st_distance_sphere_parts(
         self,
         geom1: str,
         geom2: str
@@ -193,21 +172,21 @@ class MariaDBSpatialMixin:
         """
         return f"ST_Distance_Sphere({geom1}, {geom2})", ()
 
-    def format_st_within_expression(self, expr) -> Tuple[str, tuple]:
+    def format_st_within_expression(self, expr: "MariaDBSTWithinExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBSTWithinExpression` node."""
         sql = f"ST_Within({expr.geom1}, {expr.geom2})"
         if expr.alias:
             sql = f"{sql} AS {self.format_identifier(expr.alias)}"
         return sql, ()
 
-    def format_st_contains_expression(self, expr) -> Tuple[str, tuple]:
+    def format_st_contains_expression(self, expr: "MariaDBSTContainsExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBSTContainsExpression` node."""
         sql = f"ST_Contains({expr.geom1}, {expr.geom2})"
         if expr.alias:
             sql = f"{sql} AS {self.format_identifier(expr.alias)}"
         return sql, ()
 
-    def format_st_intersects(
+    def _format_st_intersects_parts(
         self,
         geom1: str,
         geom2: str
@@ -223,7 +202,7 @@ class MariaDBSpatialMixin:
         """
         return f"ST_Intersects({geom1}, {geom2})", ()
 
-    def format_create_spatial_index(
+    def _format_create_spatial_index_parts(
         self,
         index_name: Union[Index, str],
         table_name: Union[Table, str],

@@ -12,7 +12,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from support.rich_env import no_rich
+
 from rhosocial.activerecord.backend.impl.mariadb.cli import named_expression as mod
+
+# These cases read printed output, so they belong to the no-rich run.
+pytestmark = no_rich
 
 _SHARED = "rhosocial.activerecord.backend.named_expression.cli"
 _DIALECT = "rhosocial.activerecord.backend.impl.mariadb.dialect.MariaDBDialect"

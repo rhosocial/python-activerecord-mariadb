@@ -8,6 +8,8 @@ class MariaDBSetOperationMixin:
 
     INTERSECT and EXCEPT are supported since MariaDB 10.3.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_union(self) -> bool:
         """``UNION`` is accepted on every MariaDB release, including the

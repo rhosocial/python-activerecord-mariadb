@@ -34,6 +34,11 @@ from rhosocial.activerecord.backend.impl.mariadb.introspection.status_types impo
     MariaDBServerOverview,
 )
 
+from support.rich_env import no_rich
+
+# The assertions below read printed text, so they belong to the no-rich run.
+pytestmark = no_rich
+
 
 def _args(**overrides):
     values = dict(

@@ -12,7 +12,7 @@ MariaDB version-specific features:
 - INTERSECT/EXCEPT (since 10.3)
 - SEQUENCE (since 10.3)
 - System-versioned tables (since 10.3)
-- RETURNING clause (since 10.5)
+- RETURNING clause (DELETE since 10.2, INSERT/REPLACE since 10.5, UPDATE since 13.0)
 - JSON functions (since 10.2.3)
 - JSON arrow operators (since 10.2.7)
 - EXPLAIN FORMAT (since 10.6)
@@ -21,53 +21,6 @@ MariaDB version-specific features:
 from typing import Dict, Optional, Tuple, TYPE_CHECKING
 
 from rhosocial.activerecord.backend.dialect.base import SQLDialectBase
-from rhosocial.activerecord.backend.dialect.protocols import (
-    # Named-object protocols: how each kind of catalogue entry is spelled.
-    # MariaDB's spelling is core's default -- `catalog`.`name` -- so none of
-    # these needs a method of its own here.
-    TableObjectSupport,
-    ViewObjectSupport,
-    IndexObjectSupport,
-    SequenceObjectSupport,
-    TriggerObjectSupport,
-    RoutineObjectSupport,
-    TypeObjectSupport,
-    NamespaceSupport,
-    CollationSupport,
-    CTESupport,
-    WindowFunctionSupport,
-    ReturningSupport,
-    SetOperationSupport,
-    UpsertSupport,
-    ExplainSupport,
-    JoinSupport,
-    WildcardSupport,
-    ILIKESupport,
-    FilterClauseSupport,
-    AdvancedGroupingSupport,
-    ArraySupport,
-    LateralJoinSupport,
-    MergeSupport,
-    TemporalTableSupport,
-    QualifyClauseSupport,
-    OrderedSetAggregationSupport,
-    GraphSupport,
-    # DDL Protocols (non-overlapping with MariaDB-specific)
-    TruncateSupport,
-    ConstraintSupport,
-    IntrospectionSupport,
-    TransactionControlSupport,
-    TransactionalDDLSupport,
-    GeneratedColumnSupport,
-    # One protocol per mechanism: MariaDB accepts the parameterless
-    # AUTO_INCREMENT marker and refuses the parameterised standard identity
-    # clause, so both interfaces are declared and the probes carry the answer.
-    AutoIncrementColumnSupport,
-    IdentityColumnSupport,
-    # Additional Protocols
-    SQLFunctionSupport,
-    DataTypeSupport,
-)
 from rhosocial.activerecord.backend.dialect.mixins import (
     CollationMixin,
     CTEMixin,
@@ -90,15 +43,22 @@ from rhosocial.activerecord.backend.dialect.mixins import (
     RelationSourceMixin,
     # DDL Mixins
     TableMixin,
+    # Core split the constraint-side formatters (including
+    # ``format_alter_constraint_action``, required by ``AlterConstraintAction``)
+    # out of ``DDLColumnMixin`` into this standalone mixin. Compose it so the
+    # dialect keeps satisfying the constraint protocols it declares; MariaDB's
+    # own probes are declared on this class earlier in the MRO and still win.
+    ConstraintMixin,
     TruncateMixin,
     SchemaMixin,
     IndexMixin,
     TriggerMixin,
     GeneratedColumnMixin,
+    DatabaseAssignedColumnMixin,
     # The formatters for the two identity mechanisms; MariaDB's own answers
     # for their probes live on MariaDBGeneratedColumnMixin, which precedes
     # these in the MRO.
-    AutoIncrementMixin,
+    AutoIncrementColumnMixin,
     IdentityColumnMixin,
     ViewMixin,
     FunctionMixin,
@@ -110,10 +70,15 @@ from rhosocial.activerecord.backend.dialect.mixins import (
     DQLMixin,
     DMLMixin,
     DDLColumnMixin,
+    # The two members ColumnAttributeSupport gained in core no longer come
+    # from DDLColumnMixin; compose core's standalone mixin so the dialect keeps
+    # satisfying the protocol it claims.
+    ColumnAttributeMixin,
     UserDefinedTypeMixin,
     DomainMixin,
     TransactionControlMixin,
     PartitionMixin,
+    SubpartitionMaintenanceMixin,
     # TRIM/LPAD/RPAD/REPEAT are nodes with default formatters, and MariaDB
     # spells all four natively -- ``TRIM([BOTH|LEADING|TRAILING] [chars] FROM
     # str)``, ``LPAD``/``RPAD(str, len, padstr)`` and ``REPEAT(str, n)`` -- so
@@ -126,18 +91,16 @@ from rhosocial.activerecord.backend.dialect.mixins import (
     # object, placed ahead of NamespaceMixin so that C3 keeps the per-kind
     # formatter in front of the shared namespace prefix. MariaDB's spelling
     # differs from none of them, so none of them is overridden here.
-    TableNameMixin,
-    ViewNameMixin,
-    MaterializedViewNameMixin,
-    ForeignTableNameMixin,
-    IndexNameMixin,
-    SequenceNameMixin,
-    TriggerNameMixin,
-    FunctionNameMixin,
-    ProcedureNameMixin,
-    TypeNameMixin,
-    DomainNameMixin,
-    SynonymNameMixin,
+    TableObjectMixin,
+    ViewObjectMixin,
+    MaterializedViewObjectMixin,
+    ForeignTableObjectMixin,
+    IndexObjectMixin,
+    SequenceObjectMixin,
+    TriggerObjectMixin,
+    RoutineObjectMixin,
+    TypeObjectMixin,
+    SynonymObjectMixin,
     SchemaNameMixin,
     DatabaseNameMixin,
     PropertyGraphNameMixin,
@@ -162,13 +125,14 @@ from .mixins import (
     MariaDBSetTypeMixin,
     MariaDBModifyColumnMixin,
     MariaDBPartitionMixin,
-    MariaDBDataTypeSuggestionsMixin,
+    MariaDBPartitionMaintenanceMixin,
     MariaDBTypeSupportMixin,
     MariaDBAlterColumnModifierMixin,
     MariaDBAlterConstraintModifierMixin,
     MariaDBRenameTableMixin,
     MariaDBTruncateMixin,
     MariaDBAlterTableMixin,
+    MariaDBAlterTableOptionsMixin,
     MariaDBMaintenanceMixin,
     MariaDBRoutineMixin,
     MariaDBAdminMixin,
@@ -186,6 +150,8 @@ from .mixins import (
     MariaDBGroupingMixin,
     MariaDBJoinMixin,
     MariaDBArrayMixin,
+    MariaDBStringOpsMixin,
+    MariaDBTrimMixin,
     MariaDBDDLColumnMixin,
     MariaDBViewMixin,
     MariaDBGeneratedColumnMixin,
@@ -193,36 +159,52 @@ from .mixins import (
     MariaDBNamespaceMixin,
     MariaDBColumnTypeMixin,
     MariaDBLiteralValueMixin,
-    MariaDBIntegerAutoIncrementColumnSuggestionMixin,
+)
+# Import MariaDB-specific backend suggestions (separate namespace: no core
+# mixin may shadow these answers; their base positions are unchanged).
+from .suggestion import (
+    MariaDBBatchLimitsSuggestionMixin,
+    MariaDBColumnReorderSuggestionMixin,
+    MariaDBCreateTableLayoutSuggestionMixin,
+    MariaDBCreateTableSuggestionMixin,
+    MariaDBDropTableSuggestionMixin,
+    MariaDBAlterTableSuggestionMixin,
+    MariaDBDataTypeSuggestionsMixin,
+    MariaDBDMLReturningSuggestionMixin,
+    MariaDBExplainFormatSuggestionMixin,
+    MariaDBGeneratedKeySuggestionMixin,
+    MariaDBIndexSuggestionMixin,
+    MariaDBPartitionAddSuggestionMixin,
+    MariaDBPartitionAnalyzeSuggestionMixin,
+    MariaDBPartitionAttachSuggestionMixin,
+    MariaDBPartitionBuildSuggestionMixin,
+    MariaDBPartitionCheckSuggestionMixin,
+    MariaDBPartitionCoalesceSuggestionMixin,
+    MariaDBPartitionDetachSuggestionMixin,
+    MariaDBPartitionDropSuggestionMixin,
+    MariaDBPartitionExchangeSuggestionMixin,
+    MariaDBPartitionMoveSuggestionMixin,
+    MariaDBPartitionOptimizeSuggestionMixin,
+    MariaDBPartitionRebuildSuggestionMixin,
+    MariaDBPartitionRemovePartitioningSuggestionMixin,
+    MariaDBPartitionRepairSuggestionMixin,
+    MariaDBPartitionRetentionSuggestionMixin,
+    MariaDBPartitionSchemeChangeSuggestionMixin,
+    MariaDBPartitionSplitSuggestionMixin,
+    MariaDBPartitionSubMergeSuggestionMixin,
+    MariaDBPartitionSubSplitSuggestionMixin,
+    MariaDBPartitionTableDropSuggestionMixin,
+    MariaDBPartitionTruncateSuggestionMixin,
+    MariaDBStringConcatenationSuggestionMixin,
+    MariaDBStorageEngineSuggestionMixin,
+    MariaDBSubstituteTypeSuggestionMixin,
+    MariaDBTableConstraintChangeSuggestionMixin,
+    MariaDBTableIndexChangeSuggestionMixin,
+    MariaDBTableReshapeSuggestionMixin,
+    MariaDBTextEncodingSuggestionMixin,
 )
 from .reserved_words import reserved_words_for_version
 from .show.dialect import MariaDBShowDialectMixin
-
-# Import MariaDB-specific protocols
-from .protocols import (
-    MariaDBDMLOperationSupport,
-    MariaDBTriggerSupport,
-    MariaDBTableSupport,
-    MariaDBSetTypeSupport,
-    MariaDBJSONFunctionSupport,
-    MariaDBSpatialSupport,
-    MariaDBFullTextSearchSupport,
-    MariaDBLockingSupport,
-    MariaDBModifyColumnSupport,
-    MariaDBSequenceSupport,
-    MariaDBReturningSupport,
-    MariaDBIntersectExceptSupport,
-    MariaDBSystemVersioningSupport,
-    MariaDBWindowFunctionSupport,
-    MariaDBCTESupport,
-    MariaDBPartitionSupport,
-    MariaDBRenameTableSupport,
-    MariaDBAlterTableSupport,
-    MariaDBMaintenanceSupport,
-    MariaDBRoutineSupport,
-    MariaDBAdminSupport,
-    MariaDBTypeSupport,
-)
 
 if TYPE_CHECKING:
     from rhosocial.activerecord.backend.expression.statements import (
@@ -230,9 +212,79 @@ if TYPE_CHECKING:
     )
 
 
+def _escape_identifier(identifier: str) -> str:
+    """Double the backticks inside a declared identifier atom."""
+    return identifier.replace('`', '``')
+
+
+def _last_word(text: str) -> str:
+    """The final whitespace-delimited word of *text*, read by character scan."""
+    end = len(text)
+    while end and text[end - 1].isspace():
+        end -= 1
+    start = end
+    while start and not text[start - 1].isspace():
+        start -= 1
+    return text[start:end]
+
+
 class MariaDBDialect(
-    # Backend suggestion first: no core mixin may shadow its answer.
-    MariaDBIntegerAutoIncrementColumnSuggestionMixin,
+    # Backend suggestions first: no core mixin may shadow their answers. The
+    # batch-limit answer comes first: it is the ceiling bulk operations read
+    # before splitting anything, and it is a value answer with no core mixin
+    # behind it. The insert-return answer follows with the other suggestion
+    # mixins, ahead of every core mixin. Each partition suggestion point is its
+    # own mixin; they all share one base, listed last among them so C3
+    # linearisation stays unambiguous. The four change-plan points join the same
+    # group: they answer from frozen decision points and may call the partition
+    # suggestions below for their own chains.
+    MariaDBBatchLimitsSuggestionMixin,
+    MariaDBDMLReturningSuggestionMixin,
+    MariaDBColumnReorderSuggestionMixin,
+    MariaDBTableConstraintChangeSuggestionMixin,
+    MariaDBTableIndexChangeSuggestionMixin,
+    MariaDBPartitionBuildSuggestionMixin,
+    MariaDBPartitionAddSuggestionMixin,
+    MariaDBPartitionDropSuggestionMixin,
+    MariaDBPartitionTruncateSuggestionMixin,
+    MariaDBPartitionDetachSuggestionMixin,
+    MariaDBPartitionAttachSuggestionMixin,
+    MariaDBPartitionExchangeSuggestionMixin,
+    MariaDBPartitionSplitSuggestionMixin,
+    MariaDBPartitionCoalesceSuggestionMixin,
+    MariaDBPartitionRemovePartitioningSuggestionMixin,
+    MariaDBPartitionMoveSuggestionMixin,
+    MariaDBPartitionAnalyzeSuggestionMixin,
+    MariaDBPartitionCheckSuggestionMixin,
+    MariaDBPartitionOptimizeSuggestionMixin,
+    MariaDBPartitionRebuildSuggestionMixin,
+    MariaDBPartitionRepairSuggestionMixin,
+    MariaDBPartitionRetentionSuggestionMixin,
+    MariaDBPartitionTableDropSuggestionMixin,
+    MariaDBPartitionSubSplitSuggestionMixin,
+    MariaDBPartitionSubMergeSuggestionMixin,
+    MariaDBPartitionSchemeChangeSuggestionMixin,
+    MariaDBCreateTableSuggestionMixin,
+    MariaDBDropTableSuggestionMixin,
+    MariaDBAlterTableSuggestionMixin,
+    MariaDBTableReshapeSuggestionMixin,
+    MariaDBCreateTableLayoutSuggestionMixin,
+    MariaDBGeneratedKeySuggestionMixin,
+    # MariaDB's concatenation spelling. Core's format_concatenation_operation
+    # consults suggest_concatenation_function(); without this mixin the dialect
+    # raises AttributeError instead of rendering CONCAT(a, b).
+    MariaDBStringConcatenationSuggestionMixin,
+    # Charset/collation and storage engine answers. Both are plain value
+    # answers read through core's suggestion protocols, and both validate the
+    # words they return against the dialect's own whitelists.
+    MariaDBTextEncodingSuggestionMixin,
+    MariaDBStorageEngineSuggestionMixin,
+    # The two recommendation values the EXPLAIN and index layers read:
+    # MariaDB's machine-readable plan format, and the types its ``USING``
+    # clause accepts. Both are plain value answers.
+    MariaDBExplainFormatSuggestionMixin,
+    MariaDBIndexSuggestionMixin,
+    MariaDBSubstituteTypeSuggestionMixin,
     # The bases below come in bundles: a backend mixin, then the core bundle
     # it stands in for. The backend's answer has to come first -- a mixin
     # placed after the class it overrides never wins -- so a new mixin goes
@@ -261,18 +313,16 @@ class MariaDBDialect(
     # by core's `SchemaMixin`: MariaDB's `CREATE SCHEMA` is a synonym for
     # `CREATE DATABASE` rather than a second namespace layer, so the DDL
     # switch answers False too.
-    TableNameMixin,
-    ViewNameMixin,
-    MaterializedViewNameMixin,
-    ForeignTableNameMixin,
-    IndexNameMixin,
-    SequenceNameMixin,
-    TriggerNameMixin,
-    FunctionNameMixin,
-    ProcedureNameMixin,
-    TypeNameMixin,
-    DomainNameMixin,
-    SynonymNameMixin,
+    TableObjectMixin,
+    ViewObjectMixin,
+    MaterializedViewObjectMixin,
+    ForeignTableObjectMixin,
+    IndexObjectMixin,
+    SequenceObjectMixin,
+    TriggerObjectMixin,
+    RoutineObjectMixin,
+    TypeObjectMixin,
+    SynonymObjectMixin,
     SchemaNameMixin,
     DatabaseNameMixin,
     PropertyGraphNameMixin,
@@ -299,18 +349,21 @@ class MariaDBDialect(
     MariaDBSetTypeMixin,
     MariaDBModifyColumnMixin,
     MariaDBPartitionMixin,
+    MariaDBPartitionMaintenanceMixin,
     MariaDBDataTypeSuggestionsMixin,
     MariaDBTypeSupportMixin,
     # The column-side type table — which column class each common Python
-    # type means on this server. It derives from core's `ColumnTypeMixin`, so
-    # it belongs with the MariaDB mixins that own an answer rather than in the
-    # group of core mixins that only supply a fallback: core's copy must never
-    # sit in the MRO ahead of this one.
+    # type means on this server. It is standalone (core deleted ColumnTypeMixin
+    # in favour of the suggest_column_types protocol), so it belongs with the
+    # MariaDB mixins that own an answer rather than in the group of core mixins
+    # that only supply a fallback: core's copy must never sit in the MRO ahead
+    # of this one.
     MariaDBColumnTypeMixin,
     MariaDBAlterColumnModifierMixin,
     MariaDBAlterConstraintModifierMixin,
     MariaDBRenameTableMixin,
     MariaDBAlterTableMixin,
+    MariaDBAlterTableOptionsMixin,
     MariaDBMaintenanceMixin,
     MariaDBRoutineMixin,
     MariaDBAdminMixin,
@@ -327,6 +380,8 @@ class MariaDBDialect(
     MariaDBGroupingMixin,
     MariaDBJoinMixin,
     MariaDBArrayMixin,
+    MariaDBStringOpsMixin,
+    MariaDBTrimMixin,
     MariaDBDDLColumnMixin,
     MariaDBViewMixin,
     MariaDBGeneratedColumnMixin,
@@ -350,16 +405,18 @@ class MariaDBDialect(
 
     GraphMixin,
     TableMixin,
+    ConstraintMixin,
     MariaDBTruncateMixin,
     TruncateMixin,
     SchemaMixin,
     IndexMixin,
     TriggerMixin,
     GeneratedColumnMixin,
+    DatabaseAssignedColumnMixin,
     # The formatters for the two identity mechanisms; MariaDB's own answers
     # for their probes live on MariaDBGeneratedColumnMixin, which precedes
     # these in the MRO.
-    AutoIncrementMixin,
+    AutoIncrementColumnMixin,
     IdentityColumnMixin,
     ViewMixin,
     FunctionMixin,
@@ -370,10 +427,15 @@ class MariaDBDialect(
     DQLMixin,
     DMLMixin,
     DDLColumnMixin,
+    # The two members ColumnAttributeSupport gained in core no longer come
+    # from DDLColumnMixin; compose core's standalone mixin so the dialect keeps
+    # satisfying the protocol it claims.
+    ColumnAttributeMixin,
     UserDefinedTypeMixin,
     DomainMixin,
     TransactionControlMixin,
     PartitionMixin,
+    SubpartitionMaintenanceMixin,
     # TRIM/LPAD/RPAD/REPEAT are nodes with default formatters, and MariaDB
     # spells all four natively -- ``TRIM([BOTH|LEADING|TRAILING] [chars] FROM
     # str)``, ``LPAD``/``RPAD(str, len, padstr)`` and ``REPEAT(str, n)`` -- so
@@ -384,78 +446,12 @@ class MariaDBDialect(
     RepeatMixin,
     RpadMixin,
     TrimMixin,
-    # Protocol support markers
-    CollationSupport,
-    CTESupport,
-    WindowFunctionSupport,
-    ReturningSupport,
-    SetOperationSupport,
-    UpsertSupport,
-    ExplainSupport,
-    JoinSupport,
-    WildcardSupport,
-    ILIKESupport,
-    FilterClauseSupport,
-    AdvancedGroupingSupport,
-    ArraySupport,
-    LateralJoinSupport,
-    MergeSupport,
-    TemporalTableSupport,
-    QualifyClauseSupport,
-    OrderedSetAggregationSupport,
-    GraphSupport,
-    TruncateSupport,
-    ConstraintSupport,
-    IntrospectionSupport,
-    TransactionControlSupport,
-    TransactionalDDLSupport,
-    GeneratedColumnSupport,
-    # One protocol per mechanism: MariaDB accepts the parameterless
-    # AUTO_INCREMENT marker and refuses the parameterised standard identity
-    # clause, so both interfaces are declared and the probes carry the answer.
-    AutoIncrementColumnSupport,
-    IdentityColumnSupport,
-    SQLFunctionSupport,
-    DataTypeSupport,
-    MariaDBDMLOperationSupport,
-    MariaDBTriggerSupport,
-    MariaDBTableSupport,
-    MariaDBSetTypeSupport,
-    MariaDBJSONFunctionSupport,
-    MariaDBSpatialSupport,
-    MariaDBFullTextSearchSupport,
-    MariaDBLockingSupport,
-    MariaDBModifyColumnSupport,
-    MariaDBSequenceSupport,
-    MariaDBReturningSupport,
-    MariaDBIntersectExceptSupport,
-    MariaDBSystemVersioningSupport,
-    MariaDBWindowFunctionSupport,
-    MariaDBCTESupport,
-    MariaDBPartitionSupport,
-    MariaDBRenameTableSupport,
-    MariaDBAlterTableSupport,
-    MariaDBMaintenanceSupport,
-    MariaDBRoutineSupport,
-    MariaDBAdminSupport,
-# Named-object protocols come after the MariaDB-specific ones, and
-    # `NamespaceSupport` trails them, on purpose. `MariaDBTableSupport` and
-    # `MariaDBTriggerSupport` derive from `TableObjectSupport` and
-    # `TriggerObjectSupport`, and every object protocol derives from
-    # `NamespaceSupport`: C3 requires a subclass to precede its base, so
-    # listing a base ahead of one of its subclasses is an MRO error rather
-    # than a precedence question.
-    TableObjectSupport,
-    ViewObjectSupport,
-    IndexObjectSupport,
-    SequenceObjectSupport,
-    TriggerObjectSupport,
-    RoutineObjectSupport,
-    TypeObjectSupport,
-    NamespaceSupport,
-    # MariaDB's own type attributes. Its mixin derives from DataTypeSupport,
-    # so it follows the core protocol above for the same C3 reason.
-    MariaDBTypeSupport,
+    # No protocol class is a base here. A ``runtime_checkable`` Protocol is
+    # satisfied structurally, so composing one adds only its ellipsis-bodied
+    # members: ``isinstance`` would answer True for a class that merely
+    # inherited the stub, even with nothing implementing it. Every protocol
+    # this dialect claims is satisfied by the mixins above, and the
+    # conformance suite asserts that one at a time.
 ):
     """MariaDB dialect implementation that adapts to the MariaDB version.
 
@@ -467,8 +463,10 @@ class MariaDBDialect(
     - INTERSECT/EXCEPT (since 10.3)
     - SEQUENCE (since 10.3)
     - System-versioned tables (since 10.3)
-    - RETURNING clause (since 10.5)
+    - RETURNING clause (DELETE since 10.2, INSERT/REPLACE since 10.5, UPDATE since 13.0)
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def __init__(self, version: Optional[Tuple[int, int, int]] = None):
         """Initialize MariaDB dialect with specific version.
@@ -509,6 +507,18 @@ class MariaDBDialect(
         """MariaDB commits each DDL statement implicitly."""
         return False
 
+    def validate_transactional_ddl_gate(self, expr) -> bool:
+        """One check: the engine's DDL participates in a transaction."""
+        if not self.supports_transactional_ddl():
+            from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+
+            raise UnsupportedFeatureError(self.name, "TRANSACTIONAL DDL")
+        return True
+
+    def supports_alter_table_index_actions(self) -> bool:
+        """MariaDB supports ``ALTER TABLE ... ADD/DROP INDEX`` on every version."""
+        return True
+
     #: Server and session parameters recorded during adaptation.
     #:
     #: They are not capabilities: an operator can change them, so no version
@@ -523,6 +533,25 @@ class MariaDBDialect(
     def server_parameters(self) -> dict:
         """Every recorded value, keyed by its MariaDB variable name."""
         return dict(self._server_parameters)
+
+    def session_auto_increment_step(self) -> Optional[int]:
+        """The session's ``auto_increment_increment``, when it was recorded.
+
+        A batch reports one ``LAST_INSERT_ID`` value; deriving the other keys
+        needs the gap between consecutive values. The gap is session state
+        (``auto_increment_increment``), not a capability, so it is read from
+        the parameters recorded during adaptation. An unrecorded or unusable
+        value answers ``None``: the caller must not invent keys from an
+        increment it never read.
+        """
+        recorded = self._server_parameters.get("auto_increment_increment")
+        if recorded is None:
+            return None
+        try:
+            step = int(str(recorded).strip())
+        except ValueError:
+            return None
+        return step if step > 0 else None
 
     def explicit_defaults_for_timestamp(self) -> bool:
         """Whether TIMESTAMP columns hold only what a statement wrote.
@@ -565,178 +594,16 @@ class MariaDBDialect(
                     stacklevel=2,
                 )
             return identifier
-        escaped = identifier.replace('`', '``')
+        escaped = _escape_identifier(identifier)
         return f'`{escaped}`'
 
-    # region Type protocol
-
-    def substitute_advice(self, name: str) -> str:
-        """State what a MariaDB substitution gives up, in the caller's error.
-
-        ``real`` is the one entry with something to add: MariaDB's ``REAL`` is
-        not a storage class but a synonym whose resolution depends on a SQL
-        mode this framework does not read, and the catalog never reports the
-        word back. The caller has to be told that, or "it suggests DoubleType"
-        sounds like a spelling choice rather than the storage the column will
-        really have.
-        """
-        if name == "real":
-            return (
-                "MariaDB's ``REAL`` is a synonym for ``DOUBLE`` in the default "
-                "SQL mode (the DOUBLE page groups ``DOUBLE``, ``DOUBLE "
-                "PRECISION`` and ``REAL`` together); only under the "
-                "``REAL_AS_FLOAT`` SQL mode does it mean ``FLOAT``. Every wired "
-                "server reports a ``REAL`` column as ``double`` (``float`` "
-                "under that mode) and never as ``real`` in "
-                "``information_schema``, so the single-precision concept cannot "
-                "round-trip. Declare ``DoubleType``, or ``FloatType`` for "
-                "4-byte single precision."
-            )
-        return ""
-
-    def substitute_data_types(self) -> Dict[str, type]:
-        """What MariaDB stores for each core concept it cannot spell.
-
-        A concept MariaDB genuinely has is **rendered**, not suggested — the
-        native ``ENUM`` is the obvious one: it used to appear here as
-        ``MariaDBEnumType``, which said "I cannot render this" from a dialect
-        that renders ``ENUM(...)`` perfectly well, and a name in both sets is
-        one of the two being a lie.
-
-        What is left is the honest remainder. ``real`` joins it for the reason its
-        entry gives:
-
-        ``uuid``
-            **Version-dependent, because MariaDB's answer changed.** Native
-            ``UUID`` arrived in **10.7**, so from there the concept is
-            *rendered* (see ``format_data_type_mariadb_uuid``). Before it there
-            is no UUID type at all: a UUID is stored as a 16-byte ``BINARY``,
-            and the substitute names that class. Leaving the key out on an
-            older server would make the concept neither rendered nor
-            substituted -- D9's "silence is not an answer" -- so the entry
-            follows the server exactly the way ``xml`` does below.
-
-        ``real``
-            MariaDB documents ``REAL`` as one of the three words for the 8-byte
-            type — its DOUBLE page gives ``DOUBLE``, ``DOUBLE PRECISION`` and
-            ``REAL`` one grammar and says "``REAL`` and ``DOUBLE PRECISION`` are
-            synonyms, unless the ``REAL_AS_FLOAT`` SQL mode is enabled, in which
-            case ``REAL`` is a synonym for FLOAT rather than DOUBLE". Measured
-            on all fifteen wired servers, 10.2.44 through 13.1.1, which agree
-            byte for byte: a ``REAL`` column reports ``COLUMN_TYPE = 'double'``
-            (and ``REAL UNSIGNED`` reports ``'double unsigned'``), while under
-            ``REAL_AS_FLOAT`` it reports ``'float'``. The catalog therefore
-            never writes the word ``real`` back, so the concept cannot
-            round-trip: a declared ``RealType`` would introspect as a
-            ``DoubleType`` on a default server and as a ``FloatType`` under the
-            mode. The substitute is ``DoubleType`` — the storage the default
-            server builds — and ``FloatType`` is what to declare when 4-byte
-            single precision is what was meant. :meth:`substitute_advice`
-            carries that sentence into the caller's error.
-
-        ``binary`` / ``varbinary``
-            The converse of the core ``blob`` case, which MariaDB *renders*: a
-            ``BLOB`` here is unbounded, so it cannot stand in for a
-            width-constrained ``BINARY(n)`` or ``VARBINARY(n)``. The
-            substitutes are therefore the backend's own width-carrying classes
-            rather than ``MariaDBBinaryType`` for both, which would silently
-            drop the ``n`` that is the whole point of ``varbinary``.
-
-        ``array``
-            SQL:2016 defines arrays as a *constructed type* over every data
-            type, and MariaDB implements none of them — a column cannot be
-            declared ``INT[]``. What MariaDB does have is a native ``JSON``
-            column that validates its contents, and that is what this backend's
-            own array support raises on every array operation it cannot do
-            ("Use JSON arrays instead"). So the substitute is ``JsonType``,
-            which is what a MariaDB array is actually made of.
-
-        ``xml``
-            **Version-dependent, because MariaDB's answer changed.**
-            MariaDB had no XML type at all before **12.3**: not a native one,
-            not an alias, no ``XML`` keyword in its DDL grammar, and
-            ``CREATE TABLE t (c XML)`` fails with errno 4161. On such a server an
-            XML document is text with no validation applied to it, which is what
-            ``TextType`` says — an accurate description of the storage rather
-            than a consolation prize.
-
-            From **12.3** MariaDB has a native ``XMLTYPE`` column type, and
-            substituting ``TEXT`` there would be simply wrong: the backend can
-            store a real XML column. The substitute becomes
-            :class:`~...expression.types.MariaDBXmlType` — "basic XML storage
-            capabilities only, without validation or specialized XML-specific
-            functionality", 4 GB maximum "same as ``LONGBLOB``", no length
-            permitted — which is a genuinely different column from ``TEXT``, so
-            the suggestion has to follow the server rather than stay fixed.
-            (PostgreSQL, which has ``XML`` natively *and* validates it against a
-            registered schema, is why the two backends differ here and neither is
-            wrong.)
-
-        ``interval``
-            The one suggestion with no exact answer, so the reasoning is worth
-            stating. ``INTERVAL`` on MariaDB is an **expression** keyword —
-            ``INTERVAL 1 DAY`` inside ``DATE_ADD`` — and never a column type,
-            so there is nothing for an interval *column* to be. A span has to be
-            stored as something else, and the two candidates are both lossy:
-            ``TIME`` holds at most 838:59:59 (about 34 days) and has no notion
-            of months or years at all, while an integer has no unit. What is
-            left is the character form MariaDB's own interval arithmetic
-            produces — ``1 02:03:04.000000`` — which is why the suggestion is
-            ``VarCharType``: bounded, and readable by a human debugging a row.
-            It is a suggestion, not a promise, and the caller is free to store
-            seconds in a ``BIGINT`` instead.
-        """
-        from rhosocial.activerecord.backend.expression.types import (
-            DoubleType,
-            JsonType,
-            TextType,
-            VarCharType,
-        )
-        from .expression.types import (
-            MariaDBBinaryType,
-            MariaDBVarBinaryType,
-            MariaDBXmlType,
-        )
-
-        # The one version-dependent entry. MariaDB 12.3 added the native
-        # ``XMLTYPE`` column type, and before it there was no XML type at all;
-        # naming ``TextType`` unconditionally would be wrong on every 12.3+ server
-        # (the backend *can* store an XML column there) and naming
-        # ``MariaDBXmlType`` unconditionally would point a 12.2 or 11.x caller at
-        # a type whose formatter refuses to render. The key stays ``xml`` either
-        # way, so a caller asking "what does this backend do with XML?" gets an
-        # answer on every server, and the class it names is one this dialect can
-        # actually render — the property ``verify_backend.py`` checks.
-        xml_substitute = (
-            MariaDBXmlType
-            if self.version >= MARIADB_VERSION_BOUNDARIES["XMLTYPE"]
-            else TextType
-        )
-
-        substitutes = {
-            "binary": MariaDBBinaryType,
-            "varbinary": MariaDBVarBinaryType,
-            "real": DoubleType,
-            "array": JsonType,
-            "xml": xml_substitute,
-            "interval": VarCharType,
-        }
-        # Before 10.7 there is no native UUID: name the 16-byte BINARY that
-        # actually stores it. From 10.7 on the renderer owns the concept and a
-        # substitute here would be a second, contradictory answer.
-        if self.version < MARIADB_VERSION_BOUNDARIES["UUID"]:
-            substitutes["uuid"] = MariaDBBinaryType
-        return substitutes
-
-    # endregion
-
     # region Custom implementations
-    def format_returning_clause(self, clause: "ReturningClause") -> Tuple[str, tuple]:
+    def format_returning_clause(self, expr: "ReturningClause") -> Tuple[str, tuple]:
         """Format RETURNING clause for MariaDB."""
         all_params = []
         expr_parts = []
-        for expr in clause.expressions:
-            expr_sql, expr_params = expr.to_sql()
+        for item in expr.expressions:
+            expr_sql, expr_params = item.to_sql()
             expr_parts.append(expr_sql)
             all_params.extend(expr_params)
 
@@ -1248,8 +1115,26 @@ class MariaDBDialect(
     def supports_drop_constraint(self) -> bool:
         """Whether ``ALTER TABLE DROP CONSTRAINT`` is supported.
 
-        True, but the **name space** is narrower than it looks, and this is
-        the one place where MariaDB and MySQL differ in the opposite
+        Version-gated at **10.2.1** (``MARIADB_VERSION_BOUNDARIES
+        ['DROP_CONSTRAINT']``), the first release whose ALTER TABLE grammar
+        has the rule: 10.2.0 and every 10.1 version have no ``DROP
+        CONSTRAINT`` at all. Below that floor the statement is refused by
+        name.
+
+        A pre-10.2.1 server is not without the *capability* -- it spells the
+        drop by kind. ``DROP FOREIGN KEY``, ``DROP PRIMARY KEY`` and
+        ``DROP INDEX`` / ``DROP KEY`` are all in the 10.0.15 grammar (a
+        10.1.4 grammar comparison shows the same four rules and no
+        ``DROP CONSTRAINT``). CHECK constraints do not exist before 10.2.1
+        either, so those older spellings reach every constraint kind the
+        release has. This backend renders ``DROP INDEX`` through
+        :class:`~...expression.statements.ddl_alter.DropIndexAction` and
+        ``DROP PRIMARY KEY`` through ``DropTableConstraintAction``'s
+        ``PRIMARY`` branch; it has no expression class for ``DROP FOREIGN
+        KEY``.
+
+        Above the floor the **name space** is narrower than it looks, and
+        this is the one place where MariaDB and MySQL differ in the opposite
         direction from ``IF EXISTS``.
 
         Measured on **13.1.1**:
@@ -1278,11 +1163,21 @@ class MariaDBDialect(
         constraint can be dropped": a primary key needs a different statement,
         and that is a per-kind gap one boolean cannot express.
         """
-        return True
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['DROP_CONSTRAINT'])
 
     # endregion
 
     # region TransactionControlSupport protocol implementation (MariaDB)
+
+    # MariaDB needs no per-level isolation switch overrides: its
+    # ``SET TRANSACTION ISOLATION LEVEL`` grammar accepts exactly the generic
+    # four -- ``ISOLATION LEVEL {REPEATABLE READ | READ COMMITTED |
+    # READ UNCOMMITTED | SERIALIZABLE}`` -- and has no ``SNAPSHOT`` spelling.
+    # ``SNAPSHOT`` is not a level here: MariaDB's snapshot behaviour is
+    # ``innodb_snapshot_isolation`` (a system variable) and ``START TRANSACTION
+    # WITH CONSISTENT SNAPSHOT`` (a modifier). There is no version gate, so the
+    # inherited switches and their derived suggestion answer as they stand.
+    # Source: https://mariadb.com/kb/en/set-transaction/
 
     def supports_transaction_mode(self) -> bool:
         return self.version_at_least((10, 2, 0))
@@ -1423,23 +1318,84 @@ class MariaDBDialect(
     # region Explain
 
     def format_explain_statement(self, expr) -> Tuple[str, tuple]:
-        """Format EXPLAIN statement for MariaDB."""
+        """Format EXPLAIN statement for MariaDB.
+
+        MariaDB renders every option it was asked for, or refuses the request:
+        silently dropping one would return a plan for a question the caller did
+        not ask. Each option's gate is its own ``supports_*`` switch, so the
+        answer the capability report shows is the answer enforced here.
+        """
+        from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+        from rhosocial.activerecord.backend.expression.statements import (
+            ExplainFormat,
+            ExplainType,
+        )
+
         statement_sql, statement_params = expr.statement.to_sql()
         options = expr.options
         if options is None:
             return f"EXPLAIN {statement_sql}", statement_params
 
         parts = ["EXPLAIN"]
-        from rhosocial.activerecord.backend.expression.statements import ExplainType
 
-        if (hasattr(options, "type") and options.type == ExplainType.ANALYZE) or options.analyze:
-            parts.append("ANALYZE")
+        analyze = (hasattr(options, "type") and options.type == ExplainType.ANALYZE) or options.analyze
+        if analyze:
+            if not self.supports_explain_analyze():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "ANALYZE",
+                    "MariaDB has no ANALYZE statement below 10.6.",
+                )
+            # MariaDB executes and profiles with ``ANALYZE SELECT``; there is
+            # no ``EXPLAIN ANALYZE`` spelling in its grammar.
+            parts = ["ANALYZE"]
+
         if options.format:
-            parts.append(f"FORMAT={options.format.value.upper()}")
+            probe = {
+                ExplainFormat.TEXT: "supports_explain_format_text",
+                ExplainFormat.JSON: "supports_explain_format_json",
+                ExplainFormat.XML: "supports_explain_format_xml",
+                ExplainFormat.YAML: "supports_explain_format_yaml",
+                ExplainFormat.TREE: "supports_explain_format_tree",
+                ExplainFormat.TRADITIONAL: "supports_explain_format_traditional",
+            }.get(options.format)
+            if probe is None or not getattr(self, probe)():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    f"EXPLAIN FORMAT={options.format.value}",
+                    "MariaDB accepts FORMAT=JSON and FORMAT=TRADITIONAL only.",
+                )
+            if options.format is not ExplainFormat.TEXT:
+                parts.append(f"FORMAT={options.format.value.upper()}")
+
         if not options.costs:
+            if not self.supports_explain_costs():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "EXPLAIN COSTS",
+                    "MariaDB has no COSTS option; the plan already reports costs.",
+                )
             parts.append("COSTS OFF")
+
         if options.verbose:
+            if not self.supports_explain_verbose():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "EXPLAIN VERBOSE",
+                    "MariaDB spells this EXTENDED; VERBOSE is not in its grammar.",
+                )
             parts.append("VERBOSE")
+
+        for requested, probe, spelling in (
+            (options.buffers, "supports_explain_buffers", "EXPLAIN BUFFERS"),
+            (options.timing, "supports_explain_timing", "EXPLAIN TIMING"),
+            (options.settings, "supports_explain_settings", "EXPLAIN SETTINGS"),
+            (options.wal, "supports_explain_wal", "EXPLAIN WAL"),
+        ):
+            if requested:
+                if not getattr(self, probe)():
+                    raise UnsupportedFeatureError(self.name, spelling)
+                parts.append(_last_word(spelling))
 
         return f"{' '.join(parts)} {statement_sql}", statement_params
 

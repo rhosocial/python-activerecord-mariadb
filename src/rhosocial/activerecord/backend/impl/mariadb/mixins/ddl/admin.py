@@ -22,7 +22,7 @@ from ..backend import MARIADB_VERSION_BOUNDARIES
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 
 if TYPE_CHECKING:  # pragma: no cover
-    from rhosocial.activerecord.backend.impl.mariadb.expression.admin import (
+    from rhosocial.activerecord.backend.impl.mariadb.expression.statements import (
         MariaDBAlterUserStatement,
         MariaDBCreateRoleStatement,
         MariaDBCreateUserStatement,
@@ -47,6 +47,8 @@ class MariaDBAdminMixin:
     than module-level helpers taking a dialect argument: the behaviour is
     unchanged and the identifier formatting stays on the dialect.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def _format_accounts(self, accounts) -> str:
         """Format account specifications as ``'user'@'host'``."""

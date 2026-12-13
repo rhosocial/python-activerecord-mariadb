@@ -40,6 +40,8 @@ class MariaDBSystemVersioningMixin:
 
         SELECT * FROM users FOR SYSTEM_TIME AS OF TIMESTAMP '2024-01-01 00:00:00';
     """
+    # One master switch gates the whole group; the validator reads it.
+    __capability_gate__ = True
 
     def supports_system_versioning(self) -> bool:
         """Whether system-versioned tables are supported.
@@ -50,6 +52,10 @@ class MariaDBSystemVersioningMixin:
             True if MariaDB version >= 10.3.0.
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['SYSTEM_VERSIONING'])
+
+    def validate_system_versioning_gate(self) -> bool:
+        """Gate for the ``system_versioning`` group, read from its master switch."""
+        return self.supports_system_versioning()
 
     def supports_temporal_tables(self) -> bool:
         """Whether temporal tables are supported.
@@ -62,9 +68,9 @@ class MariaDBSystemVersioningMixin:
         """
         return self.supports_system_versioning()
 
-    def format_for_system_time_as_of(
+    def render_for_system_time_as_of(
         self,
-        timestamp: Any
+        expr: Any
     ) -> Tuple[str, tuple]:
         """Format FOR SYSTEM_TIME AS OF clause.
 
@@ -80,7 +86,7 @@ class MariaDBSystemVersioningMixin:
             Tuple of (SQL string, parameters tuple).
 
         Example:
-            >>> dialect.format_for_system_time_as_of('2024-01-01 00:00:00')
+            >>> dialect.render_for_system_time_as_of('2024-01-01 00:00:00')
             ("FOR SYSTEM_TIME AS OF '2024-01-01 00:00:00'", ())
         """
         if not self.supports_system_versioning():
@@ -91,16 +97,16 @@ class MariaDBSystemVersioningMixin:
                 "System-versioned tables require MariaDB 10.3 or later."
             )
 
-        if hasattr(timestamp, 'to_sql'):
-            ts_sql, ts_params = timestamp.to_sql()
+        if hasattr(expr, 'to_sql'):
+            ts_sql, ts_params = expr.to_sql()
             return f"FOR SYSTEM_TIME AS OF {ts_sql}", ts_params
 
-        if hasattr(timestamp, 'isoformat'):
-            timestamp = timestamp.isoformat()
+        if hasattr(expr, 'isoformat'):
+            expr = expr.isoformat()
 
-        return f"FOR SYSTEM_TIME AS OF '{timestamp}'", ()
+        return f"FOR SYSTEM_TIME AS OF '{expr}'", ()
 
-    def format_for_system_time_between(
+    def _format_for_system_time_between_parts(
         self,
         start: Any,
         end: Any
@@ -126,21 +132,21 @@ class MariaDBSystemVersioningMixin:
 
         all_params = []
 
-        def format_ts(ts):
-            if hasattr(ts, 'to_sql'):
-                ts_sql, ts_params = ts.to_sql()
+        def _render_ts(expr):
+            if hasattr(expr, 'to_sql'):
+                ts_sql, ts_params = expr.to_sql()
                 all_params.extend(ts_params)
                 return ts_sql
-            if hasattr(ts, 'isoformat'):
-                ts = ts.isoformat()
-            return f"'{ts}'"
+            if hasattr(expr, 'isoformat'):
+                expr = expr.isoformat()
+            return f"'{expr}'"
 
-        start_sql = format_ts(start)
-        end_sql = format_ts(end)
+        start_sql = _render_ts(start)
+        end_sql = _render_ts(end)
 
         return f"FOR SYSTEM_TIME BETWEEN {start_sql} AND {end_sql}", tuple(all_params)
 
-    def format_for_system_time_from_to(
+    def _format_for_system_time_from_to_parts(
         self,
         start: Any,
         end: Any
@@ -167,21 +173,21 @@ class MariaDBSystemVersioningMixin:
 
         all_params = []
 
-        def format_ts(ts):
-            if hasattr(ts, 'to_sql'):
-                ts_sql, ts_params = ts.to_sql()
+        def _render_ts(expr):
+            if hasattr(expr, 'to_sql'):
+                ts_sql, ts_params = expr.to_sql()
                 all_params.extend(ts_params)
                 return ts_sql
-            if hasattr(ts, 'isoformat'):
-                ts = ts.isoformat()
-            return f"'{ts}'"
+            if hasattr(expr, 'isoformat'):
+                expr = expr.isoformat()
+            return f"'{expr}'"
 
-        start_sql = format_ts(start)
-        end_sql = format_ts(end)
+        start_sql = _render_ts(start)
+        end_sql = _render_ts(end)
 
         return f"FOR SYSTEM_TIME FROM {start_sql} TO {end_sql}", tuple(all_params)
 
-    def format_for_system_time_all(self) -> Tuple[str, tuple]:
+    def render_for_system_time_all(self) -> Tuple[str, tuple]:
         """Format FOR SYSTEM_TIME ALL clause.
 
         Queries all historical rows including current and deleted rows.
@@ -199,7 +205,7 @@ class MariaDBSystemVersioningMixin:
 
         return "FOR SYSTEM_TIME ALL", ()
 
-    def format_without_system_versioning(self) -> Tuple[str, tuple]:
+    def render_without_system_versioning(self) -> Tuple[str, tuple]:
         """Format WITHOUT SYSTEM VERSIONING clause.
 
         Queries only current data, excluding historical rows.

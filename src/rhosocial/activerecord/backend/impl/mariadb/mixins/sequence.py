@@ -9,7 +9,7 @@ from typing import Tuple, TYPE_CHECKING
 from .backend import MARIADB_VERSION_BOUNDARIES
 
 if TYPE_CHECKING:  # pragma: no cover
-    from rhosocial.activerecord.backend.expression.statements.ddl_sequence import (
+    from rhosocial.activerecord.backend.expression.statements import (
         CreateSequenceStatement,
         DropSequenceStatement,
         AlterSequenceStatement,
@@ -57,6 +57,8 @@ class MariaDBSequenceMixin:
     Version Requirements:
     - MariaDB 10.3+
     """
+    # One master switch gates the whole group; the validator reads it.
+    __capability_gate__ = True
 
     def supports_sequence(self) -> bool:
         """Whether SEQUENCE objects are supported.
@@ -69,6 +71,10 @@ class MariaDBSequenceMixin:
             True if MariaDB version >= 10.3.0.
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['SEQUENCE'])
+
+    def validate_sequence_gate(self) -> bool:
+        """Gate for the ``sequence`` group, read from its master switch."""
+        return self.supports_sequence()
 
     def supports_create_sequence(self) -> bool:
         """Whether CREATE SEQUENCE is supported.
@@ -181,7 +187,7 @@ class MariaDBSequenceMixin:
         """
         return False
 
-    def format_nextval(self, sequence_name: str) -> Tuple[str, tuple]:
+    def render_nextval(self, expr: str) -> Tuple[str, tuple]:
         """Format NEXTVAL expression.
 
         Args:
@@ -191,12 +197,12 @@ class MariaDBSequenceMixin:
             Tuple of (SQL string, parameters tuple).
 
         Example:
-            >>> dialect.format_nextval('user_seq')
+            >>> dialect.render_nextval('user_seq')
             ('NEXT VALUE FOR `user_seq`', ())
         """
-        return f"NEXT VALUE FOR {self.format_identifier(sequence_name)}", ()
+        return f"NEXT VALUE FOR {self.format_identifier(expr)}", ()
 
-    def format_currval(self, sequence_name: str) -> Tuple[str, tuple]:
+    def render_currval(self, expr: str) -> Tuple[str, tuple]:
         """Format CURRVAL expression.
 
         Note: CURRVAL returns the most recent value obtained by NEXTVAL
@@ -209,12 +215,12 @@ class MariaDBSequenceMixin:
             Tuple of (SQL string, parameters tuple).
 
         Example:
-            >>> dialect.format_currval('user_seq')
+            >>> dialect.render_currval('user_seq')
             ('CURRENT VALUE FOR `user_seq`', ())
         """
-        return f"CURRENT VALUE FOR {self.format_identifier(sequence_name)}", ()
+        return f"CURRENT VALUE FOR {self.format_identifier(expr)}", ()
 
-    def format_setval(
+    def _format_setval_parts(
         self,
         sequence_name: str,
         value: int,
@@ -234,9 +240,9 @@ class MariaDBSequenceMixin:
             Tuple of (SQL string, parameters tuple).
 
         Example:
-            >>> dialect.format_setval('user_seq', 100)
+            >>> dialect._format_setval_parts('user_seq', 100)
             ('SET `user_seq` = 100', ())
-            >>> dialect.format_setval('user_seq', 100, is_called=False)
+            >>> dialect._format_setval_parts('user_seq', 100, is_called=False)
             ('SET `user_seq` = 100, 0', ())
         """
         sql = f"SET {self.format_identifier(sequence_name)} = {value}"
@@ -290,7 +296,8 @@ class MariaDBSequenceMixin:
                 f"CreateSequenceStatement.sequence must be a Sequence, "
                 f"got {type(expr.sequence).__name__}"
             )
-        if not self.supports_sequence():
+        expr.validate()
+        if not self.validate_sequence_gate():
             raise UnsupportedFeatureError(
                 self.name,
                 "CREATE SEQUENCE",
@@ -419,7 +426,7 @@ class MariaDBSequenceMixin:
                 f"DropSequenceStatement.sequence must be a Sequence, "
                 f"got {type(expr.sequence).__name__}"
             )
-        if not self.supports_sequence():
+        if not self.validate_sequence_gate():
             raise UnsupportedFeatureError(
                 self.name,
                 "DROP SEQUENCE",
@@ -482,7 +489,8 @@ class MariaDBSequenceMixin:
                 f"AlterSequenceStatement.sequence must be a Sequence, "
                 f"got {type(expr.sequence).__name__}"
             )
-        if not self.supports_sequence():
+        expr.validate()
+        if not self.validate_sequence_gate():
             raise UnsupportedFeatureError(
                 self.name,
                 "ALTER SEQUENCE",

@@ -2,7 +2,7 @@
 """MariaDB SEQUENCE protocol.
 
 MariaDB 10.3+ supports SEQUENCE objects. This protocol restates every
-capability switch core declares for sequences, so the dialect's answers are
+support switch core declares for sequences, so the dialect's answers are
 declared in one place:
 
 - ``START WITH`` / ``INCREMENT BY`` / ``MINVALUE`` / ``MAXVALUE`` / ``CACHE`` /
@@ -142,7 +142,7 @@ class MariaDBSequenceSupport(Protocol):
         """Format ALTER SEQUENCE statement (MariaDB syntax)."""
         ...
 
-    def format_nextval(self, sequence_name: str) -> Tuple[str, tuple]:
+    def render_nextval(self, expr: str) -> Tuple[str, tuple]:
         """Format NEXTVAL expression.
 
         Args:
@@ -153,7 +153,7 @@ class MariaDBSequenceSupport(Protocol):
         """
         ...
 
-    def format_currval(self, sequence_name: str) -> Tuple[str, tuple]:
+    def render_currval(self, expr: str) -> Tuple[str, tuple]:
         """Format CURRVAL expression.
 
         Args:
@@ -164,20 +164,3 @@ class MariaDBSequenceSupport(Protocol):
         """
         ...
 
-    def format_setval(
-        self,
-        sequence_name: str,
-        value: int,
-        is_called: bool = True
-    ) -> Tuple[str, tuple]:
-        """Format SETVAL expression.
-
-        Args:
-            sequence_name: Name of the sequence
-            value: Value to set
-            is_called: If True, next NEXTVAL returns value + increment
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...

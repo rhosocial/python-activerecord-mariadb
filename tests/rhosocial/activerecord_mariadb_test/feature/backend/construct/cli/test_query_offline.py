@@ -14,8 +14,13 @@ from unittest.mock import AsyncMock, MagicMock, mock_open, patch
 import pytest
 from rhosocial.activerecord.backend.errors import ConnectionError, QueryError
 
+from support.rich_env import no_rich
+
 from rhosocial.activerecord.backend.impl.mariadb.cli import query as mod
 from rhosocial.activerecord.backend.impl.mariadb.cli.output import OUTPUT_CHOICES
+
+# The assertions below read printed text, so they belong to the no-rich run.
+pytestmark = no_rich
 
 
 def _args(**overrides):
@@ -167,7 +172,7 @@ class TestHandleValidation:
             "builtins.open", mock_open(read_data="SELECT 42")
         ) as opened:
             mod.handle(args)
-        opened.assert_called_once_with("query.sql", "r", encoding="utf-8")
+        opened.assert_called_once_with("query.sql", "r", encoding="utf-8-sig")
         assert execute.call_args[0][0] == "SELECT 42"
 
     def test_sql_is_read_from_stdin_when_not_a_tty(self):

@@ -25,10 +25,16 @@ from rhosocial.activerecord.backend.impl.mariadb.mixins.introspection import (
 
 from mariadb_live_server import mariadb_server_available
 
-pytestmark = pytest.mark.skipif(
-    not mariadb_server_available(),
-    reason="No MariaDB server reachable from the configured scenarios",
-)
+from support.rich_env import no_rich
+
+# The assertions read printed JSON, so this module belongs to the no-rich run.
+pytestmark = [
+    pytest.mark.skipif(
+        not mariadb_server_available(),
+        reason="No MariaDB server reachable from the configured scenarios",
+    ),
+    no_rich,
+]
 
 SEQUENCE = "intro_seq"
 

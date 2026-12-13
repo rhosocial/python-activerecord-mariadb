@@ -12,7 +12,12 @@ if TYPE_CHECKING:
     from rhosocial.activerecord.backend.expression.statements import (
         InsertStatement,
     )
-    from ..expression.load_data import MariaDBLoadDataStatement
+    from ..expression.statements.load_data import MariaDBLoadDataStatement
+
+
+def _escape_infile_path(value: str) -> str:
+    """Escape a declared LOAD DATA file-path atom before concatenation."""
+    return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
 class MariaDBDMLOperationMixin:
@@ -22,14 +27,18 @@ class MariaDBDMLOperationMixin:
     - INSERT IGNORE: Silently ignore rows that would cause errors
     - REPLACE INTO: Delete and re-insert on duplicate key
     - LOAD DATA INFILE: High-performance bulk data import
-    - RETURNING clause: Return data from affected rows (10.5+)
+    - RETURNING clause: Return data from affected rows (per statement)
 
     Version Requirements:
     - INSERT IGNORE: All MariaDB versions
     - REPLACE INTO: All MariaDB versions
     - LOAD DATA INFILE: All MariaDB versions
-    - RETURNING: MariaDB 10.5+
+    - DELETE ... RETURNING: MariaDB 10.2+
+    - INSERT / REPLACE ... RETURNING: MariaDB 10.5+
+    - UPDATE ... RETURNING: MariaDB 13.0+
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_insert_ignore(self) -> bool:
         """Whether INSERT IGNORE is supported.
@@ -74,12 +83,13 @@ class MariaDBDMLOperationMixin:
     def supports_returning_for_delete(self) -> bool:
         """Whether RETURNING is supported for DELETE.
 
-        MariaDB 10.5+ supports RETURNING for DELETE.
+        ``DELETE ... RETURNING`` was measured accepted from 10.2, three
+        release lines before INSERT grew the clause.
 
         Returns:
-            True if MariaDB version >= 10.5.0.
+            True if MariaDB version >= 10.2.0.
         """
-        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_DELETE'])
 
     def supports_returning_for_replace(self) -> bool:
         """Whether RETURNING is supported for REPLACE.
@@ -139,7 +149,7 @@ class MariaDBDMLOperationMixin:
         # ``InsertStatement`` declares neither, so which modifiers exist is a
         # question about the class and is answered with isinstance rather
         # than probed off the instance.
-        from rhosocial.activerecord.backend.impl.mariadb.expression.dml import (
+        from rhosocial.activerecord.backend.impl.mariadb.expression.statements import (
             MariaDBInsertExpression,
         )
 
@@ -209,7 +219,7 @@ class MariaDBDMLOperationMixin:
                     "RETURNING clause",
                     "RETURNING clause for INSERT requires MariaDB 10.5 or later."
                 )
-            returning_sql, returning_params = self.format_returning_clause_from_obj(expr.returning)
+            returning_sql, returning_params = self.render_returning_clause_from_obj(expr.returning)
             sql += f" {returning_sql}"
             all_params.extend(returning_params)
 
@@ -284,7 +294,7 @@ class MariaDBDMLOperationMixin:
 
         parts.append("INFILE")
 
-        file_path_escaped = expr.file_path.replace("\\", "\\\\").replace("'", "\\'")
+        file_path_escaped = _escape_infile_path(expr.file_path)
         parts.append(f"'{file_path_escaped}'")
 
         if expr.options.replace:
@@ -336,7 +346,7 @@ class MariaDBDMLOperationMixin:
 
         return ' '.join(parts), tuple(all_params)
 
-    def format_replace_statement(self, expr: "InsertStatement") -> Tuple[str, tuple]:
+    def render_replace_statement(self, expr: "InsertStatement") -> Tuple[str, tuple]:
         """Format REPLACE INTO statement.
 
         REPLACE INTO is a MariaDB/MySQL extension that either:
@@ -402,7 +412,7 @@ class MariaDBDMLOperationMixin:
                     "RETURNING clause",
                     "RETURNING clause for REPLACE requires MariaDB 10.5 or later."
                 )
-            returning_sql, returning_params = self.format_returning_clause_from_obj(expr.returning)
+            returning_sql, returning_params = self.render_returning_clause_from_obj(expr.returning)
             sql += f" {returning_sql}"
             all_params.extend(returning_params)
 

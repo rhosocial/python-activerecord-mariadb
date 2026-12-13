@@ -1,28 +1,122 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/cli/info.py
-"""info subcommand - Display MariaDB environment information.
+"""MariaDB's adapter for the shared backend ``info`` command.
 
-info can optionally connect to a database for version introspection,
-falling back to --version flag when no connection is available.
+The vocabulary, section selection, rendering and exit codes live in
+:mod:`rhosocial.activerecord.backend.cli.info`; this module supplies the
+MariaDB answers: connection flags from :mod:`.connection`, a
+``MariaDBBackend`` factory that connects only when the caller named a
+database, the capability protocol families this backend displays, and
+MariaDB's own protocols.
 """
 
+from __future__ import annotations
+
 import argparse
-import inspect
-import json
 from typing import Any, Dict, List, Tuple
 
+from rhosocial.activerecord.backend.cli import info as info_cli
 from rhosocial.activerecord.backend.dialect.protocols import (
-    WindowFunctionSupport, CTESupport, FilterClauseSupport,
-    ReturningSupport, UpsertSupport, LateralJoinSupport, JoinSupport,
-    JSONSupport, ExplainSupport, GraphSupport,
-    SetOperationSupport, ViewObjectSupport,
-    TableObjectSupport, TruncateSupport, GeneratedColumnSupport,
-    TriggerObjectSupport, RoutineObjectSupport,
-    AdvancedGroupingSupport, ArraySupport, ILIKESupport,
-    IndexObjectSupport, LockingSupport, MergeSupport,
-    OrderedSetAggregationSupport, QualifyClauseSupport,
-    NamespaceSupport, SequenceObjectSupport, TemporalTableSupport,
+    AdvancedGroupingSupport,
+    ArraySupport,
+    CTESupport,
+    DataProfileIntrospectionSupport,
+    DdlExtractionIntrospectionSupport,
+    ExplainSupport,
+    FilterClauseSupport,
+    GeneratedColumnSupport,
+    GraphSupport,
+    ILIKESupport,
+    IndexObjectSupport,
+    JoinSupport,
+    JSONSupport,
+    LateralJoinSupport,
+    LockingSupport,
+    MergeSupport,
+    NamespaceSupport,
+    OperationalStatsIntrospectionSupport,
+    OrderedSetAggregationSupport,
+    QualifyClauseSupport,
+    ReturningSupport,
+    RoutineObjectSupport,
+    SequenceObjectSupport,
+    SetOperationSupport,
+    StructureIntrospectionSupport,
+    TableObjectSupport,
+    TemporalTableSupport,
+    TriggerObjectSupport,
+    TruncateSupport,
+    UpsertSupport,
+    ViewObjectSupport,
+    WindowFunctionSupport,
 )
+from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.protocols import (
+    MariaDBCTESupport,
+    MariaDBFullTextSearchSupport,
+    MariaDBIntersectExceptSupport,
+    MariaDBJSONFunctionSupport,
+    MariaDBReturningSupport,
+    MariaDBSequenceSupport,
+    MariaDBSystemVersioningSupport,
+    MariaDBWindowFunctionSupport,
+)
+from rhosocial.activerecord.logging.defaults import get_logger
+
+from .connection import (
+    add_connection_args,
+    add_version_arg,
+    create_backend,
+    resolve_connection_config_from_args,
+)
+
+logger = get_logger("rhosocial.activerecord.backend.mariadb.cli.info")
+
+#: The version a backend with no live server describes itself as.
+DEFAULT_VERSION: Tuple[int, int, int] = (10, 11, 0)
+
+#: Protocol family groups for display. MariaDB's own protocols are not listed
+#: here: the shared command appends them under ``MariaDB-specific``.
+PROTOCOL_FAMILY_GROUPS: Dict[str, List[type]] = {
+    "Query Features": [
+        WindowFunctionSupport,
+        CTESupport,
+        FilterClauseSupport,
+        SetOperationSupport,
+        AdvancedGroupingSupport,
+    ],
+    "JOIN Support": [JoinSupport, LateralJoinSupport],
+    "Data Types": [JSONSupport, ArraySupport],
+    "DML Features": [
+        ReturningSupport,
+        UpsertSupport,
+        MergeSupport,
+        OrderedSetAggregationSupport,
+    ],
+    "Transaction & Locking": [LockingSupport, TemporalTableSupport],
+    "Query Analysis": [ExplainSupport, GraphSupport, QualifyClauseSupport],
+    "DDL - Table": [TableObjectSupport, TruncateSupport, GeneratedColumnSupport],
+    "DDL - View": [ViewObjectSupport],
+    "DDL - Namespace & Index": [NamespaceSupport, IndexObjectSupport],
+    "DDL - Sequence & Trigger": [
+        SequenceObjectSupport,
+        TriggerObjectSupport,
+        RoutineObjectSupport,
+    ],
+    # Introspection is four protocols, not one: core split the single old
+    # aggregate into families, and each family is its own column so a
+    # dialect that answers declaration but not operational statistics
+    # reads as exactly that. The async twins declare the same probes and
+    # are left out of the display, which asks about one dialect instance.
+    "Introspection - Structure": [StructureIntrospectionSupport],
+    "Introspection - Operational Stats": [OperationalStatsIntrospectionSupport],
+    "Introspection - Data Profile": [DataProfileIntrospectionSupport],
+    "Introspection - DDL Extraction": [DdlExtractionIntrospectionSupport],
+    "String Matching": [ILIKESupport],
+}
+
+#: MariaDB's own capability protocols, printed as the ``MariaDB-specific``
+#: family.
+VENDOR_PROTOCOLS: Tuple[type, ...] = (
     MariaDBSequenceSupport,
     MariaDBReturningSupport,
     MariaDBIntersectExceptSupport,
@@ -32,444 +126,94 @@ from rhosocial.activerecord.backend.impl.mariadb.protocols import (
     MariaDBWindowFunctionSupport,
     MariaDBCTESupport,
 )
-from rhosocial.activerecord.logging.defaults import get_logger
-
-from .connection import add_connection_args, add_version_arg, resolve_connection_config_from_args
-from .output import INFO_OUTPUT_CHOICES, create_provider, RICH_AVAILABLE
-
-logger = get_logger("rhosocial.activerecord.backend.mariadb.cli.info")
-
-# Groups that are specific to MariaDB dialect
-DIALECT_SPECIFIC_GROUPS = {"MariaDB-specific"}
-
-# Protocol family groups for display
-PROTOCOL_FAMILY_GROUPS: Dict[str, list] = {
-    "Query Features": [
-        WindowFunctionSupport, CTESupport, FilterClauseSupport,
-        SetOperationSupport, AdvancedGroupingSupport,
-    ],
-    "JOIN Support": [JoinSupport, LateralJoinSupport],
-    "Data Types": [JSONSupport, ArraySupport],
-    "DML Features": [
-        ReturningSupport, UpsertSupport, MergeSupport,
-        OrderedSetAggregationSupport,
-    ],
-    "Transaction & Locking": [LockingSupport, TemporalTableSupport],
-    "Query Analysis": [ExplainSupport, GraphSupport, QualifyClauseSupport],
-    "DDL - Table": [TableObjectSupport, TruncateSupport, GeneratedColumnSupport],
-    "DDL - View": [ViewObjectSupport],
-    "DDL - Namespace & Index": [NamespaceSupport, IndexObjectSupport],
-    "DDL - Sequence & Trigger": [
-        SequenceObjectSupport, TriggerObjectSupport, RoutineObjectSupport,
-    ],
-    "String Matching": [ILIKESupport],
-    "MariaDB-specific": [
-        MariaDBSequenceSupport, MariaDBReturningSupport,
-        MariaDBIntersectExceptSupport, MariaDBSystemVersioningSupport,
-        MariaDBJSONFunctionSupport, MariaDBFullTextSearchSupport,
-        MariaDBWindowFunctionSupport, MariaDBCTESupport,
-    ],
-}
-
-# All possible test arguments for methods that require parameters
-SUPPORT_METHOD_ALL_ARGS: Dict[str, List[str]] = {
-    # ExplainSupport: all possible format types
-    "supports_explain_format": ["TEXT", "JSON", "TREE", "XML", "YAML", "DOT"],
-    # MariaDBJSONFunctionSupport: JSON functions with version-specific support
-    "supports_json_function": [
-        "JSON_EXTRACT", "JSON_ARRAY", "JSON_OBJECT", "JSON_MERGE",
-        "JSON_TABLE", "JSON_VALUE", "JSON_SCHEMA_VALID", "JSON_MERGE_PATCH",
-    ],
-}
 
 
-def create_parser(subparsers):
-    """Create the info subcommand parser."""
-    parser = subparsers.add_parser(
-        'info',
-        help='Display MariaDB environment information',
-        epilog="""Examples:
-  # Show info using default version (10.11.0)
-  %(prog)s
+class _OfflineMariaDBBackend(MariaDBBackend):
+    """A MariaDB backend that describes itself without opening a connection.
 
-  # Show info for a specific version
-  %(prog)s --version 10.5.0
-
-  # Show info from actual database connection
-  %(prog)s --host localhost --database mydb --user root --password secret
-
-  # Output as JSON
-  %(prog)s -o json
-
-  # Detailed protocol support
-  %(prog)s -vv
-""",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-
-    # Output format (only table and json; info has nested output)
-    parser.add_argument(
-        '-o', '--output',
-        choices=INFO_OUTPUT_CHOICES,
-        default='table',
-        help='Output format (default: table)',
-    )
-
-    # Connection arguments (optional; info can work without a database)
-    add_connection_args(parser)
-
-    # Version override
-    add_version_arg(parser)
-
-    # Verbosity
-    parser.add_argument(
-        '-v', '--verbose',
-        action='count',
-        default=0,
-        help='Increase verbosity. -v for families, -vv for details.',
-    )
-
-    # Rich display options
-    parser.add_argument(
-        '--rich-ascii',
-        action='store_true',
-        help='Use ASCII characters for rich table borders.',
-    )
-
-    return parser
-
-
-def handle(args):
-    """Handle the info subcommand."""
-    create_provider(args.output, ascii_borders=args.rich_ascii)
-
-    # Track whether we're using actual database or defaults
-    is_connected = False
-    dialect = None
-    version_display = None
-
-    named_conn = getattr(args, "named_connection", None)
-    if named_conn or args.database:
-        try:
-            from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
-            config = resolve_connection_config_from_args(args)
-            backend = MariaDBBackend(connection_config=config)
-            backend.connect()
-            backend.introspect_and_adapt()
-
-            # Use the adapted dialect from backend
-            dialect = backend.dialect
-            version_tuple = backend.get_server_version()
-            if version_tuple:
-                version_display = (
-                    f"{version_tuple[0]}.{version_tuple[1]}"
-                    f".{version_tuple[2]}"
-                )
-            is_connected = True
-
-            backend.disconnect()
-        except Exception as e:
-            logger.warning(
-                "Could not connect to database for introspection: %s", e
-            )
-            logger.warning(
-                "Using default values for dialect information."
-            )
-
-    # Create default dialect if not connected
-    if dialect is None:
-        # Parse version from command line or use default
-        actual_version = args.version
-        if actual_version:
-            version = parse_version(actual_version)
-        else:
-            version = (10, 11, 0)  # Default version
-        from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
-        dialect = MariaDBDialect(version=version)
-        version_display = f"{version[0]}.{version[1]}.{version[2]}"
-
-    # Unified structure for JSON output
-    info = {
-        "database": {
-            "type": "mariadb",
-            "version": version_display,
-            "version_tuple": list(dialect.version),
-            "connected": is_connected,
-        },
-        "features": {},
-        "protocols": {},
-    }
-
-    # Build protocol support information
-    for group_name, protocols in PROTOCOL_FAMILY_GROUPS.items():
-        info["protocols"][group_name] = _build_protocol_info(
-            dialect, group_name, protocols, args.verbose
-        )
-
-    if args.output == "json" or not RICH_AVAILABLE:
-        print(json.dumps(info, indent=2))
-    else:
-        # Use legacy structure for rich display
-        info_legacy = {
-            "mariadb": info["database"],
-            "protocols": info["protocols"],
-        }
-        _display_info_rich(
-            info_legacy, args.verbose, version_display, is_connected
-        )
-
-
-# ---------------------------------------------------------------------------
-# Internal helper functions
-# ---------------------------------------------------------------------------
-
-def get_protocol_support_methods(protocol_class: type) -> List[str]:
-    """Get all support check methods from a protocol class.
-
-    Supports both 'supports_*' and 'is_*_available' naming patterns.
+    The shared command calls ``introspect_and_adapt()`` unconditionally and
+    treats a failure as "no live server". Left unmodified, a ``MariaDBBackend``
+    would connect to the default host even when the caller named no database,
+    so the offline form short-circuits that probe and the live version read.
     """
-    methods = []
-    for name, member in inspect.getmembers(protocol_class):
-        is_supports = name.startswith("supports_")
-        is_available = name.startswith("is_") and name.endswith("_available")
-        if callable(member) and (is_supports or is_available):
-            methods.append(name)
-    return sorted(methods)
+
+    def introspect_and_adapt(self) -> None:
+        if self._connection is None:
+            return
+        super().introspect_and_adapt()
+
+    def get_server_version(self) -> Tuple[int, int, int]:
+        if self._connection is None:
+            return (0, 0, 0)
+        return super().get_server_version()
 
 
-def check_protocol_support(dialect, protocol_class: type) -> Dict[str, Any]:
-    """Check all support methods for a protocol against the dialect.
+def _offline_backend(args: argparse.Namespace) -> Any:
+    """Build an unconnected backend carrying *args*' connection identity."""
+    version = info_cli._parse_version(
+        getattr(args, "version", None) or ".".join(str(part) for part in DEFAULT_VERSION)
+    )
+    try:
+        config = resolve_connection_config_from_args(args)
+        return _OfflineMariaDBBackend(connection_config=config, version=version)
+    except Exception:  # noqa: BLE001 -- a named connection that cannot load is still describable
+        return _OfflineMariaDBBackend(version=version)
 
-    For methods requiring parameters, tests all possible arguments.
 
-    Returns:
-    Dict with method names as keys. For no-arg methods: bool value.
-    For methods with parameters: dict with 'supported', 'total', 'args' keys.
-    """
-    results = {}
-    methods = get_protocol_support_methods(protocol_class)
-    for method_name in methods:
-        if hasattr(dialect, method_name):
+class MariaDBInfoCliAdapter:
+    """What the shared info command needs from the MariaDB backend."""
+
+    def add_connection_args(self, parser: argparse.ArgumentParser) -> None:
+        """Add MariaDB connection flags to *parser*."""
+        add_connection_args(parser)
+
+    def open_backend(self, args: argparse.Namespace) -> Any:
+        """Return a backend for *args*.
+
+        A database (or a named connection) is an explicit request to ask a
+        server, so the backend connects and introspects. Without one the
+        command stays offline and describes the dialect the flags simulate;
+        a connection that fails falls back to the same description.
+        """
+        if getattr(args, "named_connection", None) or getattr(args, "database", None):
             try:
-                method = getattr(dialect, method_name)
-                sig = inspect.signature(method)
-                params = [
-                    p for p in sig.parameters.values()
-                    if p.default == inspect.Parameter.empty
-                ]
-                required_params = [
-                    p for p in params if p.name != "self"
-                ]
+                return create_backend(args)
+            except Exception as error:  # noqa: BLE001 -- offline info is a legitimate answer
+                logger.warning("Could not connect to database for introspection: %s", error)
+                logger.warning("Using default values for dialect information.")
+        return _offline_backend(args)
 
-                if len(required_params) == 0:
-                    result = method()
-                    results[method_name] = bool(result)
-                elif method_name in SUPPORT_METHOD_ALL_ARGS:
-                    all_args = SUPPORT_METHOD_ALL_ARGS[method_name]
-                    arg_results = {}
-                    for arg in all_args:
-                        try:
-                            arg_results[arg] = bool(method(arg))
-                        except Exception:
-                            arg_results[arg] = False
-                    supported_count = sum(
-                        1 for v in arg_results.values() if v
-                    )
-                    results[method_name] = {
-                        "supported": supported_count,
-                        "total": len(all_args),
-                        "args": arg_results,
-                    }
-                else:
-                    results[method_name] = False
-            except Exception:
-                results[method_name] = False
-        else:
-            results[method_name] = False
-    return results
+    def protocol_families(self) -> Dict[str, List[type]]:
+        return PROTOCOL_FAMILY_GROUPS
+
+    def vendor_protocols(self) -> List[type]:
+        return list(VENDOR_PROTOCOLS)
+
+    def version_arg(self, parser: argparse.ArgumentParser) -> None:
+        add_version_arg(parser)
 
 
-def parse_version(version_str: str) -> Tuple[int, int, int]:
-    """Parse version string like '10.11.0' to tuple."""
-    parts = version_str.split('.')
-    major = int(parts[0]) if len(parts) > 0 else 0
-    minor = int(parts[1]) if len(parts) > 1 else 0
-    patch = int(parts[2]) if len(parts) > 2 else 0
-    return (major, minor, patch)
+ADAPTER = MariaDBInfoCliAdapter()
 
 
-def _calculate_protocol_stats(
-    support_methods: Dict[str, Any]
-) -> Tuple[int, int]:
-    """Calculate supported and total counts from support methods."""
-    supported_count = 0
-    total_count = 0
-    for value in support_methods.values():
-        if isinstance(value, dict):
-            supported_count += value["supported"]
-            total_count += value["total"]
-        else:
-            total_count += 1
-            if value:
-                supported_count += 1
-    return supported_count, total_count
+def create_parser(subparsers: Any) -> argparse.ArgumentParser:
+    """Register the ``info`` command."""
+    return info_cli.register(subparsers, ADAPTER)
 
 
-def _build_protocol_info(
-    dialect,
-    group_name: str,
-    protocols: List[type],
-    verbose: int
-) -> Dict[str, Dict[str, Any]]:
-    """Build protocol support information for a single group."""
-    group_info = {}
-    for protocol in protocols:
-        protocol_name = protocol.__name__
-        support_methods = check_protocol_support(dialect, protocol)
-        supported_count, total_count = _calculate_protocol_stats(
-            support_methods
-        )
-
-        percentage = round(
-            supported_count / total_count * 100, 1
-        ) if total_count > 0 else 0
-
-        if verbose >= 2:
-            group_info[protocol_name] = {
-                "supported": supported_count,
-                "total": total_count,
-                "percentage": percentage,
-                "methods": support_methods,
-            }
-        else:
-            group_info[protocol_name] = {
-                "supported": supported_count,
-                "total": total_count,
-                "percentage": percentage,
-            }
-    return group_info
+def handle(args: argparse.Namespace) -> None:
+    """Handle one ``info`` invocation."""
+    code = info_cli.run(args, ADAPTER)
+    if code:
+        raise SystemExit(code)
 
 
-def _get_status_style(pct: float) -> Tuple[str, str]:
-    """Get color and symbol based on percentage."""
-    if pct == 100:
-        return "green", "[OK]"
-    elif pct >= 50:
-        return "yellow", "[~]"
-    elif pct > 0:
-        return "red", "[~]"
-    else:
-        return "red", "[X]"
-
-
-def _format_method_display(method: str) -> str:
-    """Format method name for display."""
-    return (
-        method.replace("supports_", "")
-        .replace("_", " ")
-        .replace("is_", "")
-        .replace("_available", "")
-    )
-
-
-def _display_method_details(console: Any, method: str, value: Any) -> None:
-    """Display detailed method support information."""
-    method_display = _format_method_display(method)
-
-    if isinstance(value, dict):
-        console.print(f" [dim]{method_display}:[/dim]")
-        for arg, supported in value.get("args", {}).items():
-            m_status = (
-                "[green][OK][/green]" if supported
-                else "[red][X][/red]"
-            )
-            console.print(f" {m_status} {arg}")
-    else:
-        m_status = (
-            "[green][OK][/green]" if value
-            else "[red][X][/red]"
-        )
-        console.print(f" {m_status} {method_display}")
-
-
-def _display_protocol_item(
-    console: Any,
-    protocol_name: str,
-    stats: Dict[str, Any],
-    verbose: int
-) -> None:
-    """Display a single protocol's support information."""
-    pct = stats["percentage"]
-    color, symbol = _get_status_style(pct)
-
-    bar_len = 20
-    filled = int(pct / 100 * bar_len)
-    progress_bar = "#" * filled + "-" * (bar_len - filled)
-
-    sup = stats["supported"]
-    tot = stats["total"]
-    console.print(
-        f" [{color}]{symbol}[/{color}] {protocol_name}: "
-        f"[{color}]{progress_bar}[/{color}] "
-        f"{pct:.0f}% ({sup}/{tot})"
-    )
-
-    if verbose >= 2 and "methods" in stats:
-        for method, value in stats["methods"].items():
-            _display_method_details(console, method, value)
-
-
-def _display_protocol_group(
-    console: Any,
-    group_name: str,
-    protocols: Dict[str, Any],
-    verbose: int
-) -> None:
-    """Display a protocol group's support information."""
-    if group_name in DIALECT_SPECIFIC_GROUPS:
-        console.print(
-            f"\n [bold underline]{group_name}:[/bold underline] "
-            f"[dim](dialect-specific)[/dim]"
-        )
-    else:
-        console.print(
-            f"\n [bold underline]{group_name}:[/bold underline]"
-        )
-
-    for protocol_name, stats in protocols.items():
-        _display_protocol_item(console, protocol_name, stats, verbose)
-
-
-def _display_info_rich(
-    info: Dict, verbose: int, version_display: str,
-    is_connected: bool = True
-):
-    """Display info using rich console."""
-    from rich.console import Console
-
-    console = Console(force_terminal=True)
-
-    console.print(
-        "\n[bold cyan]MariaDB Environment Information[/bold cyan]\n"
-    )
-
-    if is_connected:
-        console.print(
-            f"[bold]MariaDB Version:[/bold] {version_display} "
-            f"[dim](from actual connection)[/dim]\n"
-        )
-    else:
-        console.print(
-            f"[bold]MariaDB Version:[/bold] {version_display} "
-            f"[yellow](default value - no database connection)[/yellow]\n"
-        )
-
-    label = "Detailed" if verbose >= 2 else "Family Overview"
-    console.print(
-        f"[bold green]Protocol Support ({label}):[/bold green]"
-    )
-
-    for group_name, protocols in info["protocols"].items():
-        _display_protocol_group(console, group_name, protocols, verbose)
-
-    console.print()
+__all__ = [
+    "ADAPTER",
+    "DEFAULT_VERSION",
+    "MariaDBInfoCliAdapter",
+    "PROTOCOL_FAMILY_GROUPS",
+    "VENDOR_PROTOCOLS",
+    "create_parser",
+    "handle",
+]

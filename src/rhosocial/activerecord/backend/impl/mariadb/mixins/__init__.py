@@ -29,7 +29,10 @@ Mixin Organization:
 - grouping.py: ROLLUP support
 - join.py: LATERAL join support
 - array.py: Array support (not natively supported)
-- ddl_column.py: DDL column/table capability checks
+- ddl_table.py: the table domain -- CREATE TABLE options plus the RENAME TABLE
+  statement and the statement-level ALTER TABLE qualifiers
+- ddl_column.py: the column domain -- DDL column capability checks plus the
+  MODIFY / CHANGE COLUMN actions and the IF [NOT] EXISTS column qualifiers
 - view.py: View DDL support
 - generated_column.py: Generated column, identity and auto-increment support
 - function.py: SQL function version checks
@@ -37,7 +40,6 @@ Mixin Organization:
 - column_type.py: the column class each common Python type means here
 """
 
-from .integer_auto_increment_column_suggestion import MariaDBIntegerAutoIncrementColumnSuggestionMixin
 from .introspection import MariaDBIntrospectionMixin
 from .status import MariaDBStatusDialectMixin
 from .transaction import MariaDBTransactionMixin
@@ -52,18 +54,19 @@ from .locking import MariaDBLockingMixin
 from .trigger import MariaDBTriggerMixin
 from .json import MariaDBJSONMixin
 from .fulltext_search import MariaDBFullTextSearchMixin
-from .ddl_table import MariaDBTableMixin
+from .ddl_table import (
+    MariaDBTableMixin,
+    MariaDBRenameTableMixin,
+    MariaDBAlterTableMixin,
+)
 from .set_type import MariaDBSetTypeMixin
-from .modify_column import MariaDBModifyColumnMixin
 from .concurrency import MariaDBConcurrencyMixin, AsyncMariaDBConcurrencyMixin
 from .partition import MariaDBPartitionMixin
+from .partition_maintenance import MariaDBPartitionMaintenanceMixin
 from .types import MariaDBTypeSupportMixin
-from .data_type_suggestions import MariaDBDataTypeSuggestionsMixin
-from .ddl_rename_table import MariaDBRenameTableMixin
 from .truncate import MariaDBTruncateMixin
-from .ddl.column import MariaDBAlterColumnModifierMixin
 from .ddl.constraint import MariaDBAlterConstraintModifierMixin
-from .ddl.alter_table import MariaDBAlterTableMixin
+from .ddl_alter_table_options import MariaDBAlterTableOptionsMixin
 from .ddl.maintenance import MariaDBMaintenanceMixin
 from .ddl.routine import MariaDBRoutineMixin
 from .ddl.admin import MariaDBAdminMixin
@@ -85,7 +88,13 @@ from .explain import MariaDBExplainMixin
 from .grouping import MariaDBGroupingMixin
 from .join import MariaDBJoinMixin
 from .array import MariaDBArrayMixin
-from .ddl_column import MariaDBDDLColumnMixin
+from .string_ops import MariaDBStringOpsMixin
+from .trim import MariaDBTrimMixin
+from .ddl_column import (
+    MariaDBDDLColumnMixin,
+    MariaDBModifyColumnMixin,
+    MariaDBAlterColumnModifierMixin,
+)
 from .ddl_view import MariaDBViewMixin
 from .generated_column import MariaDBGeneratedColumnMixin
 from .function import MariaDBFunctionMixin
@@ -94,7 +103,6 @@ from .column_type import MariaDBColumnTypeMixin
 from .literal import MariaDBLiteralValueMixin
 
 __all__ = [
-    'MariaDBIntegerAutoIncrementColumnSuggestionMixin',
     'MARIADB_VERSION_BOUNDARIES',
     'MariaDBIntrospectionMixin',
     'MariaDBStatusDialectMixin',
@@ -116,6 +124,7 @@ __all__ = [
     'MariaDBConcurrencyMixin',
     'AsyncMariaDBConcurrencyMixin',
     'MariaDBPartitionMixin',
+    'MariaDBPartitionMaintenanceMixin',
     'MariaDBTypeSupportMixin',
     'MariaDBColumnTypeMixin',
     'MariaDBAlterColumnModifierMixin',
@@ -124,6 +133,7 @@ __all__ = [
     'MariaDBTruncateMixin',
     'MariaDBAlterTableMixin',
     'MariaDBMaintenanceMixin',
+    'MariaDBAlterTableOptionsMixin',
     'MariaDBRoutineMixin',
     'MariaDBAdminMixin',
     'MariaDBDateTimeMixin',
@@ -142,11 +152,12 @@ __all__ = [
     'MariaDBGroupingMixin',
     'MariaDBJoinMixin',
     'MariaDBArrayMixin',
+    'MariaDBStringOpsMixin',
+    'MariaDBTrimMixin',
     'MariaDBDDLColumnMixin',
     'MariaDBViewMixin',
     'MariaDBGeneratedColumnMixin',
     'MariaDBFunctionMixin',
     'MariaDBNamespaceMixin',
-    'MariaDBColumnTypeMixin',
     'MariaDBLiteralValueMixin',
 ]

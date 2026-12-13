@@ -10,7 +10,7 @@ This module tests MariaDB-specific DDL features including:
 - Inline index definitions
 - ENUM type helper
 """
-from rhosocial.activerecord.backend.expression.statements import auto_increment_parts  # noqa: E402
+from rhosocial.activerecord.migration.manager import TableMigrationManager  # noqa: E402
 import pytest
 from rhosocial.activerecord.backend.expression import (
     CreateTableStatement,
@@ -260,7 +260,7 @@ class TestMySQLColumnComment:
 
 def _auto_id(dialect, data_type, constraints, **kwargs):
     """Build an integer auto-increment id column from the backend suggestion."""
-    suggested_type, attributes = auto_increment_parts(dialect, data_type)
+    suggested_type, attributes = TableMigrationManager.integer_auto_increment_parts(dialect, data_type)
     return ColumnDefinition(
         dialect, "id", suggested_type,
         constraints=constraints + [
@@ -515,10 +515,10 @@ class TestMySQLEnumType:
         assert 'a' in repr_str
 
     def test_enum_empty_values_raises_error(self):
-        """Test that empty values list raises ValueError."""
+        """Test that empty values list is refused at render time."""
         dialect = MariaDBDialect()
-        with pytest.raises(ValueError, match="ENUM must have at least one value"):
-            MariaDBEnumType(dialect, [])
+        with pytest.raises(TypeError, match="ENUM must have at least one value"):
+            MariaDBEnumType(dialect, []).to_sql()
 
     def test_enum_in_column_definition(self):
         """Test ENUM type used in column definition."""
@@ -580,10 +580,10 @@ class TestMySQLSetType:
         assert 'MariaDBSetType' in repr_str
 
     def test_set_empty_values_raises_error(self):
-        """Test that empty values list raises ValueError."""
+        """Test that empty values list is refused at render time."""
         dialect = MariaDBDialect()
-        with pytest.raises(ValueError, match="SET must have at least one value"):
-            MariaDBSetType(dialect, [])
+        with pytest.raises(TypeError, match="SET must have at least one value"):
+            MariaDBSetType(dialect, []).to_sql()
 
 
 class TestMySQLTableConstraints:
@@ -686,7 +686,7 @@ class TestMySQLTableConstraints:
 
     def test_check_constraint(self):
         """Test CHECK table constraint."""
-        from rhosocial.activerecord.backend.expression import Column, Literal
+        from rhosocial.activerecord.backend.expression import Column, Parameter
         from rhosocial.activerecord.backend.expression.predicates import ComparisonPredicate
         # Versioned, because the CHECK probe is version-gated at 10.2.1 and a
         # dialect with no version cannot answer it.
@@ -696,7 +696,7 @@ class TestMySQLTableConstraints:
             ColumnDefinition(dialect, "age", IntegerType(dialect)),
         ]
         check = TableConstraint(dialect, branch=TableCheckConstraint(dialect, ComparisonPredicate(
-                dialect, ">=", Column(dialect, "age"), Literal(dialect, 0, inline=True)
+                dialect, ">=", Column(dialect, "age"), Parameter(dialect, 0, inline=True)
             )))
         expr = CreateTableStatement(
             dialect=dialect, table=Table(dialect, "users"), columns=columns, table_constraints=[check],
@@ -768,7 +768,12 @@ class TestMySQLCompleteTableCreation:
                 constraints=[ColumnConstraint(dialect, branch=ColumnNotNullConstraint(dialect))],
                 comment=ColumnCommentClause(dialect, 'User status')
             ),
-            ColumnDefinition(dialect, 'created_at', DateTimeType(dialect), comment=ColumnCommentClause(dialect, 'Creation timestamp'))
+            ColumnDefinition(
+                dialect,
+                'created_at',
+                DateTimeType(dialect),
+                comment=ColumnCommentClause(dialect, 'Creation timestamp'),
+            )
         ]
         
         indexes = [

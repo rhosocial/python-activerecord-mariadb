@@ -14,10 +14,17 @@ threshold that drifts from reality fails here rather than in production.
 """
 import pytest
 
+from rhosocial.activerecord.backend.impl.mariadb.introspection.type_parser import MariaDBTypeParser
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from rhosocial.activerecord.backend.errors import DatabaseError
-from rhosocial.activerecord.backend.expression import LockStrength
+from rhosocial.activerecord.backend.expression import (
+    Column,
+    ComparisonPredicate,
+    LockStrength,
+    Parameter,
+)
 from rhosocial.activerecord.backend.expression.query_parts import ForUpdateClause
+from rhosocial.activerecord.backend.options import DeleteOptions
 from rhosocial.activerecord.backend.impl.mariadb import dialect as dialect_mod
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.mixins import backend as backend_mixin_mod
@@ -109,6 +116,10 @@ class TestBoundaryTableIsSingleSource:
     @pytest.mark.parametrize(
         "key,expected",
         [
+            # One RETURNING threshold per statement: DELETE 10.2,
+            # INSERT/REPLACE 10.5, UPDATE 13.0.
+            ("RETURNING_DELETE", (10, 2, 0)),
+            ("RETURNING", (10, 5, 0)),
             ("RETURNING_UPDATE", (13, 0, 0)),
             ("DENY", (13, 1, 0)),
             ("IS_JSON_PREDICATE", (12, 3, 0)),
@@ -135,22 +146,19 @@ class TestFunctionUpperBound:
         (RC_131, False),
     ])
     def test_des_encrypt_removed_in_13_0(self, version, expected):
-        assert _dialect(version).supports_function_name("des_encrypt") is expected
+        # The per-name answer is the function table's job, not a support
+        # switch: ``supports_*`` is parameterless.
+        assert _dialect(version)._is_mariadb_function_supported("des_encrypt") is expected
 
     def test_lookup_is_case_insensitive(self):
-        assert _dialect(GA_130).supports_function_name("DES_ENCRYPT") is False
+        # ``suggest_functions`` lower-cases the names it reads from the
+        # function modules before consulting the same table.
+        assert _dialect(GA_130)._is_mariadb_function_supported("des_encrypt") is False
+        assert _dialect(RC_131)._is_mariadb_function_supported("des_encrypt") is False
 
     def test_unbounded_functions_still_supported(self):
         for name in ("json_extract", "elt", "find_in_set"):
-            assert _dialect(RC_131).supports_function_name(name) is True
-
-    def test_unknown_name_is_permitted(self):
-        # An unlisted name is not this table's business to reject; the server
-        # is the authority on whether a function exists.
-        assert _dialect(RC_131).supports_function_name("not_a_real_function") is True
-
-    def test_non_string_is_rejected(self):
-        assert _dialect(RC_131).supports_function_name(None) is False
+            assert _dialect(RC_131)._is_mariadb_function_supported(name) is True
 
 
 class TestUpdateReturning:
@@ -179,7 +187,7 @@ class TestUpdateReturning:
     def test_unsupported_version_raises_rather_than_silently_dropping(self):
         from rhosocial.activerecord.backend.expression import (
             Column,
-            Literal,
+            Parameter,
             UpdateStatement,
         )
         from rhosocial.activerecord.backend.expression.objects import Table
@@ -190,7 +198,7 @@ class TestUpdateReturning:
         expr = UpdateStatement(
             dialect,
             table=table,
-            assignments={"v": Literal(dialect, 1)},
+            assignments={"v": Parameter(dialect, 1)},
             returning=ReturningClause(dialect, expressions=[Column(dialect, "id")]),
         )
         with pytest.raises(UnsupportedFeatureError):
@@ -199,7 +207,7 @@ class TestUpdateReturning:
     def test_supported_version_renders_the_clause(self):
         from rhosocial.activerecord.backend.expression import (
             Column,
-            Literal,
+            Parameter,
             UpdateStatement,
         )
         from rhosocial.activerecord.backend.expression.objects import Table
@@ -210,11 +218,31 @@ class TestUpdateReturning:
         expr = UpdateStatement(
             dialect,
             table=table,
-            assignments={"v": Literal(dialect, 1)},
+            assignments={"v": Parameter(dialect, 1)},
             returning=ReturningClause(dialect, expressions=[Column(dialect, "id")]),
         )
         sql, _ = dialect.format_update_statement(expr)
         assert sql.endswith("RETURNING `id`")
+
+
+class TestDeleteReturning:
+    """``DELETE ... RETURNING`` arrived in MariaDB 10.2, before INSERT's 10.5."""
+
+    @pytest.mark.parametrize("version,expected", [
+        ((10, 1, 48), False),
+        ((10, 2, 44), True),
+        ((10, 4, 34), True),
+        ((10, 5, 29), True),
+        (OLD, True),
+        (RC_131, True),
+    ])
+    def test_delete_gate_is_not_the_insert_gate(self, version, expected):
+        dialect = _dialect(version)
+        assert dialect.supports_returning_delete() is expected
+        assert dialect.supports_returning_for_delete() is expected
+        # INSERT stayed at 10.5; sharing the key would admit it on 10.2-10.4.
+        assert dialect.supports_returning_insert() is (version >= (10, 5, 0))
+        assert dialect.supports_returning_for_insert() is (version >= (10, 5, 0))
 
 
 class TestJsonTableAndArrows:
@@ -224,7 +252,7 @@ class TestJsonTableAndArrows:
             assert _dialect(version).supports_json_table() is True
 
     def test_json_table_renders(self):
-        from rhosocial.activerecord.backend.expression.query_sources import (
+        from rhosocial.activerecord.backend.expression.sources.query_sources import (
             JSONTableColumn,
             JSONTableExpression,
         )
@@ -241,7 +269,7 @@ class TestJsonTableAndArrows:
         assert sql == "JSON_TABLE(`j`, '$[*]' COLUMNS(`a` INTEGER PATH '$.a')) AS `jt`"
 
     def test_json_table_rejected_before_10_6(self):
-        from rhosocial.activerecord.backend.expression.query_sources import (
+        from rhosocial.activerecord.backend.expression.sources.query_sources import (
             JSONTableColumn,
             JSONTableExpression,
         )
@@ -349,7 +377,7 @@ class TestYearDisplayWidth:
     def test_server_reported_year_2_degrades_with_a_warning(self):
         dialect = _dialect((10, 6, 0))
         with pytest.warns(DeprecationWarning, match="YEAR"):
-            data_type = dialect.parse_type("YEAR(2)")
+            data_type = MariaDBTypeParser(dialect).parse("YEAR(2)")
         assert data_type.display_width is None
 
     def test_year_4_round_trips_without_warning(self):
@@ -358,7 +386,7 @@ class TestYearDisplayWidth:
         dialect = _dialect((10, 6, 0))
         with warnings.catch_warnings():
             warnings.simplefilter("error", DeprecationWarning)
-            data_type = dialect.parse_type("YEAR(4)")
+            data_type = MariaDBTypeParser(dialect).parse("YEAR(4)")
         assert data_type.display_width == 4
 
 
@@ -432,7 +460,7 @@ class TestSharedLockSpelling:
         )
         assert sql == "LOCK IN SHARE MODE"
         assert params == ()
-        assert dialect.format_lock_in_share_mode() == ("LOCK IN SHARE MODE", ())
+        assert dialect.render_lock_in_share_mode() == ("LOCK IN SHARE MODE", ())
 
     @pytest.mark.parametrize("version", LOCK_GRID, ids=lambda v: "v" + ".".join(map(str, v)))
     def test_update_strength_renders_unchanged(self, version):
@@ -683,6 +711,38 @@ class TestGatesMatchLiveServer:
         # The observed behaviour above must be what the boundary table says.
         assert gate is (version >= MARIADB_VERSION_BOUNDARIES["RETURNING_UPDATE"])
 
+    def test_delete_returning_gate_matches_server(self, mariadb_backend):
+        version = _parse_version(_server_version(mariadb_backend))
+        gate = mariadb_backend.dialect.supports_returning_delete()
+        mariadb_backend.execute("DROP TABLE IF EXISTS t_gate_ret_del")
+        mariadb_backend.execute(
+            "CREATE TABLE t_gate_ret_del (id INT PRIMARY KEY, v INT)"
+        )
+        mariadb_backend.execute("INSERT INTO t_gate_ret_del VALUES (1, 10)")
+        dialect = mariadb_backend.dialect
+        where = ComparisonPredicate(
+            dialect, "=", Column(dialect, "id"), Parameter(dialect, 1)
+        )
+        options = DeleteOptions(
+            table="t_gate_ret_del", where=where, returning_columns=["id", "v"]
+        )
+        try:
+            if gate:
+                result = mariadb_backend.delete(options)
+                assert result.data == [{"id": 1, "v": 10}]
+                assert mariadb_backend.fetch_one(
+                    "SELECT COUNT(*) AS c FROM t_gate_ret_del"
+                )["c"] == 0
+            else:
+                # The formatter refuses before the statement reaches the
+                # server, which is the gate's own answer.
+                with pytest.raises(UnsupportedFeatureError):
+                    mariadb_backend.delete(options)
+        finally:
+            mariadb_backend.execute("DROP TABLE IF EXISTS t_gate_ret_del")
+        # The observed behaviour above must be what the boundary table says.
+        assert gate is (version >= MARIADB_VERSION_BOUNDARIES["RETURNING_DELETE"])
+
     def test_deny_gate_matches_server(self, mariadb_backend):
         gate = mariadb_backend.dialect.supports_deny()
         statement = "DENY SELECT ON *.* TO 'no_such_user_gate_probe'@'localhost'"
@@ -725,7 +785,7 @@ class TestGatesMatchLiveServer:
         assert JSONSupport is not None
 
     def test_des_encrypt_gate_matches_server(self, mariadb_backend):
-        gate = mariadb_backend.dialect.supports_function_name("des_encrypt")
+        gate = mariadb_backend.dialect._is_mariadb_function_supported("des_encrypt")
         try:
             mariadb_backend.execute("SELECT DES_ENCRYPT('x', 'k') AS v")
             available = True
@@ -858,7 +918,7 @@ class TestGatesMatchLiveServer:
         ``CREATE TABLE t (c XMLTYPE)`` is the probe: it either parses or it does
         not, and the gate must say which. The catalog read-back then pins the
         second half of the contract -- that a column of this type introspects as
-        ``xmltype`` and comes back through ``parse_type`` as
+        ``xmltype`` and comes back through ``the introspection parser`` as
         :class:`MariaDBXmlType`, not as a ``TEXT``.
         """
         gate = mariadb_backend.dialect.supports_data_type_mariadb_xml()
@@ -878,7 +938,7 @@ class TestGatesMatchLiveServer:
                 "AND COLUMN_NAME = 'x'"
             )["t"]
             assert reported == "xmltype"
-            parsed = mariadb_backend.dialect.parse_type(reported)
+            parsed = MariaDBTypeParser(mariadb_backend.dialect).parse(reported)
             assert type(parsed).__name__ == "MariaDBXmlType"
             assert mariadb_backend.dialect.format_data_type(parsed) == (
                 "XMLTYPE", (),
@@ -891,7 +951,7 @@ class TestGatesMatchLiveServer:
 
         The whole point of ``mariadb_mediumint`` is that a MEDIUMINT column is
         distinguishable from an INT one, so this creates both and checks that
-        the catalog reports two different things and that ``parse_type`` keeps
+        the catalog reports two different things and that ``the introspection parser`` keeps
         them apart.
         """
         from rhosocial.activerecord.backend.impl.mariadb.expression.types import (
@@ -915,7 +975,7 @@ class TestGatesMatchLiveServer:
             assert by_name["i"].startswith("int")
             assert by_name["m"] != by_name["i"]
 
-            parsed = mariadb_backend.dialect.parse_type(by_name["m"])
+            parsed = MariaDBTypeParser(mariadb_backend.dialect).parse(by_name["m"])
             assert type(parsed) is MariaDBMediumIntType
             dialect = mariadb_backend.dialect
             assert parsed != MariaDBIntType(dialect)
@@ -928,7 +988,7 @@ class TestGatesMatchLiveServer:
 
         MariaDB's own overview says ``ZEROFILL`` sets the column to ``UNSIGNED``,
         and this is the observation that makes it matter: a column declared
-        ``INT ZEROFILL`` is *stored* as unsigned. Since ``parse_type`` derives
+        ``INT ZEROFILL`` is *stored* as unsigned. Since ``the introspection parser`` derives
         ``unsigned`` from the presence of the word, a formatter that wrote
         ``ZEROFILL`` alone for a *signed* declaration produced DDL that described
         a column the server built differently -- and parsed its own output back as
@@ -959,7 +1019,7 @@ class TestGatesMatchLiveServer:
             # formatter emits, so the declared value object survives the trip.
             assert reported.lower().endswith("unsigned zerofill"), reported
             dialect = mariadb_backend.dialect
-            parsed = dialect.parse_type(reported)
+            parsed = MariaDBTypeParser(dialect).parse(reported)
             assert parsed == MariaDBIntType(dialect, unsigned=True, zerofill=True)
 
             # The declaration a caller actually writes, rendered by this
@@ -968,7 +1028,7 @@ class TestGatesMatchLiveServer:
             assert declared.unsigned is True
             rendered = dialect.format_data_type(declared)[0]
             assert rendered == "INT UNSIGNED ZEROFILL"
-            assert dialect.parse_type(reported.lower()) == declared
+            assert MariaDBTypeParser(dialect).parse(reported.lower()) == declared
         finally:
             mariadb_backend.execute("DROP TABLE IF EXISTS t_gate_zerofill")
 

@@ -62,7 +62,7 @@ _TYPE_CAPABILITIES = {
     "database": "supports_database_info",
     "sequences": "supports_sequence_introspection",  # MariaDB 10.3+
     "table-options": "supports_table_options_introspection",
-    "partitions": "supports_partition_info",
+    "partitions": "supports_partition_metadata_introspection",
     "routines": "supports_routine_introspection",
     "constraints": "supports_constraint_introspection",  # MariaDB 10.2.1+
     "unused-indexes": "supports_unused_indexes_detection",
@@ -600,11 +600,11 @@ def _handle_introspect_sync(args, backend: MariaDBBackend, provider):
                 provider.display_results(data, title="Table Options")
 
         elif args.type == "partitions":
-            partitions = introspector.list_partitions(
+            state = introspector.get_partition_state(
                 args.name, schema=None
             )
             provider.display_results(
-                _serialize_for_output(partitions),
+                _serialize_for_output([state]),
                 title=f"Partitions of {args.name}",
             )
 
@@ -761,7 +761,7 @@ async def _handle_introspect_async(args, backend: AsyncMariaDBBackend, provider)
     try:
         await backend.connect()
         # Same reason as the sync half: the dialect must know the server
-        # before a capability switch -- or a formatter -- can answer.
+        # before a support switch -- or a formatter -- can answer.
         await backend.introspect_and_adapt()
         _require_capability(args, backend)
 
@@ -873,11 +873,11 @@ async def _handle_introspect_async(args, backend: AsyncMariaDBBackend, provider)
                 provider.display_results(data, title="Table Options")
 
         elif args.type == "partitions":
-            partitions = await introspector.list_partitions(
+            state = await introspector.get_partition_state(
                 args.name, schema=None
             )
             provider.display_results(
-                _serialize_for_output(partitions),
+                _serialize_for_output([state]),
                 title=f"Partitions of {args.name}",
             )
 

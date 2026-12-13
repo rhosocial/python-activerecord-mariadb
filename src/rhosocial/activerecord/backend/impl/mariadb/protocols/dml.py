@@ -81,7 +81,7 @@ class MariaDBDMLOperationSupport(Protocol):
         ...
 
     def supports_returning_for_delete(self) -> bool:
-        """Whether RETURNING is supported for DELETE (MariaDB 10.5+)."""
+        """Whether RETURNING is supported for DELETE (MariaDB 10.2+)."""
         ...
 
     def supports_returning_for_replace(self) -> bool:
@@ -109,7 +109,7 @@ class MariaDBDMLOperationSupport(Protocol):
         """
         ...
 
-    def format_replace_statement(self, expr: Any) -> Tuple[str, tuple]:
+    def render_replace_statement(self, expr: Any) -> Tuple[str, tuple]:
         """Format REPLACE INTO statement.
 
         Args:

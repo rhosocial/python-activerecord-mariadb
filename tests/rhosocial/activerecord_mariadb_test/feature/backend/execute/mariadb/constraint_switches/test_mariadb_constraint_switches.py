@@ -32,7 +32,8 @@ trusting the docstring.
 
 import pytest
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
-from rhosocial.activerecord.backend.expression.core import Column, Literal
+from rhosocial.activerecord.backend.expression.column_types.column import Column
+from rhosocial.activerecord.backend.expression.value_types.parameter import Parameter
 from rhosocial.activerecord.backend.expression.predicates import ComparisonPredicate
 from rhosocial.activerecord.backend.expression.statements.ddl_alter import (
     AlterConstraintAction,
@@ -222,15 +223,17 @@ class TestConstraintSwitchValues:
         """The kind restriction is the expression layer's, not the probe's.
 
         ``AlterConstraintAction`` accepts only a CHECK or FOREIGN KEY branch, by
-        class; anything else is a ``ValueError`` at construction. That is a
+        class. That is asserted when SQL is asked for: the node collects, and a
+        kind that cannot carry the trait is a ``TypeError`` at render. It is a
         different failure from the probe's refusal and the two must not collapse
         into one.
         """
         dialect = _dialect()
-        with pytest.raises(ValueError, match="TableCheckConstraint or TableForeignKeyConstraint"):
-            AlterConstraintAction(
-                dialect, "probe_pk", constraint_kind=TablePrimaryKeyConstraint, enforced=True
-            )
+        action = AlterConstraintAction(
+            dialect, "probe_pk", constraint_kind=TablePrimaryKeyConstraint, enforced=True
+        )
+        with pytest.raises(TypeError, match="CHECK or FOREIGN KEY constraint"):
+            action.to_sql()
 
 
 class TestConstraintSwitchesAreDeclaredLocally:
@@ -445,7 +448,7 @@ class TestTheDeclaredProbesAreLoadBearing:
         constraint = TableConstraint(
             dialect,
             branch=TableCheckConstraint(
-                dialect, ComparisonPredicate(dialect, ">", Column(dialect, "a"), Literal(dialect, 0))
+                dialect, ComparisonPredicate(dialect, ">", Column(dialect, "a"), Parameter(dialect, 0))
             ),
             name="probe_ck",
             validation=ConstraintValidation.NOVALIDATE,

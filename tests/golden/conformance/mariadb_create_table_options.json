@@ -1,0 +1,1 @@
+{"kind":"mariadb_create_table_options","params":{"or_replace":false,"comment":null,"engine":null,"charset":null,"collate":null,"auto_increment":null,"row_format":null,"with_system_versioning":false}}

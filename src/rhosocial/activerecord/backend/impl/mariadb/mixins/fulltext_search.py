@@ -7,7 +7,10 @@ MariaDB full-text search features:
 - Query expansion mode
 - MATCH ... AGAINST expression
 """
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..expression.functions.match_against import MariaDBMatchAgainstExpression
 
 
 class MariaDBFullTextSearchMixin:
@@ -19,6 +22,8 @@ class MariaDBFullTextSearchMixin:
     - Query expansion mode
     - MATCH ... AGAINST expression
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_fulltext_index(self) -> bool:
         """MariaDB supports FULLTEXT indexes (MyISAM all versions, InnoDB 10.0+)."""
@@ -32,7 +37,7 @@ class MariaDBFullTextSearchMixin:
         """MariaDB supports QUERY EXPANSION."""
         return True
 
-    def format_fulltext_index_options(
+    def _format_fulltext_index_options_parts(
         self,
         index_name: str,
         columns: List[str],
@@ -56,7 +61,7 @@ class MariaDBFullTextSearchMixin:
             sql += f" WITH PARSER {self.format_identifier(parser_name)}"
         return sql, ()
 
-    def format_match_against_expression(self, expr) -> Tuple[str, tuple]:
+    def format_match_against_expression(self, expr: "MariaDBMatchAgainstExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBMatchAgainstExpression` node."""
         cols_sql = ", ".join(self.format_identifier(c) for c in expr.columns)
 

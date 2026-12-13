@@ -140,6 +140,10 @@ def resolve_connection_config_from_args(args):
         password=args.password,
         charset=args.charset,
         ssl_disabled=ssl_disabled,
+        # A CLI invocation is one statement: keep the server in autocommit.
+        # MariaDB 10.6+ blocks ALTER TABLE ... EXCHANGE PARTITION while an
+        # implicit transaction is open, which an autocommit-off session has.
+        autocommit=True,
     )
 
 

@@ -5,7 +5,8 @@ try:
 except ImportError:
     from typing_extensions import Annotated, Optional
 
-from rhosocial.activerecord.backend.expression.core import Column, Literal
+from rhosocial.activerecord.backend.expression.column_types.column import Column
+from rhosocial.activerecord.backend.expression.value_types.parameter import Parameter
 from rhosocial.activerecord.backend.expression.statements import (
     ColumnDefinition,
     CreateTableStatement,
@@ -38,8 +39,8 @@ from rhosocial.activerecord.base import (
     CollationAttribute,
     DDLAnnotation,
     DDLAnnotationHandler,
-    DDLSource,
     IdentityAttribute,
+    ModelDDLDeclaration,
     UseColumn,
     UseColumnAttributes,
     UseComment,
@@ -59,7 +60,7 @@ SQL_TYPE = MariaDBIntType(unsigned=True)
 FALLBACK_SQL_TYPE = MariaDBTextType()
 SQL_TYPE_MARKER = UseSqlType(SQL_TYPE, FALLBACK_SQL_TYPE)
 # A DDL position inlines its value, so the literal says so itself.
-DEFAULT_VALUE = Literal(DIALECT, "new", inline=True)
+DEFAULT_VALUE = Parameter(DIALECT, "new", inline=True)
 DEFAULT_CONSTRAINT = UseConstraint(
     ColumnDefaultConstraint,
     name="df_status_default",
@@ -266,7 +267,7 @@ class AsyncSingleKey(SingleKeyDeclarations, AsyncActiveRecord):
 
 def test_models_satisfy_ddl_source_and_preserve_field_order():
     for model in (SyncDDLSource, AsyncDDLSource):
-        assert isinstance(model, DDLSource)
+        assert isinstance(model, ModelDDLDeclaration)
         assert model.ddl_field_names() == MODEL_FIELDS
         assert model.field_python_type("tenant_id") is int
         assert model.field_is_optional("optional_note") is True

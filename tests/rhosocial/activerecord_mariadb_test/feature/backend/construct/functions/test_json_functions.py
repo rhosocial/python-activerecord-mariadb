@@ -17,7 +17,7 @@ This module tests MariaDB-specific JSON function functionality including:
 """
 import pytest
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
-from rhosocial.activerecord.backend.impl.mariadb.expression.json import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.functions.json import (
     MariaDBJSONExtractExpression,
     MariaDBJSONObjectExpression,
     MariaDBJSONArrayExpression,
@@ -28,32 +28,38 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.json import (
 class TestJSONFunctionProtocol:
     """Test JSON function protocol implementation."""
 
-    def test_supports_json_function_basic(self):
-        """Test basic JSON function support (MariaDB 10.2.3+)."""
+    def test_supports_json_type_and_path_basic(self):
+        """Test the JSON family gate (MariaDB 10.2.3+)."""
         dialect_102 = MariaDBDialect(version=(10, 2, 0))
-        assert not dialect_102.supports_json_function('JSON_EXTRACT')
+        assert not dialect_102.supports_json_type()
+        assert not dialect_102.supports_json_path()
 
         dialect_1023 = MariaDBDialect(version=(10, 2, 3))
-        assert dialect_1023.supports_json_function('JSON_EXTRACT')
+        assert dialect_1023.supports_json_type()
+        assert dialect_1023.supports_json_path()
 
         dialect_103 = MariaDBDialect(version=(10, 3, 0))
-        assert dialect_103.supports_json_function('JSON_EXTRACT')
+        assert dialect_103.supports_json_type()
 
-    def test_supports_json_function_json_table(self):
-        """Test JSON_TABLE support - MariaDB does NOT support JSON_TABLE."""
+    def test_supports_json_table(self):
+        """JSON_TABLE arrives with MariaDB 10.6, later than the function family."""
         dialect_103 = MariaDBDialect(version=(10, 3, 0))
-        assert not dialect_103.supports_json_function('JSON_TABLE')
+        assert not dialect_103.supports_json_table()
 
         dialect_105 = MariaDBDialect(version=(10, 5, 0))
-        assert not dialect_105.supports_json_function('JSON_TABLE')
+        assert not dialect_105.supports_json_table()
 
-    def test_supports_json_function_json_value(self):
-        """Test JSON_VALUE support (MariaDB 10.2.3+)."""
+        dialect_106 = MariaDBDialect(version=(10, 6, 0))
+        assert dialect_106.supports_json_table()
+
+    def test_json_family_names_are_version_gated_internally(self):
+        """Per-name answers live in the function table, not in a support switch."""
         dialect_102 = MariaDBDialect(version=(10, 2, 0))
-        assert not dialect_102.supports_json_function('JSON_VALUE')
+        assert not dialect_102._is_mariadb_function_supported("json_extract")
 
         dialect_1023 = MariaDBDialect(version=(10, 2, 3))
-        assert dialect_1023.supports_json_function('JSON_VALUE')
+        assert dialect_1023._is_mariadb_function_supported("json_extract")
+        assert dialect_1023._is_mariadb_function_supported("json_value")
 
     def test_format_json_extract_single_path(self):
         """Test JSON_EXTRACT with single path."""
@@ -78,7 +84,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_UNQUOTE function."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_unquote('data->"$.name"')
+        sql, params = dialect.render_json_unquote('data->"$.name"')
 
         assert sql == 'JSON_UNQUOTE(data->"$.name")'
         assert params == ()
@@ -165,7 +171,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_SET with single path-value pair."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_set('data', '$.name', 'John')
+        sql, params = dialect._format_json_set_parts('data', '$.name', 'John')
 
         assert sql == 'JSON_SET(data, %s, %s)'
         assert params == ('$.name', 'John')
@@ -174,7 +180,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_SET with multiple path-value pairs."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_set(
+        sql, params = dialect._format_json_set_parts(
             'data', '$.name', 'John',
             path_value_pairs=[('$.age', 30), ('$.city', 'NYC')]
         )
@@ -186,7 +192,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_REMOVE with single path."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_remove('data', '$.temp')
+        sql, params = dialect._format_json_remove_parts('data', '$.temp')
 
         assert sql == 'JSON_REMOVE(data, %s)'
         assert params == ('$.temp',)
@@ -195,7 +201,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_REMOVE with multiple paths."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_remove('data', '$.temp', paths=['$.cache', '$.old'])
+        sql, params = dialect._format_json_remove_parts('data', '$.temp', paths=['$.cache', '$.old'])
 
         assert sql == 'JSON_REMOVE(data, %s, %s, %s)'
         assert params == ('$.temp', '$.cache', '$.old')
@@ -204,7 +210,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_TYPE function."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_type('data')
+        sql, params = dialect.render_json_type('data')
 
         assert sql == 'JSON_TYPE(data)'
         assert params == ()
@@ -213,7 +219,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_VALID function."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_valid('data')
+        sql, params = dialect.render_json_valid('data')
 
         assert sql == 'JSON_VALID(data)'
         assert params == ()
@@ -222,7 +228,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_SEARCH with 'one' mode."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_search('data', 'John', all_=False)
+        sql, params = dialect._format_json_search_parts('data', 'John', all_=False)
 
         assert "JSON_SEARCH(data, 'one', %s)" in sql
         assert params == ('John',)
@@ -231,7 +237,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_SEARCH with 'all' mode."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_search('data', 'John', all_=True)
+        sql, params = dialect._format_json_search_parts('data', 'John', all_=True)
 
         assert "JSON_SEARCH(data, 'all', %s)" in sql
         assert params == ('John',)
@@ -240,7 +246,7 @@ class TestJSONFunctionProtocol:
         """Test JSON_SEARCH with path."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_search('data', 'John', path='$.users', all_=True)
+        sql, params = dialect._format_json_search_parts('data', 'John', path='$.users', all_=True)
 
         assert "JSON_SEARCH(data, 'all', %s, NULL, %s)" in sql
         assert params == ('John', '$.users')
@@ -250,10 +256,11 @@ class TestAsyncJSONFunctionProtocol:
     """Test async JSON function protocol (same as sync, but verifies parity)."""
 
     @pytest.mark.asyncio
-    async def test_async_supports_json_function(self):
-        """Test async version of supports_json_function."""
+    async def test_async_supports_json_type(self):
+        """Test async version of the JSON family gate."""
         dialect = MariaDBDialect(version=(10, 2, 3))
-        assert dialect.supports_json_function('JSON_EXTRACT')
+        assert dialect.supports_json_type()
+        assert dialect.supports_json_path()
 
     @pytest.mark.asyncio
     async def test_async_format_json_extract(self):
@@ -303,7 +310,7 @@ class TestAsyncJSONFunctionProtocol:
         """Test async version of JSON_SET formatting."""
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.format_json_set('data', '$.key', 'value')
+        sql, params = dialect._format_json_set_parts('data', '$.key', 'value')
 
         assert 'JSON_SET' in sql
         assert '$.key' in params

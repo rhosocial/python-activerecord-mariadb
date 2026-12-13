@@ -3,6 +3,7 @@
 
 import io
 import json
+import socket
 from contextlib import redirect_stderr, redirect_stdout
 
 import pytest
@@ -10,7 +11,11 @@ import pytest
 from rhosocial.activerecord.backend.impl.mariadb.__main__ import main
 from support.mariadb import get_scenario_raw
 
-import socket
+from support.rich_env import no_rich
+
+# The black-box cases assert the printed JSON, so they belong to the no-rich run.
+pytestmark = no_rich
+
 COMMANDS = [
     "info", "query", "introspect", "status",
     "named-expression", "named-procedure", "named-procedure-graph",

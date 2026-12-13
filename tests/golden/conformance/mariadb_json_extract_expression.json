@@ -1,0 +1,1 @@
+{"kind":"mariadb_json_extract_expression","params":{"json_column":"x","path":"x","alias":null}}

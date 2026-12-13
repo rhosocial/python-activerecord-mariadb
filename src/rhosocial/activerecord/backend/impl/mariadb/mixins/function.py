@@ -1,10 +1,14 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/function.py
 """MariaDB SQL function support mixin."""
-from typing import Dict, Tuple
+from typing import Tuple
+
+from ..suggestion.function_suggestion import MariaDBFunctionSuggestionMixin
 
 
-class MariaDBFunctionMixin:
+class MariaDBFunctionMixin(MariaDBFunctionSuggestionMixin):
     """MariaDB stored function DDL capability checks."""
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     #: MariaDB reads ``||`` as logical OR unless the server runs with
     #: ``PIPES_AS_CONCAT``, so ``CONCAT`` is the only unconditional spelling.
@@ -83,50 +87,6 @@ class MariaDBFunctionMixin:
         "des_encrypt": (None, (13, 0, 0)),
         "des_decrypt": (None, (13, 0, 0)),
     }
-
-    def supports_functions(self) -> Dict[str, bool]:
-        """Return supported SQL functions as function_name -> bool mapping.
-
-        This method combines:
-        1. Core functions from rhosocial.activerecord.backend.expression.functions
-        2. MariaDB-specific functions from rhosocial.activerecord.backend.impl.mariadb.functions
-        """
-        from rhosocial.activerecord.backend.expression.functions import (
-            __all__ as core_functions,
-        )
-        from rhosocial.activerecord.backend.impl.mariadb import functions as mariadb_functions
-
-        expression_constructors = {
-            "xmlagg", "xmlattributes", "xmlcomment", "xmlconcat",
-            "xmlelement", "xmlexists", "xmlforest", "xmlparse",
-            "xmlpi", "xmlquery", "xmlroot", "xmlserialize", "xmltable",
-        }
-        result = {}
-        for func_name in core_functions:
-            if func_name not in expression_constructors:
-                result[func_name] = True
-
-        mariadb_funcs = getattr(mariadb_functions, "__all__", [])
-        for func_name in mariadb_funcs:
-            if func_name in self._MARIADB_FUNCTION_VERSIONS:
-                result[func_name] = self._is_mariadb_function_supported(func_name)
-            elif func_name not in result:
-                result[func_name] = True
-
-        return result
-
-    def supports_function_name(self, name: str) -> bool:
-        """Whether ``name`` exists as a SQL function on the configured version.
-
-        Unlike :meth:`supports_functions`, which only reports what this
-        backend can construct, this answers the question for an arbitrary
-        name -- including functions that are *not* constructible here but
-        whose availability is version-bounded, such as the DES functions
-        removed in MariaDB 13.0.
-        """
-        if not isinstance(name, str):
-            return False
-        return self._is_mariadb_function_supported(name.strip().lower())
 
     def _is_mariadb_function_supported(self, func_name: str) -> bool:
         """Check if a MariaDB-specific function is supported based on version.

@@ -15,16 +15,24 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.types import (
 class TestSpatialTypes:
     """Synchronous tests for MariaDB spatial types with real database."""
 
-    def test_supports_spatial_type_detection(self, mariadb_backend):
-        """Test that dialect correctly detects spatial type support."""
-        dialect = mariadb_backend.dialect
+    def test_spatial_type_rendering(self, mariadb_backend):
+        """Test that every spatial type class renders its MariaDB word."""
+        from rhosocial.activerecord.backend.impl.mariadb.expression import types as maria_types
 
-        if dialect.version >= (5, 7, 0):
-            assert dialect.supports_spatial_type('POINT')
-            assert dialect.supports_spatial_type('GEOMETRY')
-            assert not dialect.supports_spatial_type('INVALID_TYPE')
-        else:
-            assert not dialect.supports_spatial_type('POINT')
+        dialect = mariadb_backend.dialect
+        cases = (
+            (maria_types.MariaDBGeometryType, "GEOMETRY"),
+            (maria_types.MariaDBPointType, "POINT"),
+            (maria_types.MariaDBLineStringType, "LINESTRING"),
+            (maria_types.MariaDBPolygonType, "POLYGON"),
+            (maria_types.MariaDBMultiPointType, "MULTIPOINT"),
+            (maria_types.MariaDBMultiLineStringType, "MULTILINESTRING"),
+            (maria_types.MariaDBMultiPolygonType, "MULTIPOLYGON"),
+            (maria_types.MariaDBGeometryCollectionType, "GEOMETRYCOLLECTION"),
+        )
+        for type_class, word in cases:
+            sql, _ = type_class(dialect).to_sql()
+            assert sql == word, f"{type_class.__name__} should render {word}"
 
     def test_supports_spatial_index_detection(self, mariadb_backend):
         """Test that dialect correctly detects SPATIAL index support."""
@@ -94,7 +102,7 @@ class TestSpatialTypes:
         """)
 
         dialect = mariadb_backend.dialect
-        sql, params = dialect.format_spatial_literal('POINT(5 5)')
+        sql, params = dialect._format_spatial_literal_parts('POINT(5 5)')
 
         mariadb_backend.execute(
             f"INSERT INTO test_spatial_literal (location) VALUES ({sql})",
@@ -119,7 +127,7 @@ class TestSpatialTypes:
         """)
 
         dialect = mariadb_backend.dialect
-        sql, params = dialect.format_spatial_literal('POINT(10 20)', 4326)
+        sql, params = dialect._format_spatial_literal_parts('POINT(10 20)', 4326)
 
         mariadb_backend.execute(
             f"INSERT INTO test_spatial_srid (location) VALUES ({sql})",
@@ -160,7 +168,7 @@ class TestSpatialTypes:
         assert result.data[0]['srid'] == 4326
 
     def test_format_st_as_text(self, mariadb_backend):
-        """Test format_st_as_text generates correct SQL."""
+        """Test render_st_as_text generates correct SQL."""
         mariadb_backend.execute("""
             CREATE TEMPORARY TABLE test_astext (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -173,7 +181,7 @@ class TestSpatialTypes:
         )
 
         dialect = mariadb_backend.dialect
-        sql, params = dialect.format_st_as_text('location')
+        sql, params = dialect.render_st_as_text('location')
 
         result = mariadb_backend.execute(
             f"SELECT {sql} as wkt FROM test_astext",
@@ -185,7 +193,7 @@ class TestSpatialTypes:
         mariadb_backend.execute("DROP TEMPORARY TABLE IF EXISTS test_astext")
 
     def test_format_st_as_geojson(self, mariadb_backend):
-        """Test format_st_as_geojson generates correct SQL."""
+        """Test render_st_as_geojson generates correct SQL."""
         dialect = mariadb_backend.dialect
         if hasattr(dialect, 'supports_geojson') and not dialect.supports_geojson():
             pytest.skip("GeoJSON not supported in this MariaDB version")
@@ -202,7 +210,7 @@ class TestSpatialTypes:
         )
 
         dialect = mariadb_backend.dialect
-        sql, params = dialect.format_st_as_geojson('location')
+        sql, params = dialect.render_st_as_geojson('location')
 
         result = mariadb_backend.execute(
             f"SELECT {sql} as geojson FROM test_geojson",
@@ -281,13 +289,13 @@ class TestSpatialTypes:
         """)
 
         dialect = mariadb_backend.dialect
-        index_sql, params = dialect.format_create_spatial_index(
+        index_sql, params = dialect._format_create_spatial_index_parts(
             'idx_location', 'test_spatial_idx', 'location'
         )
 
         mariadb_backend.execute(index_sql)
 
-        insert_sql, insert_params = dialect.format_spatial_literal('POINT(1 1)')
+        insert_sql, insert_params = dialect._format_spatial_literal_parts('POINT(1 1)')
         mariadb_backend.execute(
             f"INSERT INTO test_spatial_idx (name, location) VALUES ('test', {insert_sql})",
             insert_params
@@ -306,15 +314,17 @@ class TestAsyncSpatialTypes:
     """Asynchronous tests for MariaDB spatial types with real database."""
 
     @pytest.mark.asyncio
-    async def test_async_supports_spatial_type_detection(self, async_mariadb_backend):
-        """Test that dialect correctly detects spatial type support (async)."""
-        dialect = async_mariadb_backend.dialect
+    async def test_async_spatial_type_rendering(self, async_mariadb_backend):
+        """Test that spatial types render their MariaDB words (async)."""
+        from rhosocial.activerecord.backend.impl.mariadb.expression import types as maria_types
 
-        if dialect.version >= (5, 7, 0):
-            assert dialect.supports_spatial_type('POINT')
-            assert dialect.supports_spatial_type('GEOMETRY')
-        else:
-            assert not dialect.supports_spatial_type('POINT')
+        dialect = async_mariadb_backend.dialect
+        for type_class, word in (
+            (maria_types.MariaDBGeometryType, "GEOMETRY"),
+            (maria_types.MariaDBPointType, "POINT"),
+        ):
+            sql, _ = type_class(dialect).to_sql()
+            assert sql == word, f"{type_class.__name__} should render {word}"
 
     @pytest.mark.asyncio
     async def test_async_format_spatial_literal(self, async_mariadb_backend):
@@ -327,7 +337,7 @@ class TestAsyncSpatialTypes:
         """)
 
         dialect = async_mariadb_backend.dialect
-        sql, params = dialect.format_spatial_literal('POINT(5 5)')
+        sql, params = dialect._format_spatial_literal_parts('POINT(5 5)')
 
         await async_mariadb_backend.execute(
             f"INSERT INTO test_async_spatial (location) VALUES ({sql})",
@@ -393,7 +403,7 @@ class TestAsyncSpatialTypes:
 
     @pytest.mark.asyncio
     async def test_async_format_st_as_geojson(self, async_mariadb_backend):
-        """Test format_st_as_geojson generates correct SQL (async)."""
+        """Test render_st_as_geojson generates correct SQL (async)."""
         dialect = async_mariadb_backend.dialect
         if hasattr(dialect, 'supports_geojson') and not dialect.supports_geojson():
             pytest.skip("GeoJSON not supported in this MariaDB version")
@@ -410,7 +420,7 @@ class TestAsyncSpatialTypes:
         )
 
         dialect = async_mariadb_backend.dialect
-        sql, params = dialect.format_st_as_geojson('location')
+        sql, params = dialect.render_st_as_geojson('location')
 
         result = await async_mariadb_backend.execute(
             f"SELECT {sql} as geojson FROM test_async_geojson",
@@ -436,13 +446,13 @@ class TestAsyncSpatialTypes:
         """)
 
         dialect = async_mariadb_backend.dialect
-        index_sql, _ = dialect.format_create_spatial_index(
+        index_sql, _ = dialect._format_create_spatial_index_parts(
             'idx_loc', 'test_async_idx', 'location'
         )
 
         await async_mariadb_backend.execute(index_sql)
 
-        insert_sql, insert_params = dialect.format_spatial_literal('POINT(1 1)')
+        insert_sql, insert_params = dialect._format_spatial_literal_parts('POINT(1 1)')
         await async_mariadb_backend.execute(
             f"INSERT INTO test_async_idx (location) VALUES ({insert_sql})",
             insert_params

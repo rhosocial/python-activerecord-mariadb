@@ -1,0 +1,1 @@
+{"kind":"mariadb_column_definition","params":{"name":"c","data_type":{"kind":"mariadb_int_type","params":{"unsigned":false,"zerofill":false}},"constraints":[],"comment":null,"generated_expression":null,"attributes":[],"character_set":null,"column_format":null,"storage":null,"invisible":null}}

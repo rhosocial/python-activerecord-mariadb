@@ -1,0 +1,1 @@
+{"kind":"mariadb_get_partitions_expression","params":{"table_name":"MariaDBDialect"}}

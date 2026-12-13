@@ -3,12 +3,9 @@
 
 MariaDB uses DATE_ADD/DATE_SUB/TIMESTAMPDIFF for datetime arithmetic.
 """
-from typing import Any, Tuple, TYPE_CHECKING
+from typing import Any, Tuple
 
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
-
-if TYPE_CHECKING:
-    from .backend import MARIADB_VERSION_BOUNDARIES
 
 
 class MariaDBDateTimeMixin:
@@ -18,6 +15,8 @@ class MariaDBDateTimeMixin:
     diff expressions using DATE_FORMAT, DATE_ADD, DATE_SUB and
     TIMESTAMPDIFF.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def format_date_trunc_expression(self, expr: "Any") -> Tuple[str, tuple]:
         source_sql, source_params = expr.source.to_sql()

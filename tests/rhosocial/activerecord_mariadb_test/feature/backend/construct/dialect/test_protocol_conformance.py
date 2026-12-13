@@ -7,6 +7,7 @@ This test ensures:
 2. All protocols have at least one member
 3. No two protocols share the same method name (no overlap)
 """
+import importlib
 import inspect
 import sys
 from itertools import combinations
@@ -18,6 +19,7 @@ elif sys.version_info >= (3, 12):
 
 import pytest
 from rhosocial.activerecord.backend.dialect import protocols as dialect_protocols
+from rhosocial.activerecord.backend.suggestion import protocols as suggestion_protocols
 from rhosocial.activerecord.backend.impl.mariadb import dialect as mariadb_dialect
 from rhosocial.activerecord.backend.impl.mariadb import mixins as mysql_mixins
 from rhosocial.activerecord.backend.impl.mariadb import protocols as mariadb_protocols
@@ -48,7 +50,11 @@ def get_all_protocol_methods(proto: type) -> set:
                 k for k in getattr(cls, "__annotations__", {})
                 if not k.startswith("_")
             )
-    return members
+    # ``get_protocol_members`` also reports class-body markers such as
+    # ``__capability_gate__`` and ``__capability_group__``. They are
+    # declarations about the protocol, not part of its callable interface, so
+    # the member set (and the overlap test built on it) must ignore them.
+    return {name for name in members if not name.startswith("_")}
 
 
 def get_own_protocol_methods(proto: type) -> set:
@@ -57,16 +63,28 @@ def get_own_protocol_methods(proto: type) -> set:
     Used for forward coverage: only checks methods the protocol itself declares,
     since parent protocol methods are typically implemented by generic mixins.
     """
+    # Python 3.8-3.11 copy inherited Protocol members into the subclass's own
+    # ``__dict__`` / ``__annotations__``. Subtract everything any base declares
+    # so the "declared directly" member set matches 3.12+'s
+    # ``get_protocol_members`` -- otherwise a base-level member such as
+    # ``NamespaceSupport.separator`` is mistaken for one this protocol
+    # introduced, and its mixin is blamed for not implementing it.
+    inherited = set()
+    for base in getattr(proto, "__mro__", ())[1:]:
+        inherited.update(
+            k for k in getattr(base, "__annotations__", {})
+            if not k.startswith("_")
+        )
     members = set()
     for name in proto.__dict__:
-        if name.startswith("_"):
+        if name.startswith("_") or name in inherited:
             continue
         val = proto.__dict__[name]
         if callable(val) or isinstance(val, (property, classmethod, staticmethod)):
             members.add(name)
     members.update(
         k for k in getattr(proto, "__annotations__", {})
-        if not k.startswith("_")
+        if not k.startswith("_") and k not in inherited
     )
     return members
 
@@ -90,7 +108,7 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.CTESupport,
     dialect_protocols.CollationSupport,
     dialect_protocols.ColumnAttributeSupport,
-    dialect_protocols.ColumnTypeSupport,
+    suggestion_protocols.ColumnTypeSuggestionSupport,
     dialect_protocols.DataTypeSupport,
     dialect_protocols.TimestampSupport,
     dialect_protocols.DqlOrderSupport,
@@ -108,10 +126,27 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.MergeSupport,
     dialect_protocols.OrderedSetAggregationSupport,
     dialect_protocols.PartitionSupport,
+    dialect_protocols.PartitionMaintenanceSupport,
+    dialect_protocols.SubpartitionMaintenanceSupport,
     dialect_protocols.QualifyClauseSupport,
     dialect_protocols.ReturningSupport,
+    dialect_protocols.PartitionSelectionSupport,
+    dialect_protocols.PartitionSelectionOptionsSupport,
+    dialect_protocols.PartitionSelectionSelectSupport,
+    dialect_protocols.PartitionSelectionInsertSupport,
+    dialect_protocols.PartitionSelectionUpdateSupport,
+    dialect_protocols.PartitionSelectionDeleteSupport,
+    dialect_protocols.PartitionSelectionMergeSupport,
+    # Core split the RETURNING aggregate into per-statement gates and an
+    # options container. MariaDB answers each of them: its mixin declares the
+    # per-statement switches and the clause renderer, and the dialect satisfies
+    # the option probes through the shared implementation.
+    dialect_protocols.ReturningInsertSupport,
+    dialect_protocols.ReturningUpdateSupport,
+    dialect_protocols.ReturningDeleteSupport,
+    dialect_protocols.ReturningOptionsSupport,
     dialect_protocols.SetOperationSupport,
-    dialect_protocols.SQLFunctionSupport,
+    suggestion_protocols.FunctionSuggestionSupport,
     dialect_protocols.TemporalTableSupport,
     dialect_protocols.UpsertSupport,
     dialect_protocols.WildcardSupport,
@@ -129,7 +164,34 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.AutoIncrementColumnSupport,
     dialect_protocols.DatabaseAssignedColumnSupport,
     dialect_protocols.IdentityColumnSupport,
-    dialect_protocols.IntegerAutoIncrementColumnSuggestionSupport,
+    # One protocol per partition operation MariaDB answers.
+    suggestion_protocols.PartitionBuildSuggestionSupport,
+    suggestion_protocols.PartitionAddSuggestionSupport,
+    suggestion_protocols.PartitionDropSuggestionSupport,
+    suggestion_protocols.PartitionTruncateSuggestionSupport,
+    suggestion_protocols.PartitionDetachSuggestionSupport,
+    suggestion_protocols.PartitionAttachSuggestionSupport,
+    suggestion_protocols.PartitionExchangeSuggestionSupport,
+    suggestion_protocols.PartitionSplitSuggestionSupport,
+    suggestion_protocols.PartitionCoalesceSuggestionSupport,
+    suggestion_protocols.PartitionRemovePartitioningSuggestionSupport,
+    suggestion_protocols.PartitionMoveSuggestionSupport,
+    suggestion_protocols.PartitionAnalyzeSuggestionSupport,
+    suggestion_protocols.PartitionCheckSuggestionSupport,
+    suggestion_protocols.PartitionOptimizeSuggestionSupport,
+    suggestion_protocols.PartitionRebuildSuggestionSupport,
+    suggestion_protocols.PartitionRepairSuggestionSupport,
+    suggestion_protocols.PartitionRetentionSuggestionSupport,
+    suggestion_protocols.PartitionTableDropSuggestionSupport,
+    suggestion_protocols.PartitionSubSplitSuggestionSupport,
+    suggestion_protocols.PartitionSubMergeSuggestionSupport,
+    suggestion_protocols.CreateTableSuggestionSupport,
+    suggestion_protocols.DropTableSuggestionSupport,
+    # The four change-plan points are answered by the same suggestion package.
+    suggestion_protocols.ColumnReorderSuggestionSupport,
+    suggestion_protocols.TableConstraintChangeSuggestionSupport,
+    suggestion_protocols.TableIndexChangeSuggestionSupport,
+    suggestion_protocols.PartitionSchemeChangeSuggestionSupport,
     dialect_protocols.ConstraintSupport,
     dialect_protocols.CreateDomainSupport,
     dialect_protocols.CreateIndexSupport,
@@ -156,16 +218,26 @@ MYSQL_PROTOCOLS = [
     dialect_protocols.TruncateSupport,
     dialect_protocols.TransactionalDDLSupport,
     # --- Introspection and sessions ---
-    dialect_protocols.IntrospectionSupport,
+    # Core split the single ``IntrospectionSupport`` into four protocol
+    # families and deleted the async twins, which divided nothing. MariaDB
+    # answers all four: declaration from information_schema, runtime from the
+    # instrument catalogue, the data families by aggregating the rows, and DDL
+    # from ``SHOW CREATE``. The probes that answer False inside the operational
+    # family (unused-indexes, table-stats, index-stats) still *exist*, which is
+    # what protocol conformance asks; the refusal is their value, not a missing
+    # member.
+    dialect_protocols.IntrospectionContainerSupport,
+    dialect_protocols.StructureIntrospectionSupport,
+    dialect_protocols.OperationalStatsIntrospectionSupport,
+    dialect_protocols.DataProfileIntrospectionSupport,
+    dialect_protocols.DdlExtractionIntrospectionSupport,
     dialect_protocols.TransactionControlSupport,
     # --- MariaDB-specific protocols ---
     mysql_protocols.MariaDBAdminSupport,
     mysql_protocols.MariaDBAlterTableSupport,
-    mysql_protocols.MariaDBCTESupport,
     mysql_protocols.MariaDBCharsetCollationSupport,
     mysql_protocols.MariaDBDMLOperationSupport,
     mysql_protocols.MariaDBFullTextSearchSupport,
-    mysql_protocols.MariaDBIntersectExceptSupport,
     mysql_protocols.MariaDBJSONFunctionSupport,
     mysql_protocols.MariaDBLockingSupport,
     mysql_protocols.MariaDBMaintenanceSupport,
@@ -181,10 +253,27 @@ MYSQL_PROTOCOLS = [
     mysql_protocols.MariaDBSystemVersioningSupport,
     mysql_protocols.MariaDBTableSupport,
     mysql_protocols.MariaDBTriggerSupport,
-    mysql_protocols.MariaDBWindowFunctionSupport,
     # MariaDB's own data-type attributes. This one was declared and never
     # composed, which made all nine of its capability members unreachable.
     mysql_protocols.MariaDBTypeSupport,
+    # Core split several capability protocols into their own modules. MariaDB
+    # composes the mixins that implement all of them; classify them explicitly
+    # so the partition test stays complete as core's protocol set grows.
+    dialect_protocols.DDLColumnSupport,
+    dialect_protocols.DMLSupport,
+    dialect_protocols.DQLSupport,
+    dialect_protocols.DatabaseNameSupport,
+    dialect_protocols.DateTimeSupport,
+    dialect_protocols.ExpressionSupport,
+    dialect_protocols.FunctionCallSupport,
+    dialect_protocols.LpadSupport,
+    dialect_protocols.PredicateSupport,
+    dialect_protocols.PropertyGraphNameSupport,
+    dialect_protocols.RelationSourceSupport,
+    dialect_protocols.RepeatSupport,
+    dialect_protocols.RpadSupport,
+    dialect_protocols.SchemaNameSupport,
+    dialect_protocols.TrimSupport,
 ]
 
 
@@ -211,6 +300,22 @@ class TestProtocolConformance:
 # satisfies one by accident, the negative test fails and forces a conscious
 # decision (move to MYSQL_PROTOCOLS or revert).
 MARIADB_NOT_IMPLEMENTED = [
+    # --- Backend-specific protocols with a member nothing implements ---
+    # These three were listed as supported only because they were bases of
+    # MariaDBDialect: inheriting a runtime-checkable Protocol copies its
+    # ellipsis-bodied members onto the class, so isinstance() answered True
+    # without any implementation behind it. With the protocol bases gone,
+    # structural matching asks the real question and finds the gap:
+    # * ``MariaDBCTESupport.supports_cte`` (the mixin answers
+    #   ``supports_basic_cte`` instead),
+    # * ``MariaDBIntersectExceptSupport.supports_intersect_all`` /
+    #   ``supports_except_all``,
+    # * ``MariaDBWindowFunctionSupport.supports_named_windows``.
+    # Recorded here rather than papered over; move one back to
+    # MYSQL_PROTOCOLS when its mixin actually implements every member.
+    mysql_protocols.MariaDBCTESupport,
+    mysql_protocols.MariaDBIntersectExceptSupport,
+    mysql_protocols.MariaDBWindowFunctionSupport,
     # UUID value expressions (generation / nil-max constants / cast) are not
     # implemented yet on this dialect. Listed here so the omission is a
     # recorded decision rather than a gap; move it to the implemented list
@@ -248,9 +353,6 @@ def get_all_generic_protocols() -> dict:
     discovered = {}
     for name, obj in inspect.getmembers(dialect_protocols, inspect.isclass):
         if Protocol not in getattr(obj, "__mro__", []) or not name.endswith("Support"):
-            continue
-        if name == "DDLTypeSupport":
-            assert obj is dialect_protocols.DataTypeSupport
             continue
         assert name == obj.__name__, f"unexpected protocol alias: {name}"
         discovered[name] = obj
@@ -343,18 +445,35 @@ class TestProtocolNonOverlap:
             # MySQL fulltext search restates the generic fulltext capabilities
             ('FulltextIndexSupport', 'MariaDBFullTextSearchSupport'),
             ('MariaDBFullTextSearchSupport', 'FulltextIndexSupport'),
-            # MariaDB's CTE protocol restates the recursive-CTE switch.
-            ('CTESupport', 'MariaDBCTESupport'),
-            ('MariaDBCTESupport', 'CTESupport'),
-            # MariaDB's INTERSECT/EXCEPT protocol restates two set-operation switches.
-            ('SetOperationSupport', 'MariaDBIntersectExceptSupport'),
-            ('MariaDBIntersectExceptSupport', 'SetOperationSupport'),
-            # MariaDB's window protocol restates the window-functions switch.
-            ('WindowFunctionSupport', 'MariaDBWindowFunctionSupport'),
-            ('MariaDBWindowFunctionSupport', 'WindowFunctionSupport'),
             # MariaDB's RETURNING protocol restates the clause renderer.
             ('ReturningSupport', 'MariaDBReturningSupport'),
             ('MariaDBReturningSupport', 'ReturningSupport'),
+            # ``ReturningSupport`` is the documented compatibility aggregate of
+            # the four split protocols (options + insert/update/delete), so it
+            # repeats their members by design.
+            ('ReturningSupport', 'ReturningOptionsSupport'),
+            ('ReturningOptionsSupport', 'ReturningSupport'),
+            ('ReturningSupport', 'ReturningInsertSupport'),
+            ('ReturningInsertSupport', 'ReturningSupport'),
+            ('ReturningSupport', 'ReturningUpdateSupport'),
+            ('ReturningUpdateSupport', 'ReturningSupport'),
+            ('ReturningSupport', 'ReturningDeleteSupport'),
+            ('ReturningDeleteSupport', 'ReturningSupport'),
+            # ``PartitionSelectionSupport`` is the compatibility aggregate of
+            # the options container and the five statement domains, so it
+            # repeats their members by design.
+            ('PartitionSelectionSupport', 'PartitionSelectionOptionsSupport'),
+            ('PartitionSelectionOptionsSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionSelectSupport'),
+            ('PartitionSelectionSelectSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionInsertSupport'),
+            ('PartitionSelectionInsertSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionUpdateSupport'),
+            ('PartitionSelectionUpdateSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionDeleteSupport'),
+            ('PartitionSelectionDeleteSupport', 'PartitionSelectionSupport'),
+            ('PartitionSelectionSupport', 'PartitionSelectionMergeSupport'),
+            ('PartitionSelectionMergeSupport', 'PartitionSelectionSupport'),
             # Rename table shares capability detection with ALTER TABLE
             ('AlterTableSupport', 'MariaDBRenameTableSupport'),
             ('MariaDBRenameTableSupport', 'AlterTableSupport'),
@@ -392,6 +511,24 @@ class TestProtocolNonOverlap:
             ('MariaDBRoutineSupport', 'CreateRoutineSupport'),
             ('DropRoutineSupport', 'MariaDBRoutineSupport'),
             ('MariaDBRoutineSupport', 'DropRoutineSupport'),
+            # MariaDB's own DML/column/table protocols restate the per-concept
+            # surfaces core now groups under DMLSupport / DDLColumnSupport.
+            ('MariaDBDMLOperationSupport', 'DMLSupport'),
+            ('DMLSupport', 'MariaDBDMLOperationSupport'),
+            ('MariaDBModifyColumnSupport', 'DDLColumnSupport'),
+            ('DDLColumnSupport', 'MariaDBModifyColumnSupport'),
+            ('MariaDBTableSupport', 'DDLColumnSupport'),
+            ('DDLColumnSupport', 'MariaDBTableSupport'),
+            # PartitionSupport and MariaDBPartitionSupport inherit the new
+            # capability subsets; their members are combined by design.
+            ('PartitionSupport', 'PartitionMaintenanceSupport'),
+            ('PartitionMaintenanceSupport', 'PartitionSupport'),
+            ('PartitionSupport', 'SubpartitionMaintenanceSupport'),
+            ('SubpartitionMaintenanceSupport', 'PartitionSupport'),
+            ('MariaDBPartitionSupport', 'PartitionMaintenanceSupport'),
+            ('PartitionMaintenanceSupport', 'MariaDBPartitionSupport'),
+            ('MariaDBPartitionSupport', 'SubpartitionMaintenanceSupport'),
+            ('SubpartitionMaintenanceSupport', 'MariaDBPartitionSupport'),
         }
 
         namespace_members = get_all_protocol_methods(dialect_protocols.NamespaceSupport)
@@ -456,7 +593,7 @@ class TestMySQLExpressionDialectSeparation:
 
     EXPRESSION_DIALECT_PAIRS = [
         ("MariaDBLoadDataStatement", "format_load_data_statement"),
-        ("MariaDBJSONTableExpression", "format_json_table_expression"),
+        ("MariaDBJSONTableExpression", "format_mariadb_json_table_expression"),
         ("MariaDBJSONExtractExpression", "format_json_extract_expression"),
         ("MariaDBJSONObjectExpression", "format_json_object_expression"),
         ("MariaDBJSONArrayExpression", "format_json_array_expression"),
@@ -542,13 +679,19 @@ class TestProtocolMethodSignatureConformance:
         ('ExplainSupport', 'format_explain_statement'),
         # QualifyClauseSupport: MariaDB doesn't support QUALIFY, param name differs
         ('QualifyClauseSupport', 'format_qualify_clause'),
-        # MariaDBLockingSupport: format_lock_in_share_mode uses different param name
-        ('MariaDBLockingSupport', 'format_lock_in_share_mode'),
+        # MariaDBLockingSupport: render_lock_in_share_mode uses different param name
+        ('MariaDBLockingSupport', 'render_lock_in_share_mode'),
         # GraphSupport: format_match_clause uses a different param name (_clause)
         ('GraphSupport', 'format_match_clause'),
         # OrderedSetAggregationSupport: format_ordered_set_aggregation uses a
         # different param name (_aggregation)
         ('OrderedSetAggregationSupport', 'format_ordered_set_aggregation'),
+        # Formatter-signature conformance renames the single expression
+        # parameter of every format_* method to `expr`; the generic protocols
+        # still spell these three legacy parameter names.
+        ('LockingSupport', 'format_for_update_clause'),
+        ('PartitionSupport', 'render_partition_definition'),
+        ('ReturningSupport', 'format_returning_clause'),
     }
 
     @pytest.mark.parametrize("protocol", MYSQL_PROTOCOLS)
@@ -683,22 +826,22 @@ class TestProtocolMixinReverseCoverage:
 # ============================================================================
 
 
-class TestTypeProtocolIsComposed:
-    """``MariaDBTypeSupport`` must be composed, exported, and answered correctly.
+class TestTypeProtocolIsReachable:
+    """``MariaDBTypeSupport`` must be exported, reachable, and answered correctly.
 
     The protocol was declared with nine ``supports_mariadb_*`` capability
     members, implemented by the mixin, and then left on the shelf: not exported
-    from ``protocols/__init__.py``, not composed into ``MariaDBDialect``, and not
-    in ``MYSQL_PROTOCOLS``. A ``runtime_checkable`` protocol is only an
-    ``isinstance`` target, so with nothing composed there was no way for any
-    caller -- or any test -- to see a single one of those members. MySQL's sibling
-    ``MySQLTypeSupport`` has always composed its own, which is the precedent that
-    makes this an inconsistency rather than a house style.
+    from ``protocols/__init__.py`` and not in ``MYSQL_PROTOCOLS``. A
+    ``runtime_checkable`` protocol is only an ``isinstance`` target, so with
+    nothing composed there was no way for any caller -- or any test -- to see a
+    single one of those members.
 
     Three things are checked here, and they are not the same thing:
 
-    1. **composed** — ``isinstance(dialect, MariaDBTypeSupport)`` holds, and the
-       protocol is really in the MRO rather than satisfied by accident;
+    1. **reachable, not inherited** — ``isinstance(dialect, MariaDBTypeSupport)``
+       holds while the protocol is deliberately *not* a base class: inheriting a
+       runtime-checkable Protocol contributes only its ellipsis-bodied members,
+       so the answer has to come from the mixin's real methods;
     2. **answered** — each member returns the value its docstring claims, with
        the two version-gated ones exercised on *both* sides of their boundary;
     3. **not vacuous** — a wrong entry in ``MYSQL_PROTOCOLS`` would fail, and an
@@ -725,8 +868,16 @@ class TestTypeProtocolIsComposed:
             is mariadb_protocol_types.MariaDBTypeSupport
         )
 
-    def test_protocol_is_composed_into_the_dialect(self):
-        assert mariadb_protocols.MariaDBTypeSupport in MariaDBDialect.__mro__
+    def test_protocol_is_satisfied_without_being_a_base_class(self):
+        """The protocol is an ``isinstance`` target only, never composed.
+
+        Inheriting it would copy its ellipsis stubs onto the dialect and make
+        the satisfaction check pass with nothing implementing them; the mixin
+        is what has to supply the real members.
+        """
+        dialect = mariadb_dialect.MariaDBDialect()
+        assert mariadb_protocols.MariaDBTypeSupport not in MariaDBDialect.__mro__
+        assert isinstance(dialect, mariadb_protocols.MariaDBTypeSupport)
 
     def test_dialect_satisfies_the_protocol(self):
         dialect = mariadb_dialect.MariaDBDialect()
@@ -970,3 +1121,126 @@ class TestTheBackendOwnAnswersAreTheEffectiveOnes:
             "a core class wins these backend methods, so the backend's "
             f"implementation is dead code: {shadowed}"
         )
+
+
+# ============================================================================
+# Introspection families — the split surface, and the names it replaced
+# ============================================================================
+
+
+class TestIntrospectionFamilySplit:
+    """Core's four introspection families are the whole surface here.
+
+    Core deleted the single ``IntrospectionSupport`` aggregate (and its async
+    twin) and split it into four families with a same-stem protocol/mixin
+    pair each, and deleted ``supports_partition_info`` with no alias. MariaDB
+    answered the old aggregate name and kept a second partition probe beside
+    its DDL protocol's; both are gone. What remains must be reachable, must
+    still answer, and must be the only spelling of each question.
+    """
+
+    FAMILIES = [
+        ("structure", "StructureIntrospectionSupport"),
+        ("operational_stats", "OperationalStatsIntrospectionSupport"),
+        ("data_profile", "DataProfileIntrospectionSupport"),
+        ("ddl_extraction", "DdlExtractionIntrospectionSupport"),
+    ]
+
+    SYNC_NAMES = [sync for _module, sync in FAMILIES]
+
+    @pytest.mark.parametrize("version", [(10, 2, 0), (10, 11, 0), (13, 1, 1)])
+    def test_supports_partition_info_is_gone_on_every_version(self, version):
+        """The duplicate probe is deleted, not aliased to the surviving name.
+
+        Every release in the matrix is walked because a ``__getattr__`` or a
+        subclass could otherwise answer for one construction path only -- the
+        absence has to hold for a dialect built at any version.
+        """
+        dialect = mariadb_dialect.MariaDBDialect(version=version)
+        assert not hasattr(dialect, "supports_partition_info")
+        # The partition question is still answerable -- by the DDL protocol's
+        # probe, which is the one the CLI map and the introspector read.
+        assert dialect.supports_partition_metadata_introspection() is True
+
+    def test_partitions_cli_map_points_at_the_metadata_probe(self):
+        """The CLI must not name a probe core no longer declares."""
+        from rhosocial.activerecord.backend.impl.mariadb.cli.introspect import (
+            INTROSPECT_TYPES,
+            _TYPE_CAPABILITIES,
+        )
+
+        assert "partitions" in INTROSPECT_TYPES
+        probe_name = _TYPE_CAPABILITIES["partitions"]
+        assert probe_name == "supports_partition_metadata_introspection"
+
+        dialect = mariadb_dialect.MariaDBDialect()
+        probe = getattr(dialect, probe_name, None)
+        assert callable(probe)
+        assert probe() is True
+
+    @pytest.mark.parametrize("module_name, sync_name", FAMILIES)
+    def test_family_protocols_import_from_their_own_module(
+        self, module_name, sync_name
+    ):
+        """Each family is its own module, and the package re-exports it.
+
+        Asserting identity against the package export catches a stale
+        re-export that resolves to a different class than the module holds -- the
+        two would satisfy ``isinstance`` identically and only diverge in
+        what a caller reading the module gets.
+        """
+        module = importlib.import_module(
+            "rhosocial.activerecord.backend.dialect.protocols.introspect."
+            + module_name
+        )
+        sync_proto = getattr(module, sync_name)
+
+        assert sync_proto.__module__ == module.__name__
+        assert sync_proto is getattr(dialect_protocols, sync_name)
+
+        assert isinstance(mariadb_dialect.MariaDBDialect(), sync_proto)
+
+    def test_the_deleted_aggregate_names_do_not_exist(self):
+        """Old names are gone with no aliases, in the package and in core."""
+        from rhosocial.activerecord.backend.dialect.protocols import (
+            introspect as introspect_package,
+        )
+
+        for name in ("IntrospectionSupport", "AsyncIntrospectionSupport"):
+            assert not hasattr(dialect_protocols, name), name
+            assert not hasattr(introspect_package, name), name
+            assert name not in introspect_package.__all__, name
+
+    def test_no_family_declares_the_deleted_partition_probe(self):
+        """``supports_partition_info`` is gone from the protocols too."""
+        for name in self.SYNC_NAMES:
+            protocol = getattr(dialect_protocols, name)
+            assert "supports_partition_info" not in get_all_protocol_methods(
+                protocol
+            ), name
+
+    def test_cli_info_reports_every_family(self):
+        """The four families are displayed, not folded back into one.
+
+        Core's own SQLite ``info`` reports none of them; copying that would
+        leave the split invisible in the one command whose job is to show
+        which questions a dialect answers.
+        """
+        from rhosocial.activerecord.backend.impl.mariadb.cli.info import (
+            PROTOCOL_FAMILY_GROUPS,
+        )
+
+        grouped = {
+            protocol
+            for protocols in PROTOCOL_FAMILY_GROUPS.values()
+            for protocol in protocols
+        }
+        missing = [
+            name for name in self.SYNC_NAMES
+            if getattr(dialect_protocols, name) not in grouped
+        ]
+        assert not missing, (
+            "introspection families missing from the info display: "
+            f"{missing}"
+        )
+

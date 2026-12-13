@@ -1,10 +1,10 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/returning.py
 """MariaDB RETURNING clause mixin.
 
-MariaDB 10.5+ supports RETURNING clause for INSERT, DELETE, and REPLACE statements.
-This is a MariaDB-specific feature not available in MySQL.
+MariaDB supports RETURNING for DELETE from 10.2, and for INSERT/REPLACE from
+10.5. This is a MariaDB-specific feature not available in MySQL.
 """
-from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from typing import Tuple, TYPE_CHECKING
 
 from .backend import MARIADB_VERSION_BOUNDARIES
 
@@ -15,8 +15,8 @@ if TYPE_CHECKING:
 class MariaDBReturningMixin:
     """MariaDB RETURNING clause support mixin.
 
-    MariaDB 10.5+ supports RETURNING clause for INSERT, DELETE, and
-    REPLACE statements, returning data from affected rows.
+    MariaDB supports RETURNING for DELETE from 10.2, and for INSERT/REPLACE
+    from 10.5, returning data from affected rows.
 
     Features:
     - RETURNING *: Return all columns
@@ -29,11 +29,13 @@ class MariaDBReturningMixin:
     - https://mariadb.com/kb/en/replace/
 
     Version Requirements:
-    - MariaDB 10.5.0+
+    - DELETE: MariaDB 10.2.0+
+    - INSERT / REPLACE: MariaDB 10.5.0+
+    - UPDATE: MariaDB 13.0.0+
 
     Comparison with PostgreSQL:
     - PostgreSQL supports RETURNING for INSERT, UPDATE, DELETE, MERGE
-    - MariaDB supports RETURNING for INSERT, DELETE, REPLACE (not UPDATE)
+    - MariaDB supports RETURNING for INSERT, DELETE, REPLACE; UPDATE from 13.0
     - MariaDB supports RETURNING with ON DUPLICATE KEY UPDATE
 
     Example:
@@ -41,6 +43,8 @@ class MariaDBReturningMixin:
         DELETE FROM users WHERE id = 1 RETURNING *;
         REPLACE INTO users (id, name) VALUES (1, 'Jane') RETURNING id;
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_returning(self) -> bool:
         """Whether RETURNING clause is supported.
@@ -73,10 +77,14 @@ class MariaDBReturningMixin:
     def supports_returning_for_delete(self) -> bool:
         """Whether RETURNING is supported for DELETE.
 
+        ``DELETE ... RETURNING`` predates ``INSERT ... RETURNING``: it was
+        measured accepted from 10.2.44, so the DELETE gate must not reuse the
+        INSERT key.
+
         Returns:
-            True if MariaDB version >= 10.5.0.
+            True if MariaDB version >= 10.2.0.
         """
-        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_DELETE'])
 
     def supports_returning_for_replace(self) -> bool:
         """Whether RETURNING is supported for REPLACE.
@@ -110,8 +118,8 @@ class MariaDBReturningMixin:
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
 
     def supports_returning_delete(self) -> bool:
-        """Whether RETURNING clause is supported for DELETE."""
-        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING'])
+        """Whether RETURNING clause is supported for DELETE (10.2+)."""
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_DELETE'])
 
     def supports_returning_update(self) -> bool:
         """Whether RETURNING clause is supported for UPDATE.
@@ -122,64 +130,15 @@ class MariaDBReturningMixin:
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_UPDATE'])
 
-    def format_returning_clause(
+
+    def render_returning_clause_from_obj(
         self,
-        columns: Optional[List[str]] = None,
-        expressions: Optional[List[Dict[str, Any]]] = None,
-        aliases: Optional[Dict[str, str]] = None
-    ) -> Tuple[str, tuple]:
-        """Format RETURNING clause for MariaDB.
-
-        Args:
-            columns: Column names to return.
-            expressions: Expressions with optional aliases.
-                        Each dict should have 'expression' and optionally 'alias'.
-            aliases: Column/expression to alias mappings.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-
-        Example:
-            >>> dialect.format_returning_clause(columns=['id', 'name'])
-            ('RETURNING `id`, `name`', ())
-            >>> dialect.format_returning_clause()
-            ('RETURNING *', ())
-        """
-        if not self.supports_returning():
-            return "", ()
-
-        items = []
-
-        if columns:
-            for col in columns:
-                alias = aliases.get(col) if aliases else None
-                if alias:
-                    items.append(f"{self.format_identifier(col)} AS {self.format_identifier(alias)}")
-                else:
-                    items.append(self.format_identifier(col))
-
-        if expressions:
-            for expr in expressions:
-                expr_text = expr.get("expression", "")
-                expr_alias = expr.get("alias")
-                if expr_alias:
-                    items.append(f"{expr_text} AS {self.format_identifier(expr_alias)}")
-                else:
-                    items.append(expr_text)
-
-        if not items:
-            return "RETURNING *", ()
-
-        return f"RETURNING {', '.join(items)}", ()
-
-    def format_returning_clause_from_obj(
-        self,
-        clause: "ReturningClause"
+        expr: "ReturningClause"
     ) -> Tuple[str, tuple]:
         """Format RETURNING clause from ReturningClause object.
 
         Args:
-            clause: ReturningClause instance with expressions.
+            expr: ReturningClause instance with expressions.
 
         Returns:
             Tuple of (SQL string, parameters tuple).
@@ -196,15 +155,15 @@ class MariaDBReturningMixin:
         all_params = []
         expr_parts = []
 
-        for expr in clause.expressions:
-            expr_sql, expr_params = expr.to_sql()
+        for item in expr.expressions:
+            expr_sql, expr_params = item.to_sql()
             expr_parts.append(expr_sql)
             all_params.extend(expr_params)
 
         returning_sql = f"RETURNING {', '.join(expr_parts)}"
 
-        if clause.alias:
-            returning_sql += f" AS {self.format_identifier(clause.alias)}"
+        if expr.alias:
+            returning_sql += f" AS {self.format_identifier(expr.alias)}"
 
         return returning_sql, tuple(all_params)
 

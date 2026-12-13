@@ -52,6 +52,8 @@ class MariaDBLockingMixin:
     covers every row the statement reads -- that is what MySQL's ``OF`` is
     narrowed away from, not a feature MariaDB lacks.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_for_update(self) -> bool:
         """Whether FOR UPDATE clause is supported.
@@ -118,7 +120,7 @@ class MariaDBLockingMixin:
 
     def format_for_update_clause(
         self,
-        clause: "ForUpdateClause"
+        expr: "ForUpdateClause"
     ) -> Tuple[str, tuple]:
         """Format FOR UPDATE clause for MariaDB.
 
@@ -150,7 +152,7 @@ class MariaDBLockingMixin:
 
         parts = []
 
-        strength = clause.strength
+        strength = expr.strength
         # The clause text is the enum's ``phrase``, never a copy kept here:
         # core writes each strength's SQL exactly once (``_LOCK_PHRASES``),
         # so a hand-maintained duplicate in this override would drift the
@@ -178,7 +180,7 @@ class MariaDBLockingMixin:
                 "SHARE (errno 1064 on every measured version, 10.2.44 "
                 "through 13.1.1), and LOCK IN SHARE MODE accepts neither "
                 "NOWAIT nor SKIP LOCKED. Use LockStrength.LOCK_IN_SHARE_MODE, "
-                "or format_lock_in_share_mode(), for a shared lock here.",
+                "or render_lock_in_share_mode(), for a shared lock here.",
             )
         if strength == LockStrength.KEY_SHARE and not self.supports_for_key_share():
             raise UnsupportedFeatureError(self.name, strength.phrase)
@@ -189,7 +191,7 @@ class MariaDBLockingMixin:
             )
         parts.append(strength.phrase)
 
-        if clause.of_columns:
+        if expr.of_columns:
             # MariaDB has no OF tbl_name on any lock clause: the scoping
             # suffix MySQL and PostgreSQL accept is a parse error here (errno
             # 1064 on every measured version, 10.2.44 through 13.1.1, under
@@ -212,12 +214,12 @@ class MariaDBLockingMixin:
                 "modifier are all errno 1064 on every measured version "
                 "(10.2.44 through 13.1.1). Use the bare lock -- "
                 "'FOR UPDATE', or 'LOCK IN SHARE MODE' via "
-                "format_lock_in_share_mode() -- which locks every row the "
+                "render_lock_in_share_mode() -- which locks every row the "
                 "statement reads rather than the tables named, and drop "
                 "of_columns.",
             )
 
-        if clause.skip_locked:
+        if expr.skip_locked:
             if not self.supports_for_update_skip_locked():
                 raise UnsupportedFeatureError(
                     self.name,
@@ -225,7 +227,7 @@ class MariaDBLockingMixin:
                     "SKIP LOCKED requires MariaDB 10.6 or later."
                 )
             parts.append("SKIP LOCKED")
-        elif clause.nowait:
+        elif expr.nowait:
             if not self.supports_for_update_nowait():
                 raise UnsupportedFeatureError(
                     self.name,
@@ -236,7 +238,7 @@ class MariaDBLockingMixin:
 
         return " ".join(parts), ()
 
-    def format_lock_in_share_mode(self, clause: "ForUpdateClause" = None) -> Tuple[str, tuple]:
+    def render_lock_in_share_mode(self, expr: "ForUpdateClause" = None) -> Tuple[str, tuple]:
         """Format LOCK IN SHARE MODE clause.
 
         This is MariaDB's spelling of the shared lock -- the only one it

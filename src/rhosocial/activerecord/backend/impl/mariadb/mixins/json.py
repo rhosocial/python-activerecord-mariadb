@@ -7,16 +7,23 @@ JSON arrow operators (-> and ->>).
 from typing import Union, Any, List, Optional, Tuple, TYPE_CHECKING
 
 from .backend import MARIADB_VERSION_BOUNDARIES
-from rhosocial.activerecord.backend.expression import bases
-from rhosocial.activerecord.backend.impl.mariadb.expression.json_table import (
+from rhosocial.activerecord.backend.expression.bases import BaseExpression
+from rhosocial.activerecord.backend.impl.mariadb.expression.sources import (
     JSONTableColumn as MariaDBJSONTableColumn,
 )
 
 if TYPE_CHECKING:
-    from rhosocial.activerecord.backend.expression.advanced_functions import (
+    from rhosocial.activerecord.backend.expression.functions import (
         JSONDocumentValue,
         JSONTextValue,
     )
+    from ..expression.functions.json import (
+        MariaDBJSONArrayExpression,
+        MariaDBJSONContainsExpression,
+        MariaDBJSONExtractExpression,
+        MariaDBJSONObjectExpression,
+    )
+    from ..expression.sources.json_table import MariaDBJSONTableExpression
 
     #: Core has one class per JSON operator, and this dialect renders either
     #: from the same code path -- so the parameter is a union, not one of the
@@ -63,6 +70,8 @@ class MariaDBJSONMixin:
     - JSON functions: MariaDB 10.2.3+
     - JSON arrow operators: MariaDB 10.2.7+
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_json_type(self) -> bool:
         """Whether JSON data type is supported.
@@ -94,28 +103,6 @@ class MariaDBJSONMixin:
         version could drop.
         """
         return self.version_at_least((10, 2, 3))
-
-    def supports_json_function(self, function_name: str) -> bool:
-        """Check if specific JSON function is supported.
-
-        Args:
-            function_name: Name of JSON function.
-
-        Returns:
-            True if function is supported in current MariaDB version.
-        """
-        if not self.version_at_least(MARIADB_VERSION_BOUNDARIES['JSON_FUNCTIONS']):
-            return False
-
-        json_functions = {
-            'json_extract', 'json_unquote', 'json_object', 'json_array',
-            'json_contains', 'json_set', 'json_insert', 'json_replace',
-            'json_remove', 'json_type', 'json_valid', 'json_keys',
-            'json_length', 'json_depth', 'json_merge', 'json_merge_patch',
-            'json_search', 'json_array_append', 'json_quote',
-            'json_query', 'json_value',
-        }
-        return function_name.lower() in json_functions
 
     def supports_json_arrow_operators(self) -> bool:
         """Whether native JSON arrow operators (-> and ->>) are usable.
@@ -161,7 +148,7 @@ class MariaDBJSONMixin:
         - `->`  -> JSON_EXTRACT(column, path)
         - `->>` -> JSON_UNQUOTE(JSON_EXTRACT(column, path))
         """
-        if isinstance(expr.column, bases.BaseExpression):
+        if isinstance(expr.column, BaseExpression):
             col_sql, col_params = expr.column.to_sql()
         else:
             col_sql, col_params = self.format_identifier(str(expr.column)), ()
@@ -195,8 +182,8 @@ class MariaDBJSONMixin:
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['JSON_TABLE'])
 
-    def format_mariadb_json_table_column(
-        self, column: "MariaDBJSONTableColumn"
+    def render_mariadb_json_table_column(
+        self, expr: "MariaDBJSONTableColumn"
     ) -> Tuple[str, tuple]:
         """Render one entry of a MariaDB ``JSON_TABLE`` column list.
 
@@ -211,20 +198,20 @@ class MariaDBJSONMixin:
         """
         from rhosocial.activerecord.backend.expression.types import DataType
 
-        name_sql = self.format_identifier(column.name)
-        if column.ordinality:
+        name_sql = self.format_identifier(expr.name)
+        if expr.ordinality:
             # FOR ORDINALITY takes no type and no path.
             return f"{name_sql} FOR ORDINALITY", ()
 
-        if column.type is None:
+        if expr.type is None:
             # No type was declared; MariaDB's default.
             type_sql = "VARCHAR(255)"
             params: tuple = ()
         else:
-            type_sql, params = DataType.as_type(self, column.type).to_sql()
-        path_sql = self.escape_sql_string(column.path) if column.path else None
+            type_sql, params = DataType.as_type(self, expr.type).to_sql()
+        path_sql = self.escape_sql_string(expr.path) if expr.path else None
 
-        if column.exists and path_sql is not None:
+        if expr.exists and path_sql is not None:
             # EXISTS is spelled between the type and PATH.
             head = f"{name_sql} {type_sql} EXISTS PATH '{path_sql}'"
         elif path_sql is not None:
@@ -232,10 +219,10 @@ class MariaDBJSONMixin:
         else:
             head = f"{name_sql} {type_sql}"
 
-        if column.error_handling:
-            token = str(column.error_handling).strip().upper()
+        if expr.error_handling:
+            token = str(expr.error_handling).strip().upper()
             if token == "DEFAULT":
-                default = column.default_value
+                default = expr.default_value
                 literal = (
                     f"'{self.escape_sql_string(str(default))}'"
                     if default is not None else "NULL"
@@ -252,35 +239,13 @@ class MariaDBJSONMixin:
                 raise UnsupportedFeatureError(
                     self.name,
                     "JSON_TABLE error handling",
-                    f"Unsupported JSON_TABLE error handling {column.error_handling!r}; "
+                    f"Unsupported JSON_TABLE error handling {expr.error_handling!r}; "
                     "expected NULL, TRUE, FALSE or DEFAULT.",
                 )
         return head, params
 
-    def format_json_table_expression(
-        self, expr
-    ) -> Tuple[str, tuple]:
-        """Format a JSON_TABLE expression.
-
-        Two node shapes are accepted, because both are reachable on a
-        ``MariaDBDialect``:
-
-        - :class:`MariaDBJSONTableExpression` -- carries ``json_doc`` plus
-          ``FOR ORDINALITY``, ``EXISTS``, ``ON EMPTY`` / ``ON ERROR`` and
-          ``NESTED PATH`` support.
-        - the core :class:`JSONTableExpression` -- carries ``json_column`` and
-          columns typed by a ``data_type`` expression.
-
-        Every string that reaches the SQL goes through identifier quoting or
-        single-quote escaping; column types are validated against a strict
-        allow-list, because unlike a path they are not data and are never
-        escaped, only accepted or rejected.
-
-        Raises:
-            UnsupportedFeatureError: If the server predates JSON_TABLE, a
-                column type is not a plain SQL type, or an ``error_handling``
-                mode is not recognised.
-        """
+    def _require_json_table_supported(self) -> None:
+        """Refuse JSON_TABLE before its MariaDB floor, naming the floor."""
         from rhosocial.activerecord.backend.dialect.exceptions import (
             UnsupportedFeatureError,
         )
@@ -294,43 +259,77 @@ class MariaDBJSONMixin:
                 f"JSON_TABLE requires MariaDB {required} or later.",
             )
 
-        # Two declared contracts reach this formatter, told apart by their
-        # class rather than by probing: the MariaDB node carries ``json_doc``
-        # and ``nested_paths``, the core node ``json_column``. What a plain
-        # string means differs with the class (document literal versus
-        # column name) and is part of the same per-class contract.
-        from rhosocial.activerecord.backend.expression.query_sources import (
+    def format_json_table_expression(self, expr) -> Tuple[str, tuple]:
+        """Format core's portable ``JSON_TABLE`` row source.
+
+        The core node carries ``json_column`` and columns typed by a
+        ``data_type`` expression. This backend's own node is a distinct kind
+        with a different document contract, so it renders through its own
+        formatter (``format_mariadb_json_table_expression``) instead of this
+        one asking which class it was handed.
+
+        The core node has no ``nested_paths`` field, so no ``NESTED PATH``
+        entry can appear here; that grammar is MariaDB's own node's.
+
+        Every string that reaches the SQL goes through identifier quoting or
+        single-quote escaping; column types are validated against a strict
+        allow-list, because unlike a path they are not data and are never
+        escaped, only accepted or rejected.
+
+        Raises:
+            UnsupportedFeatureError: If the server predates JSON_TABLE, a
+                column type is not a plain SQL type, or an ``error_handling``
+                mode is not recognised.
+        """
+        from rhosocial.activerecord.backend.expression.sources import (
             JSONTableExpression,
         )
-        from rhosocial.activerecord.backend.impl.mariadb.expression.json_table import (
+
+        self._require_json_table_supported()
+        if not isinstance(expr, JSONTableExpression):
+            raise TypeError(
+                "format_json_table_expression takes a JSONTableExpression, "
+                f"got {type(expr).__name__}"
+            )
+        doc_sql, params = self._json_column_sql(expr.json_column)
+        path_sql = self.escape_sql_string(expr.path)
+        column_defs = [self.format_json_table_column(col)[0] for col in expr.columns]
+        columns_sql = f"COLUMNS({', '.join(column_defs)})"
+        sql = f"JSON_TABLE({doc_sql}, '{path_sql}' {columns_sql})"
+        if expr.alias:
+            sql += f" AS {self.format_identifier(expr.alias)}"
+        return sql, params
+
+    def format_mariadb_json_table_expression(self, expr: "MariaDBJSONTableExpression") -> Tuple[str, tuple]:
+        """Format this backend's own ``JSON_TABLE`` row source.
+
+        The node carries ``json_doc`` plus ``FOR ORDINALITY``, ``EXISTS``,
+        ``ON EMPTY`` / ``ON ERROR`` and ``NESTED PATH`` support, and a plain
+        string is a document literal here rather than a column name. Core's
+        portable node is a distinct kind and renders through
+        ``format_json_table_expression``.
+
+        Raises:
+            UnsupportedFeatureError: If the server predates JSON_TABLE, a
+                column type is not a plain SQL type, or an ``error_handling``
+                mode is not recognised.
+        """
+        from rhosocial.activerecord.backend.impl.mariadb.expression.sources import (
             MariaDBJSONTableExpression,
         )
 
-        if isinstance(expr, MariaDBJSONTableExpression):
-            columns = list(expr.columns)
-            doc_sql, params = self._json_document_sql(expr.json_doc)
-            nested_paths = expr.nested_paths
-            # The expression settles the column's shape, and the two shapes
-            # differ: the MariaDB column carries the optional clauses, the
-            # core column does not.
-            render_column = self.format_mariadb_json_table_column
-        else:
-            if not isinstance(expr, JSONTableExpression):
-                raise TypeError(
-                    "format_json_table_expression takes a "
-                    "MariaDBJSONTableExpression or a JSONTableExpression, "
-                    f"got {type(expr).__name__}"
-                )
-            columns = list(expr.columns)
-            doc_sql, params = self._json_column_sql(expr.json_column)
-            nested_paths = []
-            render_column = self.format_json_table_column
+        self._require_json_table_supported()
+        if not isinstance(expr, MariaDBJSONTableExpression):
+            raise TypeError(
+                "format_mariadb_json_table_expression takes a "
+                f"MariaDBJSONTableExpression, got {type(expr).__name__}"
+            )
+        doc_sql, params = self._json_document_sql(expr.json_doc)
         path_sql = self.escape_sql_string(expr.path)
-
-        column_defs = [render_column(col)[0] for col in columns]
-        for nested in nested_paths:
+        column_defs = [self.render_mariadb_json_table_column(col)[0] for col in expr.columns]
+        for nested in expr.nested_paths:
             nested_cols = ", ".join(
-                self.format_mariadb_json_table_column(col)[0] for col in nested.columns
+                self.render_mariadb_json_table_column(col)[0] for col in nested.columns
             )
             # MariaDB's grammar is `NESTED PATH 'p' COLUMNS (...)` with no
             # alias; verified against 12.2 / 12.3 / 13.0 / 13.1, where adding
@@ -339,7 +338,6 @@ class MariaDBJSONMixin:
                 f"NESTED PATH '{self.escape_sql_string(nested.path)}' "
                 f"COLUMNS({nested_cols})"
             )
-
         columns_sql = f"COLUMNS({', '.join(column_defs)})"
         sql = f"JSON_TABLE({doc_sql}, '{path_sql}' {columns_sql})"
         if expr.alias:
@@ -349,13 +347,13 @@ class MariaDBJSONMixin:
     def _json_document_sql(self, json_doc) -> Tuple[str, tuple]:
         """Render a JSON document argument.
 
-        A :class:`~...expression.bases.BaseExpression` is rendered as SQL; a
+        A :class:`~...expression.bases.bases.BaseExpression` is rendered as SQL; a
         plain string is a JSON document and is emitted as a quoted literal, so
         a caller cannot smuggle SQL in through it.
         """
-        from rhosocial.activerecord.backend.expression import bases
+        from rhosocial.activerecord.backend.expression.bases import BaseExpression
 
-        if isinstance(json_doc, bases.BaseExpression):
+        if isinstance(json_doc, BaseExpression):
             return json_doc.to_sql()
         if isinstance(json_doc, str):
             return f"'{self.escape_sql_string(json_doc)}'", ()
@@ -368,9 +366,9 @@ class MariaDBJSONMixin:
 
         A plain string names a column and is quoted as an identifier.
         """
-        from rhosocial.activerecord.backend.expression import bases
+        from rhosocial.activerecord.backend.expression.bases import BaseExpression
 
-        if isinstance(json_column, bases.BaseExpression):
+        if isinstance(json_column, BaseExpression):
             return json_column.to_sql()
         if isinstance(json_column, str):
             return self.format_identifier(json_column), ()
@@ -378,7 +376,7 @@ class MariaDBJSONMixin:
             f"json_column must be a str or expression, got {type(json_column).__name__}"
         )
 
-    def format_json_extract_expression(self, expr) -> Tuple[str, tuple]:
+    def format_json_extract_expression(self, expr: "MariaDBJSONExtractExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBJSONExtractExpression` node."""
         sql, params = self._format_json_extract_parts(expr.json_column, expr.path)
         if expr.alias:
@@ -395,7 +393,7 @@ class MariaDBJSONMixin:
         path_placeholders = ', '.join([self.p() for _ in all_paths])
         return f"JSON_EXTRACT({json_doc}, {path_placeholders})", tuple(all_paths)
 
-    def format_json_unquote(self, json_val: str) -> Tuple[str, tuple]:
+    def render_json_unquote(self, expr: str) -> Tuple[str, tuple]:
         """Format JSON_UNQUOTE function.
 
         Args:
@@ -404,9 +402,9 @@ class MariaDBJSONMixin:
         Returns:
             Tuple of (SQL string, parameters tuple).
         """
-        return f"JSON_UNQUOTE({json_val})", ()
+        return f"JSON_UNQUOTE({expr})", ()
 
-    def format_json_object_expression(self, expr) -> Tuple[str, tuple]:
+    def format_json_object_expression(self, expr: "MariaDBJSONObjectExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBJSONObjectExpression` node."""
         sql, params = self._format_json_object_parts(expr.pairs)
         if expr.alias:
@@ -431,7 +429,7 @@ class MariaDBJSONMixin:
 
         return f"JSON_OBJECT({', '.join(parts)})", tuple(params)
 
-    def format_json_array_expression(self, expr) -> Tuple[str, tuple]:
+    def format_json_array_expression(self, expr: "MariaDBJSONArrayExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBJSONArrayExpression` node."""
         sql, params = self._format_json_array_parts(expr.values)
         if expr.alias:
@@ -445,7 +443,7 @@ class MariaDBJSONMixin:
         placeholders = ', '.join([self.p() for _ in values])
         return f"JSON_ARRAY({placeholders})", tuple(values)
 
-    def format_json_contains_expression(self, expr) -> Tuple[str, tuple]:
+    def format_json_contains_expression(self, expr: "MariaDBJSONContainsExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBJSONContainsExpression` node."""
         sql, params = self._format_json_contains_parts(
             expr.json_column, expr.value, expr.path
@@ -462,7 +460,7 @@ class MariaDBJSONMixin:
             return f"JSON_CONTAINS({target}, {self.p()}, {self.p()})", (candidate, path)
         return f"JSON_CONTAINS({target}, {self.p()})", (candidate,)
 
-    def format_json_set(
+    def _format_json_set_parts(
         self,
         json_doc: str,
         path: str,
@@ -495,7 +493,7 @@ class MariaDBJSONMixin:
 
         return f"JSON_SET({json_doc}, {', '.join(parts)})", tuple(params)
 
-    def format_json_remove(
+    def _format_json_remove_parts(
         self,
         json_doc: str,
         path: str,
@@ -518,7 +516,7 @@ class MariaDBJSONMixin:
         path_placeholders = ', '.join([self.p() for _ in all_paths])
         return f"JSON_REMOVE({json_doc}, {path_placeholders})", tuple(all_paths)
 
-    def format_json_type(self, json_val: str) -> Tuple[str, tuple]:
+    def render_json_type(self, expr: str) -> Tuple[str, tuple]:
         """Format JSON_TYPE function.
 
         Args:
@@ -527,9 +525,9 @@ class MariaDBJSONMixin:
         Returns:
             Tuple of (SQL string, parameters tuple).
         """
-        return f"JSON_TYPE({json_val})", ()
+        return f"JSON_TYPE({expr})", ()
 
-    def format_json_valid(self, json_val: str) -> Tuple[str, tuple]:
+    def render_json_valid(self, expr: str) -> Tuple[str, tuple]:
         """Format JSON_VALID function.
 
         Args:
@@ -538,9 +536,9 @@ class MariaDBJSONMixin:
         Returns:
             Tuple of (SQL string, parameters tuple).
         """
-        return f"JSON_VALID({json_val})", ()
+        return f"JSON_VALID({expr})", ()
 
-    def format_json_keys(
+    def _format_json_keys_parts(
         self,
         json_doc: str,
         path: Optional[str] = None
@@ -558,7 +556,7 @@ class MariaDBJSONMixin:
             return f"JSON_KEYS({json_doc}, {self.p()})", (path,)
         return f"JSON_KEYS({json_doc})", ()
 
-    def format_json_search(
+    def _format_json_search_parts(
         self,
         json_doc: str,
         search_str: str,
@@ -581,7 +579,7 @@ class MariaDBJSONMixin:
             return f"JSON_SEARCH({json_doc}, {one_or_all}, {self.p()}, NULL, {self.p()})", (search_str, path)
         return f"JSON_SEARCH({json_doc}, {one_or_all}, {self.p()})", (search_str,)
 
-    def format_json_arrow(
+    def _format_json_arrow_parts(
         self,
         json_doc: str,
         path: str,
@@ -605,9 +603,9 @@ class MariaDBJSONMixin:
             return f"JSON_UNQUOTE(JSON_EXTRACT({json_doc}, '{escaped_path}'))", ()
         return f"JSON_EXTRACT({json_doc}, '{escaped_path}')", ()
 
-    def format_json_merge(
+    def render_json_merge(
         self,
-        json_docs: List[str]
+        expr: List[str]
     ) -> Tuple[str, tuple]:
         """Format JSON_MERGE function.
 
@@ -617,13 +615,13 @@ class MariaDBJSONMixin:
         Returns:
             Tuple of (SQL string, parameters tuple).
         """
-        if len(json_docs) < 2:
+        if len(expr) < 2:
             raise ValueError("JSON_MERGE requires at least 2 JSON documents")
-        return f"JSON_MERGE({', '.join(json_docs)})", ()
+        return f"JSON_MERGE({', '.join(expr)})", ()
 
-    def format_json_merge_patch(
+    def render_json_merge_patch(
         self,
-        json_docs: List[str]
+        expr: List[str]
     ) -> Tuple[str, tuple]:
         """Format JSON_MERGE_PATCH function.
 
@@ -633,11 +631,11 @@ class MariaDBJSONMixin:
         Returns:
             Tuple of (SQL string, parameters tuple).
         """
-        if len(json_docs) < 2:
+        if len(expr) < 2:
             raise ValueError("JSON_MERGE_PATCH requires at least 2 JSON documents")
-        return f"JSON_MERGE_PATCH({', '.join(json_docs)})", ()
+        return f"JSON_MERGE_PATCH({', '.join(expr)})", ()
 
-    def format_json_query(
+    def _format_json_query_parts(
         self,
         json_doc: str,
         path: str
@@ -653,7 +651,7 @@ class MariaDBJSONMixin:
         """
         return f"JSON_QUERY({json_doc}, '{path}')", ()
 
-    def format_json_value(
+    def _format_json_value_parts(
         self,
         json_doc: str,
         path: str,
@@ -676,7 +674,7 @@ class MariaDBJSONMixin:
             return f"JSON_VALUE({json_doc}, '{path}' RETURNING {returning_sql})", ()
         return f"JSON_VALUE({json_doc}, '{path}')", ()
 
-    def format_json_exists(
+    def _format_json_exists_parts(
         self,
         json_doc: str,
         path: str

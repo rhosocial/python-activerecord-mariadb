@@ -9,11 +9,12 @@ This module tests MariaDB-specific spatial data type functionality including:
 - SPATIAL index creation
 """
 import pytest
+from rhosocial.activerecord.backend.impl.mariadb.introspection.type_parser import MariaDBTypeParser
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression import (
     types as maria_types,
 )
-from rhosocial.activerecord.backend.impl.mariadb.expression.spatial import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.functions.spatial import (
     MariaDBSTGeomFromTextExpression,
     MariaDBSTDistanceExpression,
     MariaDBSTWithinExpression,
@@ -22,33 +23,38 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.spatial import (
 
 
 class TestSpatialTypeProtocol:
-    """Test spatial data type protocol implementation."""
+    """Test spatial data type formatting.
 
-    def test_supports_spatial_type_point(self):
-        """Test POINT type support - MariaDB supports POINT in all versions."""
-        dialect_102 = MariaDBDialect(version=(10, 3, 0))
-        assert dialect_102.supports_spatial_type('POINT')
+    The spatial vocabulary is a closed set of MariaDB type classes, so the
+    check is the rendered word rather than a name-based probe: a dialect that
+    can format ``POINT`` is one that supports it.
+    """
 
-        dialect_103 = MariaDBDialect(version=(10, 3, 0))
-        assert dialect_103.supports_spatial_type('POINT')
-
-    def test_supports_spatial_type_all_types(self):
-        """Test all spatial types support."""
+    def test_spatial_types_render_their_mariadb_words(self):
+        """Every spatial type class renders the word MariaDB documents."""
         dialect = MariaDBDialect(version=(10, 3, 0))
 
-        spatial_types = [
-            'GEOMETRY', 'POINT', 'LINESTRING', 'POLYGON',
-            'MULTIPOINT', 'MULTILINESTRING', 'MULTIPOLYGON',
-            'GEOMETRYCOLLECTION'
-        ]
+        cases = (
+            (maria_types.MariaDBGeometryType, "GEOMETRY"),
+            (maria_types.MariaDBPointType, "POINT"),
+            (maria_types.MariaDBLineStringType, "LINESTRING"),
+            (maria_types.MariaDBPolygonType, "POLYGON"),
+            (maria_types.MariaDBMultiPointType, "MULTIPOINT"),
+            (maria_types.MariaDBMultiLineStringType, "MULTILINESTRING"),
+            (maria_types.MariaDBMultiPolygonType, "MULTIPOLYGON"),
+            (maria_types.MariaDBGeometryCollectionType, "GEOMETRYCOLLECTION"),
+        )
+        for type_class, word in cases:
+            sql, params = type_class(dialect).to_sql()
+            assert sql == word, f"{type_class.__name__} should render {word}"
+            assert params == ()
 
-        for stype in spatial_types:
-            assert dialect.supports_spatial_type(stype), f"{stype} should be supported"
-
-    def test_supports_spatial_type_invalid(self):
-        """Test invalid spatial type."""
+    def test_spatial_type_carries_srid(self):
+        """``REF_SYSTEM_ID`` is MariaDB's spelling for a declared SRID."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        assert not dialect.supports_spatial_type('INVALID_TYPE')
+        sql, params = maria_types.MariaDBPointType(dialect, srid=4326).to_sql()
+        assert sql == "POINT REF_SYSTEM_ID=4326"
+        assert params == ()
 
     def test_supports_spatial_index(self):
         """Test SPATIAL index support - InnoDB SPATIAL index from MariaDB 10.2.2+."""
@@ -104,7 +110,7 @@ class TestSpatialSRIDColumnAttribute:
     @pytest.mark.parametrize("word,cls_name", SPATIAL)
     def test_parse_reads_ref_system_id(self, dialect, word, cls_name):
         # The spaces around '=' are tolerated by the server and by the reader.
-        parsed = dialect.parse_type(f"{word.lower()} ref_system_id = 4326")
+        parsed = MariaDBTypeParser(dialect).parse(f"{word.lower()} ref_system_id = 4326")
         assert type(parsed).__name__ == cls_name
         assert parsed.srid == 4326
 
@@ -113,7 +119,7 @@ class TestSpatialSRIDColumnAttribute:
         cls = getattr(maria_types, cls_name)
         declared = cls(dialect, 4326)
         rendered, _ = dialect.format_data_type(declared)
-        assert dialect.parse_type(rendered) == declared
+        assert MariaDBTypeParser(dialect).parse(rendered) == declared
 
     def test_no_srid_renders_the_bare_word(self, dialect):
         for word, cls_name in self.SPATIAL:
@@ -125,10 +131,10 @@ class TestSpatialSRIDColumnAttribute:
 
         Every measured server rejects it (errno 1064), so it cannot come out of
         a MariaDB catalog, and it is deliberately not one of the spellings
-        ``parse_type`` reads: the type parses as the bare spatial word with no
+        ``the introspection parser`` reads: the type parses as the bare spatial word with no
         declared reference system rather than acquiring one from invalid DDL.
         """
-        assert dialect.parse_type("point srid 4326").srid is None
+        assert MariaDBTypeParser(dialect).parse("point srid 4326").srid is None
 
 
 class TestSpatialLiteralFormatting:
@@ -137,14 +143,14 @@ class TestSpatialLiteralFormatting:
     def test_format_spatial_literal(self):
         """Test spatial literal formatting."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_spatial_literal("POINT(1 1)")
+        sql, params = dialect._format_spatial_literal_parts("POINT(1 1)")
         assert "ST_GeomFromText" in sql
         assert params == ("POINT(1 1)",)
 
     def test_format_spatial_literal_with_srid(self):
         """Test spatial literal formatting with SRID."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_spatial_literal("POINT(1 1)", srid=4326)
+        sql, params = dialect._format_spatial_literal_parts("POINT(1 1)", srid=4326)
         assert "ST_GeomFromText" in sql
         assert 4326 in params
 
@@ -163,14 +169,14 @@ class TestSpatialFunctionFormatting:
     def test_format_st_as_text(self):
         """Test ST_AsText formatting."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_st_as_text("geom_col")
+        sql, params = dialect.render_st_as_text("geom_col")
         assert "ST_AsText" in sql
         assert "geom_col" in sql
 
     def test_format_st_as_geojson(self):
         """Test ST_AsGeoJSON formatting."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_st_as_geojson("geom_col")
+        sql, params = dialect.render_st_as_geojson("geom_col")
         assert "ST_AsGeoJSON" in sql
         assert "geom_col" in sql
 
@@ -198,13 +204,13 @@ class TestSpatialFunctionFormatting:
     def test_format_st_distance_sphere(self):
         """Test ST_Distance_Sphere formatting."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_st_distance_sphere("geom1", "geom2")
+        sql, params = dialect._format_st_distance_sphere_parts("geom1", "geom2")
         assert "ST_Distance_Sphere" in sql
 
     def test_format_st_intersects(self):
         """Test ST_Intersects formatting."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_st_intersects("geom1", "geom2")
+        sql, params = dialect._format_st_intersects_parts("geom1", "geom2")
         assert "ST_Intersects" in sql
 
 
@@ -214,7 +220,7 @@ class TestSpatialIndexFormatting:
     def test_format_create_spatial_index(self):
         """Test CREATE SPATIAL INDEX formatting."""
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_create_spatial_index("idx_spatial", "test_table", "geom_col")
+        sql, params = dialect._format_create_spatial_index_parts("idx_spatial", "test_table", "geom_col")
         assert "SPATIAL INDEX" in sql
         assert "idx_spatial" in sql
         assert "test_table" in sql
@@ -224,5 +230,5 @@ class TestSpatialIndexFormatting:
         """Test CREATE SPATIAL INDEX raises error for unsupported version."""
         # MariaDB always supports spatial index, so this should not raise
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.format_create_spatial_index("idx_spatial", "test_table", "geom_col")
+        sql, params = dialect._format_create_spatial_index_parts("idx_spatial", "test_table", "geom_col")
         assert "SPATIAL INDEX" in sql

@@ -18,7 +18,6 @@ Sync and async cases use the same method names under ``Test*`` and
 import logging
 import sys
 import types
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -283,6 +282,8 @@ class TestAsyncBatchLogging:
         cursor = _FakeAsyncCursor(rowcount=1)
         backend = AsyncMariaDBBackend(database="logging_unit_db")
         backend._connection = _FakeAsyncConnection(cursor)
+        # This test is about batch logging, not the connection pre-ping.
+        backend._get_cursor = AsyncMock(return_value=cursor)
 
         with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
             result = await backend.execute_many(
@@ -469,6 +470,7 @@ class TestConnectionLifecycle:
         )
         cursor = _FailingSyncCursor(error)
         backend = MariaDBBackend(database="logging_unit_db")
+        backend.config.options["retry_on_transient"] = True
         backend._connection = _FakeConnection(cursor)
         backend._cursor = cursor
 
@@ -621,7 +623,7 @@ class TestTransactionGuards:
         """The mixin module exposes the helpers the managers rely on."""
         assert hasattr(
             mixins_transaction.MariaDBTransactionMixin,
-            "format_set_isolation_level",
+            "_format_set_isolation_level",
         )
         backend = MariaDBBackend(database="logging_unit_db")
         manager = MariaDBTransactionManager(backend, backend.logger)
@@ -685,19 +687,14 @@ class TestCliInfoLogging:
     """The CLI info handler works without a server and uses its logger."""
 
     def test_info_handle_without_connection(self, capsys):
-        args = SimpleNamespace(
-            output="json",
-            rich_ascii=False,
-            named_connection=None,
-            database=None,
-            version=None,
-            verbose=0,
-        )
+        import json
 
-        cli_info.handle(args)
+        from rhosocial.activerecord.backend.impl.mariadb.__main__ import parse_args
 
-        output = capsys.readouterr().out
-        assert '"mariadb"' in output
+        cli_info.handle(parse_args(["info", "-o", "json"]))
+
+        output = json.loads(capsys.readouterr().out)
+        assert output["backend"] == "MariaDB"
         assert cli_info.logger.name == (
             "rhosocial.activerecord.backend.mariadb.cli.info"
         )

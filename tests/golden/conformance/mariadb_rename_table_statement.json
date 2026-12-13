@@ -1,0 +1,1 @@
+{"kind":"mariadb_rename_table_statement","params":{"renames":[],"if_exists":false,"wait":null,"nowait":false}}

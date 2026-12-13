@@ -18,10 +18,17 @@ from rhosocial.activerecord.backend.impl.mariadb.__main__ import main
 
 from mariadb_live_server import mariadb_server_available
 
-pytestmark = pytest.mark.skipif(
-    not mariadb_server_available(),
-    reason="No MariaDB server reachable from the configured scenarios",
-)
+from support.rich_env import no_rich
+
+# The assertions read the printed JSON, so they belong to the no-rich run; the
+# live run is still skipped without a server, as before.
+pytestmark = [
+    pytest.mark.skipif(
+        not mariadb_server_available(),
+        reason="No MariaDB server reachable from the configured scenarios",
+    ),
+    no_rich,
+]
 
 
 def _cli_args(command, backend, *rest, is_async: bool = False) -> List[str]:
@@ -63,12 +70,13 @@ class TestInfoCommand:
 
         payload = json.loads(out)
         assert isinstance(payload, dict)
-        assert payload["database"]["type"] == "mariadb"
-        assert payload["database"]["connected"] is True
-        version = payload["database"]["version_tuple"]
+        assert payload["backend"] == "MariaDB"
+        assert payload["connection"]["connected"] is True
+        assert payload["version"]["source"] == "adapted"
+        version = payload["version"]["tuple"]
         assert isinstance(version, list) and len(version) >= 2
         assert all(isinstance(part, int) for part in version)
-        assert payload["protocols"]
+        assert payload["counts"]["protocol_families"] > 0
 
 
 class TestQueryCommand:

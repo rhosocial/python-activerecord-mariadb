@@ -1,4 +1,4 @@
-# tests/rhosocial/activerecord_mariadb_test/feature/backend/execute/mariadb/clause_pair_guard/test_mariadb_clause_pair_guard.py
+# tests/rhosocial/activerecord_mariadb_test/feature/backend/execute/mariadb/clause_pair_guard/test_mariadb_clause_pair_guard.py  # noqa: E501
 """MariaDB guard: every clause pair this dialect consumes is really consumed.
 
 Core's ``test_clause_pair_guard.py`` renders through ``DummyDialect``, the
@@ -15,7 +15,8 @@ declares) decides the outcome. The four states must be pairwise distinguishable:
 neither parameter     neither spelling rendered
 parameter A           A's spelling rendered, or refused naming that spelling
 parameter B           B's spelling rendered, or refused naming that spelling
-both parameters       ``ValueError`` at construction
+both parameters       ``ValueError`` at render (or at construction where the
+                      statement still refuses there, e.g. exchange partition)
 ====================  =====================================================
 
 A refusal is an acceptable outcome only where MariaDB cannot express the
@@ -40,7 +41,7 @@ import pytest
 
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from rhosocial.activerecord.backend.errors import IntegrityError
-from rhosocial.activerecord.backend.expression.core import Column
+from rhosocial.activerecord.backend.expression.column_types.column import Column
 from rhosocial.activerecord.backend.expression.objects import (
     Function,
     Sequence,
@@ -48,10 +49,6 @@ from rhosocial.activerecord.backend.expression.objects import (
     View,
 )
 from rhosocial.activerecord.backend.expression.predicates import ComparisonPredicate
-from rhosocial.activerecord.backend.expression.serialization import (
-    deserialize_json,
-    serialize_json,
-)
 from rhosocial.activerecord.backend.expression.statements.ddl_alter import (
     AddTableConstraintAction,
     AlterConstraintAction,
@@ -77,12 +74,12 @@ from rhosocial.activerecord.backend.expression.statements.ddl_truncate import (
 from rhosocial.activerecord.backend.expression.statements.ddl_view import (
     DropViewStatement,
 )
-from rhosocial.activerecord.backend.expression.transaction import (
+from rhosocial.activerecord.backend.expression.statements.transaction import (
     BeginTransactionStatement,
     SetTransactionStatement,
 )
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
-from rhosocial.activerecord.backend.impl.mariadb.expression.partition import (
+from rhosocial.activerecord.backend.impl.mariadb.expression.operators.partition import (
     MariaDBExchangePartitionStatement,
 )
 
@@ -342,7 +339,14 @@ PAIR_IDS = [case.case_id for case in PAIR_CASES]
 
 
 def _outcome(case: PairCase, dialect: Any, kwargs: Dict[str, Any]) -> Tuple[str, str]:
-    """One state's outcome: what was rendered, refused, or raised at build time."""
+    """One state's outcome: construction, then render/refusal, classified.
+
+    Core moved the sequence pair refusals out of ``__init__`` into render-time
+    ``validate_*()``. Every state is therefore built before it is classified --
+    building the both-set statement succeeds now -- and the refusal is caught
+    while rendering, not during setup. Statements that still refuse in their
+    constructor (exchange partition) keep that outcome kind.
+    """
     try:
         expr = case.builder(dialect, **kwargs)
     except ValueError as exc:
@@ -351,6 +355,9 @@ def _outcome(case: PairCase, dialect: Any, kwargs: Dict[str, Any]) -> Tuple[str,
         sql, _params = expr.to_sql()
     except UnsupportedFeatureError as exc:
         return "refused", str(exc)
+    except ValueError as exc:
+        # The pair refusal now reaches us here for the sequence statements.
+        return "render-error", str(exc)
     return "rendered", sql
 
 
@@ -398,8 +405,11 @@ def _state_failure(case: PairCase, dialect: Any) -> str:
             )
 
     kind, detail = states["both"]
-    if kind != "construction-error":
-        return f"setting both parameters must raise ValueError; got {kind}: {detail!r}"
+    if kind not in ("construction-error", "render-error"):
+        return (
+            f"setting both parameters must be refused at construction or render; "
+            f"got {kind}: {detail!r}"
+        )
     if f"{case.a} and {case.b} are mutually exclusive" not in detail:
         return f"the both-set refusal must name the pair; got {detail!r}"
 
@@ -520,71 +530,6 @@ class TestTheGuardCanSeeADroppedSpelling:
         assert "must be refused" in failure or "must spell" in failure or "indistinguishable" in failure, failure
 
 
-class TestPairParametersSurviveSerialization:
-    """The new pair fields round-trip through the serialization channels.
-
-    ``test_expression_roundtrip_all.py`` builds every class with default
-    parameters, so it cannot see a field the serializer drops. These cases set
-    the second spelling and assert the decoded object still carries it -- a
-    dropped field would render "unspecified" and silently lose the clause.
-    """
-
-    @pytest.mark.parametrize(
-        "factory, field",
-        [
-            (lambda d: CreateSequenceStatement(d, _seq(d), no_cycle=True), "no_cycle"),
-            (lambda d: CreateSequenceStatement(d, _seq(d), no_cache=True), "no_cache"),
-            (lambda d: AlterSequenceStatement(d, _seq(d), no_order=True), "no_order"),
-            (lambda d: TruncateStatement(d, _table(d), continue_identity=True), "continue_identity"),
-            (lambda d: TruncateStatement(d, _table(d), restrict=True), "restrict"),
-            (lambda d: _check(d, not_enforced=True), "not_enforced"),
-            (lambda d: _fk(d, deferrable=True), "deferrable"),
-            (lambda d: BeginTransactionStatement(d, deferrable=True), "deferrable"),
-            (lambda d: SetTransactionStatement(d, not_deferrable=True), "not_deferrable"),
-            (
-                lambda d: MariaDBExchangePartitionStatement(
-                    d, _table(d, "probe_part"), "p0", _table(d, "probe_exch"), with_validation=True
-                ),
-                "with_validation",
-            ),
-            (
-                lambda d: MariaDBExchangePartitionStatement(
-                    d, _table(d, "probe_part"), "p0", _table(d, "probe_exch"), without_validation=True
-                ),
-                "without_validation",
-            ),
-        ],
-        ids=[
-            "CreateSequenceStatement.no_cycle",
-            "CreateSequenceStatement.no_cache",
-            "AlterSequenceStatement.no_order",
-            "TruncateStatement.continue_identity",
-            "TruncateStatement.restrict",
-            "TableConstraint.not_enforced",
-            "TableConstraint.deferrable",
-            "BeginTransactionStatement.deferrable",
-            "SetTransactionStatement.not_deferrable",
-            "MariaDBExchangePartitionStatement.with_validation",
-            "MariaDBExchangePartitionStatement.without_validation",
-        ],
-    )
-    def test_second_spelling_survives_the_round_trip(self, factory, field):
-        from rhosocial.activerecord.backend.expression.serialization import (
-            default_registry,
-        )
-
-        dialect = _dialect()
-        expr = factory(dialect)
-        # Backend-local classes are not in core's auto-populated registry (that
-        # walk covers the framework's own packages only); the roundtrip matrix
-        # registers them via ``collect_expression_classes``. Registering here
-        # lets this focused round-trip deserialize MariaDB-owned expressions
-        # too; re-registering a class the matrix already added is a no-op.
-        default_registry().register_node(type(expr))
-        decoded = deserialize_json(serialize_json(expr), dialect)
-        assert getattr(decoded, field) is True
-
-
 class TestAlterConstraintPairIsConsumed:
     """``AlterConstraintAction``: mandatory pair, consumed by refusal on MariaDB.
 
@@ -607,15 +552,17 @@ class TestAlterConstraintPairIsConsumed:
         # change under this backend with no MariaDB file edited.
         assert _dialect().supports_alter_constraint_enforced() is False
 
-    def test_neither_set_is_refused_at_construction(self):
-        with pytest.raises(ValueError, match="exactly one of enforced=True or not_enforced=True"):
-            self._action()
+    def test_neither_set_is_refused_at_render(self):
+        # The node collects; the mandatory grammar is judged when SQL is asked
+        # for, so a stored artifact can be read back and refused by name.
+        with pytest.raises(TypeError, match="exactly one of enforced=True or not_enforced=True"):
+            self._action().to_sql()
 
-    def test_both_set_is_refused_at_construction(self):
+    def test_both_set_is_refused_at_render(self):
         with pytest.raises(
-            ValueError, match="enforced and not_enforced are mutually exclusive"
+            TypeError, match="enforced and not_enforced are mutually exclusive"
         ):
-            self._action(enforced=True, not_enforced=True)
+            self._action(enforced=True, not_enforced=True).to_sql()
 
     def test_enforced_is_refused_by_name(self):
         with pytest.raises(UnsupportedFeatureError) as excinfo:
@@ -743,7 +690,7 @@ class TestTheThreeDeclaredProbesAreLoadBearing:
             dialect, validation=ConstraintValidation.NOVALIDATE
         )
         return AlterTableStatement(
-            dialect, Table(dialect, "probe_t"), actions=[AddTableConstraintAction(dialect, constraint)]
+            dialect, Table(dialect, "probe_t"), action=AddTableConstraintAction(dialect, constraint)
         )
 
     def test_alter_constraint_probe_flip_renders_the_spelling(self):

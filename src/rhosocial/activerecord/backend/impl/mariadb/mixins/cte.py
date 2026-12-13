@@ -8,6 +8,8 @@ class MariaDBCTEMixin:
 
     Basic and recursive CTEs are supported since MariaDB 10.2.
     """
+    # Each member answers its own question; there is no group-level gate.
+    __capability_gate__ = False
 
     def supports_basic_cte(self) -> bool:
         """Basic CTEs are supported since MariaDB 10.2."""

@@ -13,6 +13,8 @@ class MariaDBGeneratedColumnMixin:
     execution on 10.2 / 10.3 / 10.6 / 11.4 / 13.1rc, not copied from another
     dialect's table.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_generated_columns(self) -> bool:
         return True

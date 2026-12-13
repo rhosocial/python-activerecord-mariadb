@@ -77,6 +77,9 @@ Documentation = "https://docs.python-activerecord.dev.rho.social"
 Repository = "https://github.com/rhosocial/python-activerecord-mariadb.git"
 Issues = "https://github.com/rhosocial/python-activerecord-mariadb/issues"
 
+[project.scripts]
+rhosocial-activerecord-mariadb = "rhosocial.activerecord.backend.impl.mariadb.__main__:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = true
@@ -104,6 +107,8 @@ markers = [
     "mariadb_json: marks MariaDB-specific JSON tests",
     "feature: category label for feature-area tests; changes collection grouping only, not ordering",
     "benchmark_relation: marks relation benchmarks; changes collection grouping only, not ordering",
+    "no_rich: asserts the text the no-rich environment prints; skipped when rich is installed",
+    "requires_rich: probes the rich rendering path; skipped when rich is not installed",
 
 ]
 
@@ -147,7 +152,7 @@ line-length = 120
 target-version = "py38"
 
 [tool.ruff.lint]
-select = ["E", "F", "B"]
+select = ["E", "F", "B", "PLW0603"]
 ignore = ["B024"]
 
 [tool.mypy]

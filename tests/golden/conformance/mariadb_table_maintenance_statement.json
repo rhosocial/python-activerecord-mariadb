@@ -1,0 +1,1 @@
+{"kind":"mariadb_table_maintenance_statement","params":{"operation":null,"tables":[],"no_write_to_binlog":false,"local":false,"persistent":null,"check_mode":null,"checksum_mode":null,"repair_mode":null}}

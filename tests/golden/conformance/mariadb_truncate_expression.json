@@ -1,0 +1,1 @@
+{"kind":"mariadb_truncate_expression","params":{"table":null,"restart_identity":false,"cascade":false,"wait":null,"nowait":false}}

@@ -1,5 +1,10 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/ddl_table.py
-"""MariaDB table DDL mixin.
+"""MariaDB table DDL mixins: one module for the table domain.
+
+The table statement forms MariaDB spells beyond the standard -- CREATE TABLE
+options, RENAME TABLE and the statement-level ALTER TABLE qualifiers -- are
+members of the one domain, so they share this module: a capability group is
+named by its module, and ``ddl_table`` is the name this domain answers to.
 
 MariaDB-specific features:
 - ENGINE storage engine selection
@@ -8,15 +13,26 @@ MariaDB-specific features:
 - Inline index definitions in CREATE TABLE
 - Table-level COMMENT
 - CREATE TABLE ... LIKE syntax
+- RENAME TABLE with statement-level IF EXISTS and WAIT / NOWAIT
+- ALTER TABLE with statement-level IF EXISTS, WAIT / NOWAIT and RENAME INDEX
 """
 from typing import Any, Dict, List, Tuple, TYPE_CHECKING
 
+from .backend import MARIADB_VERSION_BOUNDARIES
+from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+
 if TYPE_CHECKING:
-    from rhosocial.activerecord.backend.expression.statements.ddl_table import (
+    from rhosocial.activerecord.backend.expression.statements import (
+        AlterTableStatement,
         ColumnDefinition,
         IndexDefinition,
+        ReferencesClause,
         TableConstraint,
         TableForeignKeyConstraint,
+    )
+    from rhosocial.activerecord.backend.impl.mariadb.expression.statements import (
+        MariaDBRenameIndexStatement,
+        MariaDBRenameTableStatement,
     )
 
 
@@ -31,6 +47,8 @@ class MariaDBTableMixin:
     - Table-level COMMENT
     - CREATE TABLE ... LIKE syntax
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
     def supports_create_table_like(self) -> bool:
         """MariaDB supports CREATE TABLE ... LIKE syntax."""
@@ -103,6 +121,7 @@ class MariaDBTableMixin:
         - Storage options (ENGINE, CHARSET, COLLATE)
         - Table-level comments
         - AUTO_INCREMENT in column definitions
+        - Partition clause
 
         Raises:
             TypeError: ``expr.table`` is not a Table. A view would render as a
@@ -179,7 +198,7 @@ class MariaDBTableMixin:
             if storage_sql:
                 parts.append(storage_sql)
 
-        from rhosocial.activerecord.backend.impl.mariadb.expression.table_options import (
+        from rhosocial.activerecord.backend.impl.mariadb.expression.statements import (
             MariaDBCreateTableOptions,
         )
         # The second read is the same declared field as above: the comment is
@@ -213,11 +232,17 @@ class MariaDBTableMixin:
                     )
                 parts.append("WITH SYSTEM VERSIONING")
 
+        if expr.partition is not None:
+            partition_sql, partition_params = expr.partition.to_sql()
+            if partition_sql:
+                parts.append(partition_sql.strip())
+                all_params.extend(partition_params)
+
         return ' '.join(parts), tuple(all_params)
 
     def format_column_definition(
         self,
-        col_def: "ColumnDefinition",
+        expr: "ColumnDefinition",
     ) -> Tuple[str, tuple]:
         """Format a single column definition with MariaDB-specific syntax.
 
@@ -237,16 +262,16 @@ class MariaDBTableMixin:
         :meth:`MariaDBDialect.supports_check_constraint` and
         :meth:`MariaDBDialect.supports_foreign_key_constraint`).
         """
-        from rhosocial.activerecord.backend.impl.mariadb.expression.column import (
+        from rhosocial.activerecord.backend.impl.mariadb.expression.column_types import (
             MariaDBColumnDefinition,
         )
 
-        type_sql, type_params = col_def.data_type.to_sql()
-        parts = [self.format_identifier(col_def.name), type_sql]
+        type_sql, type_params = expr.data_type.to_sql()
+        parts = [self.format_identifier(expr.name), type_sql]
         params: List[Any] = list(type_params)
 
         constraint_parts = []
-        for constraint in col_def.constraints:
+        for constraint in expr.constraints:
             clause_sql, clause_params = self.format_column_constraint(constraint)
             if clause_sql:
                 constraint_parts.append(clause_sql.strip())
@@ -255,27 +280,27 @@ class MariaDBTableMixin:
         if constraint_parts:
             parts.append(' '.join(constraint_parts))
 
-        attr_sql, attr_params = self.format_column_attributes(col_def)
+        attr_sql, attr_params = self.format_column_attributes(expr)
         if attr_sql:
             parts.append(attr_sql.strip())
         params.extend(attr_params)
 
-        if isinstance(col_def, MariaDBColumnDefinition):
-            if col_def.character_set:
-                parts.append(f"CHARACTER SET {self.format_identifier(col_def.character_set)}")
-            if col_def.column_format is not None:
-                parts.append(f"COLUMN_FORMAT {col_def.column_format.value}")
-            if col_def.storage is not None:
-                parts.append(f"STORAGE {col_def.storage.value}")
-            if col_def.invisible:
+        if isinstance(expr, MariaDBColumnDefinition):
+            if expr.character_set:
+                parts.append(f"CHARACTER SET {self.format_identifier(expr.character_set)}")
+            if expr.column_format is not None:
+                parts.append(f"COLUMN_FORMAT {expr.column_format.value}")
+            if expr.storage is not None:
+                parts.append(f"STORAGE {expr.storage.value}")
+            if expr.invisible:
                 parts.append("INVISIBLE")
 
-        if col_def.comment is not None:
-            comment_sql, _ = self.format_column_comment_clause(col_def.comment)
+        if expr.comment is not None:
+            comment_sql, _ = self.format_column_comment_clause(expr.comment)
             parts.append(comment_sql.strip())
 
-        if col_def.generated_expression is not None:
-            gen_sql, gen_params = col_def.generated_expression.to_sql()
+        if expr.generated_expression is not None:
+            gen_sql, gen_params = expr.generated_expression.to_sql()
             parts.append(gen_sql.lstrip())
             params.extend(gen_params)
 
@@ -283,7 +308,7 @@ class MariaDBTableMixin:
 
     def format_table_constraint(
         self,
-        t_const: "TableConstraint",
+        expr: "TableConstraint",
     ) -> Tuple[str, tuple]:
         """Format a table-level constraint clause, narrowing what MariaDB lacks.
 
@@ -293,8 +318,8 @@ class MariaDBTableMixin:
         MariaDB's: the kinds this server cannot state at all, refused by name
         rather than rendered into SQL its parser rejects.
         """
-        self._require_table_constraint(t_const)
-        return super().format_table_constraint(t_const)
+        self._require_table_constraint(expr)
+        return super().format_table_constraint(expr)
 
     def _require_table_constraint(self, t_const: "TableConstraint") -> None:
         """Refuse what MariaDB's table-constraint grammar has no slot for.
@@ -375,7 +400,7 @@ class MariaDBTableMixin:
                 f"{self.name} does not support CHECK constraints.",
             )
 
-    def format_column_constraint(self, constraint) -> Tuple[str, tuple]:
+    def format_column_constraint(self, expr) -> Tuple[str, tuple]:
         """Format a column-level constraint clause, refusing what has no slot for it.
 
         Two narrowings live here, both of them facts about MariaDB's column
@@ -428,7 +453,7 @@ class MariaDBTableMixin:
         )
         from rhosocial.activerecord.backend.expression import ColumnForeignKeyConstraint
 
-        if constraint.name and not isinstance(constraint.branch, ColumnForeignKeyConstraint):
+        if expr.name and not isinstance(expr.branch, ColumnForeignKeyConstraint):
             raise UnsupportedFeatureError(
                 self.name,
                 "CONSTRAINT name on a column constraint",
@@ -436,17 +461,17 @@ class MariaDBTableMixin:
                 f"only before REFERENCES.",
             )
 
-        if (constraint.enforced or constraint.not_enforced) and not self.supports_constraint_enforced():
-            feature = "CONSTRAINT ENFORCED" if constraint.enforced else "CONSTRAINT NOT ENFORCED"
+        if (expr.enforced or expr.not_enforced) and not self.supports_constraint_enforced():
+            feature = "CONSTRAINT ENFORCED" if expr.enforced else "CONSTRAINT NOT ENFORCED"
             raise UnsupportedFeatureError(
                 self.name,
                 feature,
                 f"{self.name} does not support {feature}.",
             )
 
-        return super().format_column_constraint(constraint)
+        return super().format_column_constraint(expr)
 
-    def format_column_primary_key_constraint(self, constraint) -> Tuple[str, tuple]:
+    def format_column_primary_key_constraint(self, expr) -> Tuple[str, tuple]:
         """Format the column-level ``PRIMARY KEY`` branch, with MariaDB's ``AUTO_INCREMENT``.
 
         S3 put the flag where the grammar puts it -- on
@@ -474,8 +499,79 @@ class MariaDBTableMixin:
             )
         return " PRIMARY KEY", ()
 
+    def format_references_clause(self, expr: "ReferencesClause") -> Tuple[str, tuple]:
+        """MariaDB's spaced ``REFERENCES <table> (<columns>)`` spelling.
+
+        Built from the declared clause rather than by rewriting core's rendered
+        SQL: the column list is the one part MariaDB spells differently, and a
+        formatter stays a pure function of the expression it was handed.
+        """
+        from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+        from rhosocial.activerecord.backend.dialect.mixins.ddl_table import (
+            normalize_foreign_key_match_type,
+        )
+        from rhosocial.activerecord.backend.expression.objects import Table
+        from rhosocial.activerecord.backend.expression.statements import ReferentialAction
+
+        if not isinstance(expr.referenced_table, Table):
+            raise TypeError(
+                f"ReferencesClause.referenced_table must be a Table, "
+                f"got {type(expr.referenced_table).__name__}"
+            )
+        if not expr.referenced_columns:
+            raise ValueError("REFERENCES clause requires at least one referenced column.")
+        ref_cols_str = ", ".join(self.format_identifier(col) for col in expr.referenced_columns)
+        result = f"REFERENCES {expr.referenced_table.to_sql()[0]} ({ref_cols_str})"
+        if expr.match_type is not None:
+            match_type = normalize_foreign_key_match_type(expr.match_type)
+            if not self.supports_fk_match():
+                raise UnsupportedFeatureError(
+                    self.name, "FOREIGN KEY MATCH",
+                    f"{self.name} does not support MATCH for foreign keys."
+                )
+            result += f" MATCH {match_type.value}"
+        on_delete = (
+            self._referential_action_value(expr.on_delete)
+            if expr.on_delete is not None
+            else None
+        )
+        if on_delete is not None and on_delete != ReferentialAction.NO_ACTION.value:
+            if not self.supports_foreign_key_on_delete():
+                raise UnsupportedFeatureError(
+                    self.name, "FOREIGN KEY ON DELETE",
+                    f"{self.name} does not support ON DELETE for foreign keys."
+                )
+            result += f" ON DELETE {on_delete}"
+        on_update = (
+            self._referential_action_value(expr.on_update)
+            if expr.on_update is not None
+            else None
+        )
+        if on_update is not None and on_update != ReferentialAction.NO_ACTION.value:
+            if not self.supports_foreign_key_on_update():
+                raise UnsupportedFeatureError(
+                    self.name, "FOREIGN KEY ON UPDATE",
+                    f"{self.name} does not support ON UPDATE for foreign keys."
+                )
+            result += f" ON UPDATE {on_update}"
+        has_deferral = (
+            expr.deferrable
+            or expr.not_deferrable
+            or expr.initially_deferred
+            or expr.initially_immediate
+        )
+        if has_deferral and not self.supports_deferrable_constraint():
+            raise UnsupportedFeatureError(
+                self.name, "DEFERRABLE / INITIALLY clause on a foreign key"
+            )
+        if expr.deferrable or expr.not_deferrable:
+            result += " DEFERRABLE" if expr.deferrable else " NOT DEFERRABLE"
+        if expr.initially_deferred or expr.initially_immediate:
+            result += " INITIALLY DEFERRED" if expr.initially_deferred else " INITIALLY IMMEDIATE"
+        return result, ()
+
     def format_table_foreign_key_constraint(
-        self, constraint: "TableForeignKeyConstraint"
+        self, expr: "TableForeignKeyConstraint"
     ) -> Tuple[str, tuple]:
         """Format a table-level ``FOREIGN KEY`` with MariaDB's spaced column list.
 
@@ -484,8 +580,8 @@ class MariaDBTableMixin:
         REFERENCES `p` (`id`)``, and this backend's rendering did the same
         before the two-level nodes: the old ``format_table_constraint`` spelled
         the whole clause itself. Keeping the space is what makes the migration
-        byte-preserving rather than a silent re-spelling, so the reference body
-        is re-spaced here instead of taking core's ``REFERENCES t(c)``.
+        byte-preserving rather than a silent re-spelling, so this backend's
+        ``format_references_clause`` renders the spaced body directly.
 
         The referential actions and ``MATCH`` still ride the shared
         ``ReferencesClause`` machinery, so the capability probes stay consulted
@@ -502,51 +598,50 @@ class MariaDBTableMixin:
             ValueError: The local columns, the referenced columns or the
                 referenced table are missing.
         """
-        from rhosocial.activerecord.backend.expression.statements.ddl_table import (
+        from rhosocial.activerecord.backend.expression.statements import (
             ReferencesClause,
         )
 
-        if not constraint.columns:
+        if not expr.columns:
             raise ValueError(
                 "FOREIGN KEY constraint must have at least one local column specified."
             )
-        referenced_table, referenced_columns = constraint.references
+        referenced_table, referenced_columns = expr.references
         if not referenced_columns:
             raise ValueError(
                 "FOREIGN KEY constraint must have at least one foreign key column specified."
             )
         if not referenced_table:
             raise ValueError("FOREIGN KEY constraint must have a foreign key table specified.")
-        cols_str = ", ".join(self.format_identifier(c) for c in constraint.columns)
+        cols_str = ", ".join(self.format_identifier(c) for c in expr.columns)
         references = ReferencesClause(
             self,
             referenced_table,
             list(referenced_columns),
-            on_delete=constraint.on_delete,
-            on_update=constraint.on_update,
-            match_type=constraint.match_type,
+            on_delete=expr.on_delete,
+            on_update=expr.on_update,
+            match_type=expr.match_type,
         )
+        # This backend's ``format_references_clause`` override renders the
+        # spaced column list directly, so the clause needs no post-processing.
         ref_sql, ref_params = self.format_references_clause(references)
-        # The shared clause renders "REFERENCES <table>(<cols>)..."; MariaDB
-        # spells the column list with a space: "REFERENCES <table> (<cols>)...".
-        head, rest = ref_sql.split("(", 1)
-        return f"FOREIGN KEY ({cols_str}) {head} ({rest}", tuple(ref_params)
+        return f"FOREIGN KEY ({cols_str}) {ref_sql}", tuple(ref_params)
 
-    def format_index_definition(self, idx_def: "IndexDefinition") -> Tuple[str, tuple]:
+    def format_index_definition(self, expr: "IndexDefinition") -> Tuple[str, tuple]:
         """Format an inline index definition (MariaDB-specific)."""
         parts = []
 
-        if idx_def.unique:
+        if expr.unique:
             parts.append("UNIQUE")
 
         parts.append("INDEX")
-        parts.append(self.format_identifier(idx_def.name))
+        parts.append(self.format_identifier(expr.name))
 
-        cols_str = ', '.join(self.format_identifier(c) for c in idx_def.columns)
+        cols_str = ', '.join(self.format_identifier(c) for c in expr.columns)
         parts.append(f"({cols_str})")
 
-        if idx_def.type:
-            parts.append(f"USING {idx_def.type}")
+        if expr.type:
+            parts.append(f"USING {expr.type}")
 
         return ' '.join(parts), ()
 
@@ -559,3 +654,268 @@ class MariaDBTableMixin:
 
 
 __all__ = ['MariaDBTableMixin']
+
+
+class MariaDBRenameTableMixin:
+    """MariaDB RENAME TABLE support.
+
+    MariaDB supports atomic multi-table renames:
+
+        RENAME TABLE t1 TO t2 [, t3 TO t4, ...]
+
+    MariaDB-specific extensions:
+    - ``TABLE`` or ``TABLES`` keyword (no semantic difference)
+    - Statement-level ``IF EXISTS`` (MariaDB 10.5+)
+    - ``WAIT n | NOWAIT`` lock wait timeout (MariaDB 10.3+)
+    """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
+
+    def supports_rename_table(self) -> bool:
+        return True
+
+    def supports_multi_table_rename(self) -> bool:
+        return True
+
+    def supports_rename_table_if_exists(self) -> bool:
+        """Whether statement-level IF EXISTS is supported.
+
+        MariaDB 10.5+ supports ``RENAME TABLE IF EXISTS`` so that a
+        missing source table does not raise an error.
+
+        Returns:
+            True if MariaDB version >= 10.5.0.
+        """
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RENAME_TABLE_IF_EXISTS'])
+
+    def supports_rename_table_wait(self) -> bool:
+        """Whether WAIT n | NOWAIT lock wait option is supported.
+
+        MariaDB 10.3+ allows setting a lock wait timeout per statement.
+
+        Returns:
+            True if MariaDB version >= 10.3.0.
+        """
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RENAME_TABLE_WAIT'])
+
+    def format_rename_table_statement(
+        self,
+        expr: "MariaDBRenameTableStatement",
+    ) -> Tuple[str, tuple]:
+        """Format a MariaDB ``RENAME TABLE ...`` statement."""
+        expr.validate(strict=self.strict_validation)
+
+        if expr.if_exists:
+            if not self.supports_rename_table_if_exists():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "RENAME TABLE IF EXISTS",
+                    "Statement-level IF EXISTS requires MariaDB 10.5 or later."
+                )
+            head = "RENAME TABLE IF EXISTS"
+        else:
+            head = "RENAME TABLE"
+
+        wait = None
+        if expr.nowait:
+            wait = "NOWAIT"
+        elif expr.wait is not None:
+            wait = f"WAIT {int(expr.wait)}"
+        if wait is not None and not self.supports_rename_table_wait():
+            raise UnsupportedFeatureError(
+                self.name,
+                "RENAME TABLE WAIT/NOWAIT",
+                "WAIT/NOWAIT lock wait timeout requires MariaDB 10.3 or later."
+            )
+
+        # Each side of every pair is a relation and renders through
+        # `format_table_object`. That is what makes `RENAME TABLE app.a TO
+        # app.b` expressible: the database is a slot on the object rather than
+        # something spliced into a string on both sides.
+        #
+        # `WAIT`/`NOWAIT` attaches to the first pair's source table only, so
+        # it is placed while that pair is being built. Splicing it in by
+        # splitting a finished string on " TO " used to work by accident and
+        # would break on any table whose name contained those characters.
+        pairs = []
+        for position, (old_table, new_table) in enumerate(expr.renames):
+            old_sql, _ = old_table.to_sql()
+            new_sql, _ = new_table.to_sql()
+            if wait is not None and position == 0:
+                old_sql = f"{old_sql} {wait}"
+            pairs.append(f"{old_sql} TO {new_sql}")
+
+        parts = [head]
+        parts.append(", ".join(pairs))
+        return " ".join(parts), ()
+
+
+class MariaDBAlterTableMixin:
+    """MariaDB ALTER TABLE statement-level options.
+
+    MariaDB-specific extensions over the generic ALTER TABLE form:
+    - Statement-level ``IF EXISTS`` (MariaDB 10.5+)
+    - ``WAIT n | NOWAIT`` lock wait timeout (MariaDB 10.3+)
+    - ``RENAME INDEX`` (MariaDB 10.5.3+)
+    """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
+
+    def supports_alter_table_if_exists(self) -> bool:
+        """Whether statement-level ALTER TABLE IF EXISTS is supported.
+
+        MariaDB 10.5+ supports ``ALTER TABLE IF EXISTS tbl_name ...`` so a
+        missing table does not raise an error.
+
+        Returns:
+            True if MariaDB version >= 10.5.0.
+        """
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RENAME_TABLE_IF_EXISTS'])
+
+    def supports_alter_table_wait(self) -> bool:
+        """Whether ALTER TABLE WAIT n | NOWAIT is supported.
+
+        MariaDB 10.3+ allows setting a metadata lock wait timeout.
+
+        Returns:
+            True if MariaDB version >= 10.3.0.
+        """
+        return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RENAME_TABLE_WAIT'])
+
+    def supports_rename_index(self) -> bool:
+        """Whether ALTER TABLE ... RENAME INDEX is supported.
+
+        MariaDB 10.5.3+ supports renaming an index via ALTER TABLE.
+
+        Returns:
+            True if MariaDB version >= 10.5.3.
+        """
+        return self.version_at_least((10, 5, 3))
+
+    def format_alter_table_statement(
+        self, expr: "AlterTableStatement"
+    ) -> Tuple[str, tuple]:
+        """Format a MariaDB ``ALTER TABLE ...`` statement.
+
+        Injects the MariaDB-specific statement-level qualifiers ``IF EXISTS``
+        (10.5+) and ``WAIT n | NOWAIT`` (10.3+) from the typed fields of
+        ``MariaDBAlterTableExpression``, then falls back to the generic action
+        rendering.
+
+        Raises:
+            TypeError: ``expr.table`` is not a Table, or an entry of
+                ``expr.actions`` is not an AlterTableAction. A view or an index
+                would otherwise be named as if it were the table being altered.
+        """
+        from rhosocial.activerecord.backend.expression.objects import Table
+        from rhosocial.activerecord.backend.expression.statements import (
+            AlterTableAction,
+        )
+        from rhosocial.activerecord.backend.impl.mariadb.expression.statements import (
+            MariaDBAlterTableExpression,
+        )
+
+        if not isinstance(expr.table, Table):
+            raise TypeError(
+                f"AlterTableStatement.table must be a Table, "
+                f"got {type(expr.table).__name__}"
+            )
+        head = "ALTER TABLE"
+        # The MariaDB-only qualifiers (``if_exists``, ``wait``, ``nowait``)
+        # belong to the MariaDB node's contract: the core statement declares
+        # none of them, so which fields exist is a question about the class
+        # and is answered with isinstance rather than probed off the instance.
+        if isinstance(expr, MariaDBAlterTableExpression):
+            if expr.if_exists:
+                if not self.supports_alter_table_if_exists():
+                    raise UnsupportedFeatureError(
+                        self.name,
+                        "ALTER TABLE IF EXISTS",
+                        "Statement-level IF EXISTS requires MariaDB 10.5 or later."
+                    )
+                head += " IF EXISTS"
+
+        # The statement holds the table as a schema object, so a caller that knows
+        # the database can say so and the namespace survives into the SQL
+        # instead of being retyped as a bare name.
+        table_sql, _ = expr.table.to_sql()
+        table_part = f"{head} {table_sql}"
+
+        wait = None
+        if isinstance(expr, MariaDBAlterTableExpression):
+            if expr.nowait:
+                wait = "NOWAIT"
+            elif expr.wait is not None:
+                wait = f"WAIT {int(expr.wait)}"
+        if wait is not None:
+            if not self.supports_alter_table_wait():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "ALTER TABLE WAIT/NOWAIT",
+                    "WAIT/NOWAIT lock wait timeout requires MariaDB 10.3 or later."
+                )
+            table_part += f" {wait}"
+
+        all_params = []
+        parts = [table_part]
+        # AlterTableAction is an abstract base and cannot be instantiated, so
+        # this reports that the entry is not an implementation of it rather
+        # than naming a concrete type. Checked here because the call below
+        # invokes `action.to_sql()` directly, and a non-action carrying the
+        # wrong `format_method` would render as valid SQL.
+        action = expr.action
+        if not isinstance(action, AlterTableAction):
+            raise TypeError(
+                f"AlterTableStatement.action must be an AlterTableAction implementation, "
+                f"got {type(action).__name__}"
+            )
+        action_part, action_params = action.to_sql()
+        all_params.extend(action_params)
+        parts.append(action_part)
+        return " ".join(parts), tuple(all_params)
+
+    def format_rename_index_statement(
+        self,
+        expr: "MariaDBRenameIndexStatement",
+    ) -> Tuple[str, tuple]:
+        """Format MariaDB ``ALTER TABLE ... RENAME INDEX``.
+
+        Raises:
+            TypeError: One of the three objects is the wrong kind. Each carries
+                its own ``format_method``, so a table passed where an index
+                belongs would render as valid SQL naming the table.
+        """
+        from rhosocial.activerecord.backend.expression.objects import Index, Table
+
+        # Three schema objects, each with its own ``format_*_object``: the
+        # table it lives on, and the index before and after its rename. The
+        # slots are the node's declared fields, so they are read by name
+        # rather than probed for.
+        for name, value, kind in (
+            ("table", expr.table, Table),
+            ("old_index", expr.old_index, Index),
+            ("new_index", expr.new_index, Index),
+        ):
+            if not isinstance(value, kind):
+                raise TypeError(
+                    f"MariaDBRenameIndexStatement.{name} must be a "
+                    f"{kind.__name__}, got {type(value).__name__}"
+                )
+        expr.validate(strict=self.strict_validation)
+
+        if not self.supports_rename_index():
+            raise UnsupportedFeatureError(
+                self.name,
+                "RENAME INDEX",
+                "ALTER TABLE ... RENAME INDEX requires MariaDB 10.5.3 or later."
+            )
+
+        # Three schema objects, each rendered by its own `format_*_object`:
+        # the table it lives on, and the index before and after its rename.
+        table_sql, _ = expr.table.to_sql()
+        old_sql, _ = expr.old_index.to_sql()
+        new_sql, _ = expr.new_index.to_sql()
+        return (
+            f"ALTER TABLE {table_sql} RENAME INDEX {old_sql} TO {new_sql}",
+            ()
+        )

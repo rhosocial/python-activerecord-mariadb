@@ -48,8 +48,10 @@ class MariaDBLiteralValueMixin:
     ``format_literal`` -- because a mixin placed after the class it
     overrides never wins.
     """
+    # Answers no single capability question; holds members of finer domains.
+    __capability_kind__ = "container"
 
-    def format_literal(self, value: Any) -> str:
+    def format_literal(self, expr: Any) -> str:
         """Render *value* as inline SQL text, MariaDB's spelling where it has one.
 
         Args:
@@ -63,8 +65,8 @@ class MariaDBLiteralValueMixin:
                 no literal form for -- ``timedelta`` among them, which is
                 the measured answer rather than a gap.
         """
-        if isinstance(value, (bytes, bytearray)):
-            return f"X'{bytes(value).hex().upper()}'"
-        if isinstance(value, uuid.UUID):
-            return self.format_literal(str(value))
-        return super().format_literal(value)
+        if isinstance(expr, (bytes, bytearray)):
+            return f"X'{bytes(expr).hex().upper()}'"
+        if isinstance(expr, uuid.UUID):
+            return self.format_literal(str(expr))
+        return super().format_literal(expr)
