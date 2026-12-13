@@ -29,6 +29,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Optional, Tuple
 
+from ....expression import BaseExpression
 from ....expression.objects import Table
 from ....expression.statements import CreateTableLikeStatement, CreateTableStatement
 from ....suggestion import (
@@ -316,7 +317,7 @@ class MariaDBTableReshapeSuggestionMixin:
                     (
                         request.merge_rules[source_index]
                         if request.merge_rules
-                        and hasattr(request.merge_rules[source_index], "to_sql")
+                        and isinstance(request.merge_rules[source_index], BaseExpression)
                         else None
                     ),
                     mapping,
@@ -737,7 +738,7 @@ class MariaDBTableReshapeSuggestionMixin:
             order_key=order_key,
             source_filter=(
                 request.source_filter
-                if hasattr(request.source_filter, "to_sql")
+                if isinstance(request.source_filter, BaseExpression)
                 else None
             ),
             identity_policy=(
