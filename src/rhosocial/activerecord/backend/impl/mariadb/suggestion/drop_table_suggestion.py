@@ -6,6 +6,7 @@ from __future__ import annotations
 from ....expression.objects import Sequence, Table
 from ....expression.statements import DropSequenceStatement, DropTableStatement
 from ....suggestion import (
+    ChangePointFallback,
     DropTableRequest,
     DropTableSuggestion,
     PartitionProperty,
@@ -72,9 +73,7 @@ class MariaDBDropTableSuggestionMixin:
         )
         transactional = self.supports_transactional_ddl()
         dispositions = (
-            sequence_dispositions(self, owned_sequences, external_sequences)
-            if supported
-            else ()
+            sequence_dispositions(self, owned_sequences, external_sequences) if supported else ()
         )
         steps = ()
         if supported and has_plan_facts(request):
@@ -89,11 +88,7 @@ class MariaDBDropTableSuggestionMixin:
             sequences = tuple(
                 (
                     name,
-                    (
-                        DropSequenceStatement(self, Sequence(self, name))
-                        if droppable
-                        else None
-                    ),
+                    (DropSequenceStatement(self, Sequence(self, name)) if droppable else None),
                 )
                 for name in external_sequences
             )
@@ -112,9 +107,7 @@ class MariaDBDropTableSuggestionMixin:
         )
         return DropTableSuggestion(
             status=(
-                SuggestionAnswerStatus.SATISFIED
-                if supported
-                else SuggestionAnswerStatus.REFUSED
+                SuggestionAnswerStatus.SATISFIED if supported else SuggestionAnswerStatus.REFUSED
             ),
             state=SuggestionValueState.VALUED if supported else SuggestionValueState.ABSENT,
             statements=statements,
@@ -124,6 +117,8 @@ class MariaDBDropTableSuggestionMixin:
             steps=steps,
             failure_policy=failure_policy(transactional, step_count),
             advisories=chain_advisories(transactional, step_count),
+            alternatives=(() if supported else (ChangePointFallback.SUPPLY_DECLARATION,)),
+            reason=("" if supported else "DROP TABLE needs an expression Table reference"),
             owned_sequences=owned_sequences,
             external_sequences=external_sequences,
             sequence_dispositions=dispositions,

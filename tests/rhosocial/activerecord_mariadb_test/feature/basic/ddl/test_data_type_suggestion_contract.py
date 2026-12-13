@@ -10,7 +10,7 @@ from rhosocial.activerecord.backend.suggestion import (
     SpecificDataTypeSuggestion,
     SubstituteTypeSuggestion,
 )
-from rhosocial.activerecord.testsuite.feature.basic.ddl.test_data_type_suggestion_contract import *  # noqa: F403
+from rhosocial.activerecord.testsuite.feature.backend.suggestion.data_types.test_data_type_suggestion_contract import *  # noqa: F403
 
 #: One value per collection suggestion, with a listed and an unlisted member.
 _SUGGESTION_VALUES = (

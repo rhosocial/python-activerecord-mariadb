@@ -13,6 +13,12 @@ from .column_type_suggestion import MariaDBColumnTypeSuggestionMixin
 from .create_table_layout_suggestion import MariaDBCreateTableLayoutSuggestionMixin
 from .create_table_suggestion import MariaDBCreateTableSuggestionMixin
 from .drop_table_suggestion import MariaDBDropTableSuggestionMixin
+from .alter_column_suggestion import MariaDBAlterColumnSuggestionMixin
+from .alter_comment_suggestion import MariaDBAlterCommentSuggestionMixin
+from .alter_constraint_suggestion import MariaDBAlterConstraintSuggestionMixin
+from .alter_index_suggestion import MariaDBAlterIndexSuggestionMixin
+from .alter_sequence_suggestion import MariaDBAlterSequenceSuggestionMixin
+from .alter_table_level_suggestion import MariaDBAlterTableLevelSuggestionMixin
 from .alter_table_suggestion import MariaDBAlterTableSuggestionMixin
 from .data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
 from .data_type_suggestion import MariaDBDataTypeSuggestionMixin
@@ -64,6 +70,12 @@ __all__ = [
     "MariaDBCreateTableLayoutSuggestionMixin",
     "MariaDBCreateTableSuggestionMixin",
     "MariaDBDropTableSuggestionMixin",
+    "MariaDBAlterColumnSuggestionMixin",
+    "MariaDBAlterCommentSuggestionMixin",
+    "MariaDBAlterConstraintSuggestionMixin",
+    "MariaDBAlterIndexSuggestionMixin",
+    "MariaDBAlterSequenceSuggestionMixin",
+    "MariaDBAlterTableLevelSuggestionMixin",
     "MariaDBAlterTableSuggestionMixin",
     "MariaDBDataAdapterSuggestionMixin",
     "MariaDBDataTypeSuggestionMixin",
