@@ -29,14 +29,12 @@ from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 from typing import Any, Callable, Dict, Tuple
 
-from pydantic import BaseModel
-
 from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.backend.async_backend import AsyncMariaDBBackend
 from rhosocial.activerecord.backend.errors import ConnectionError, QueryError
 
 from .connection import add_connection_args, resolve_connection_config_from_args
-from .output import OUTPUT_CHOICES, create_provider
+from .output import OUTPUT_CHOICES, ModelDump, create_provider
 
 #: Every family the CLI asks about, mapped to the dialect capability that
 #: decides whether *this* server can answer it.
@@ -380,7 +378,7 @@ def _serialize_for_output(obj: Any) -> Any:
     """Serialize object for JSON output, handling non-serializable types."""
     if obj is None:
         return None
-    if isinstance(obj, BaseModel):
+    if isinstance(obj, ModelDump):
         try:
             result = obj.model_dump(mode='json')
             return _serialize_for_output(result)

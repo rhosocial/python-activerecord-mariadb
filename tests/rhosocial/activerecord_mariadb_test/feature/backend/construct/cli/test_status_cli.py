@@ -16,7 +16,9 @@ import pytest
 from support.rich_env import no_rich
 
 from rhosocial.activerecord.backend.impl.mariadb.cli import status as mod
-from rhosocial.activerecord.backend.introspection.status import ServerOverview
+from rhosocial.activerecord.backend.impl.mariadb.introspection.status_types import (
+    MariaDBServerOverview,
+)
 
 # These cases assert rendered text, so they belong to the no-rich run.
 pytestmark = no_rich
@@ -195,7 +197,7 @@ def fake_rich():
 
 class TestDisplayStatusRich:
     def test_header_always_rendered(self, fake_rich):
-        ov = ServerOverview(server_version="8.0", server_vendor="Vendor")
+        ov = MariaDBServerOverview(server_version="8.0", server_vendor="Vendor")
         mod._display_status_rich(ov)
         out = " ".join(_FakeConsole.printed)
         assert "Server Status" in out
@@ -203,7 +205,7 @@ class TestDisplayStatusRich:
         assert "Vendor" in out
 
     def test_verbose_adds_columns(self, fake_rich):
-        ov = ServerOverview(server_version="8.0", server_vendor="Vendor")
+        ov = MariaDBServerOverview(server_version="8.0", server_vendor="Vendor")
         mod._display_status_rich(ov, verbose=1)
         # At minimum the console was driven with more than the bare header.
         assert len(_FakeConsole.printed) >= 3

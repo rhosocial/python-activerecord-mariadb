@@ -1,9 +1,25 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/cli/output.py
 """Output provider factory and display helpers."""
 
+from typing import Any, Protocol, runtime_checkable
+
 from rhosocial.activerecord.backend.output import (
     JsonOutputProvider, CsvOutputProvider, TsvOutputProvider
 )
+
+
+@runtime_checkable
+class ModelDump(Protocol):
+    """An object that renders itself as a plain mapping.
+
+    The serializer accepts any such object -- a pydantic model today, a
+    hand-written value class in a caller -- so the contract is the method, not
+    a concrete base class.
+    """
+
+    def model_dump(self, **kwargs: Any) -> Any:
+        ...
+
 
 # Attempt to import rich for formatted output
 try:

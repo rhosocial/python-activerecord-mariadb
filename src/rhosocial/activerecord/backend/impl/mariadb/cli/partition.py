@@ -239,6 +239,7 @@ def _register_extra(verbs: Any, adapter: MariaDBPartitionCliAdapter) -> None:
         formatter_class=argparse.RawTextHelpFormatter,
     )
     parser.add_argument("--table", required=True, help="Table name, optionally qualified")
+    parser.add_argument("--schema", default=None, help="Schema override")
     parser.add_argument("--catalog", default=None, help="Database override")
     parser.add_argument(
         "--name",

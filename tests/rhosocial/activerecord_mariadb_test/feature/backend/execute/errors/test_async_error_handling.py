@@ -94,6 +94,7 @@ class TestAsyncHandleError:
         # Create a mock MariaDBDatabaseError with deadlock message
         class MockDeadlockError(MariaDBDatabaseError):
             def __init__(self):
+                super().__init__()
                 self._msg = "Deadlock found when trying to get lock"
 
             def __str__(self):
@@ -133,6 +134,7 @@ class TestAsyncHandleError:
         # Create a mock MariaDBDatabaseError
         class MockDatabaseError(MariaDBDatabaseError):
             def __init__(self, msg="Generic database error"):
+                super().__init__()
                 self._msg = msg
 
             def __str__(self):
@@ -151,6 +153,7 @@ class TestAsyncHandleError:
         # Create a mock MariaDBError (base error class)
         class MockMySQLError(MariaDBError):
             def __init__(self, msg="Generic MariaDB error"):
+                super().__init__()
                 self._msg = msg
 
             def __str__(self):

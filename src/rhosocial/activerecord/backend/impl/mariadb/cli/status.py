@@ -9,14 +9,15 @@ from dataclasses import asdict, is_dataclass
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import BaseModel
-
 from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.backend.async_backend import AsyncMariaDBBackend
+from rhosocial.activerecord.backend.impl.mariadb.introspection.status_types import (
+    MariaDBServerOverview,
+)
 from rhosocial.activerecord.backend.errors import ConnectionError, QueryError
 
 from .connection import add_connection_args, resolve_connection_config_from_args
-from .output import OUTPUT_CHOICES, create_provider, RICH_AVAILABLE
+from .output import OUTPUT_CHOICES, ModelDump, create_provider, RICH_AVAILABLE
 
 STATUS_TYPES = [
     "all", "config", "performance", "connections", "storage",
@@ -125,7 +126,7 @@ def _serialize_for_output(obj: Any) -> Any:
     """Serialize object for JSON output, handling non-serializable types."""
     if obj is None:
         return None
-    if isinstance(obj, BaseModel):
+    if isinstance(obj, ModelDump):
         try:
             result = obj.model_dump(mode='json')
             return _serialize_for_output(result)
@@ -308,7 +309,7 @@ async def _handle_status_async(args, backend: AsyncMariaDBBackend, provider):
             await backend.disconnect()
 
 
-def _display_status_rich(status, verbose: int = 0):
+def _display_status_rich(status: MariaDBServerOverview, verbose: int = 0):
     """Display status using rich console."""
     from rich.console import Console
     from rich.table import Table

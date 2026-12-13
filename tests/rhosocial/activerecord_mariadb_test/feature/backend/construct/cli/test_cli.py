@@ -941,6 +941,12 @@ def _introspect_args(**overrides):
         is_async=False,
         output="json",
         rich_ascii=False,
+        column=None,
+        limit=None,
+        left_table=None,
+        left_column=None,
+        right_table=None,
+        right_column=None,
     )
     values.update(overrides)
     return Namespace(**values)

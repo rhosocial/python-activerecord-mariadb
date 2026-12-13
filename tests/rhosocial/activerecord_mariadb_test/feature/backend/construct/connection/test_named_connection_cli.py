@@ -26,6 +26,7 @@ class MockArgs:
         charset=None,
         named_connection=None,
         connection_params=None,
+        ssl=None,
     ):
         self.host = host
         self.port = port
@@ -35,6 +36,7 @@ class MockArgs:
         self.charset = charset
         self.named_connection = named_connection
         self.connection_params = connection_params or []
+        self.ssl = ssl
 
 
 class TestConnectionConfigPriority:
