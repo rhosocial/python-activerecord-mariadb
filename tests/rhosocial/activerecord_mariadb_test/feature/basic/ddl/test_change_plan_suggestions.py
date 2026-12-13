@@ -10,8 +10,9 @@ refusal.
 
 import inspect
 import re
+from enum import Enum
 
-from rhosocial.activerecord.backend.expression import Column, Parameter
+from rhosocial.activerecord.backend.expression import BaseExpression, Column, Parameter
 from rhosocial.activerecord.backend.expression.objects import Table
 from rhosocial.activerecord.backend.expression.predicates import ComparisonPredicate
 from rhosocial.activerecord.backend.expression.statements import (
@@ -48,7 +49,6 @@ from rhosocial.activerecord.backend.suggestion.protocols import (
     TableConstraintChangeSuggestionSupport,
     TableIndexChangeSuggestionSupport,
 )
-from rhosocial.activerecord.migration.schema_change import _freeze
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression.operators.partition import (
@@ -93,6 +93,21 @@ from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_index_change_s
 from rhosocial.activerecord.backend.impl.mariadb.suggestion.table_index_change_suggestion import (
     UNSUPPORTED_INDEX_REASON,
 )
+
+
+def _freeze(value):
+    """Comparable form of a declaration value, without rendering SQL."""
+    if value is None or isinstance(value, (str, int, float, bool, bytes, tuple)):
+        return value
+    if isinstance(value, Enum):
+        return ("enum", type(value).__name__, value.name)
+    if isinstance(value, BaseExpression):
+        return ("params", _freeze(value.get_params()))
+    if isinstance(value, (list, set, frozenset)):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, dict):
+        return tuple(sorted((str(key), _freeze(item)) for key, item in value.items()))
+    return ("repr", repr(value))
 
 
 def _dialect(version=(13, 1, 1)):
