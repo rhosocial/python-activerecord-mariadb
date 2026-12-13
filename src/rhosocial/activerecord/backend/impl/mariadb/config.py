@@ -35,6 +35,7 @@ class MariaDBConnectionConfig(
     ssl_disabled: bool = False
     tls_version: Optional[str] = None
     options: Dict[str, Any] = field(default_factory=dict)
+    init_command: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert configuration to dictionary."""
@@ -61,16 +62,16 @@ class MariaDBConnectionConfig(
             "autocommit": self.autocommit,
         }
 
-        if getattr(self, "charset", None):
+        if self.charset:
             params["init_command"] = f"SET NAMES {self.charset}"
 
         if not self.ssl_disabled:
             params["ssl"] = True
             if self.tls_version:
                 params["tls_version"] = self.tls_version
-            if getattr(self, "ssl_verify_cert", None):
+            if self.ssl_verify_cert:
                 params["ssl_verify_cert"] = self.ssl_verify_cert
-            if getattr(self, "ssl_verify_identity", None):
+            if self.ssl_verify_identity:
                 params["ssl_verify_identity"] = self.ssl_verify_identity
             # Certificate material for mutual TLS. The driver takes these under
             # its own names, so map the generic SSLMixin fields onto them

@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 from rhosocial.activerecord.backend.type_adapter import SQLTypeAdapter
 from rhosocial.activerecord.backend.result import QueryResult
 
+from ..config import MariaDBConnectionConfig
 from ..suggestion.data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
 from ..suggestion.specific_data_adapter_suggestion import MariaDBSpecificDataAdapterSuggestionMixin
 
@@ -188,6 +189,21 @@ CONNECT_FAILURE_MESSAGE_PATTERNS = (
 )
 
 
+def driver_error_code(error: Exception) -> Optional[int]:
+    """The error code a driver exception carries, if any.
+
+    The MariaDB connector's own exception class declares ``errno``; an
+    ``OSError`` raised underneath it (a socket failure) carries the operating
+    system's code in the same slot. Anything else has no code to read, so the
+    answer is ``None`` rather than a guess.
+    """
+    if isinstance(error, mariadb.Error):
+        return error.errno or None
+    if isinstance(error, OSError):
+        return error.errno or None
+    return None
+
+
 def _integrity_reason(error_code, error_msg: str) -> Optional[str]:
     """Label an integrity violation by code first, then by message text."""
     if error_code in INTEGRITY_ERROR_REASONS:
@@ -256,6 +272,11 @@ class MariaDBBackendMixin(
     - self.logger: Logger instance (from ``BackendLoggingMixin``)
     """
 
+    #: Filled by each backend's ``__init__``; declared here so the shared
+    #: helpers read a member instead of probing for one.
+    _version: Optional[Tuple[int, ...]] = None
+    _liveness_probe_sql: Optional[str] = None
+
     def _register_mariadb_adapters(self):
         """Register MariaDB-specific type adapters."""
         from ..adapters import (
@@ -282,7 +303,7 @@ class MariaDBBackendMixin(
             MariaDBBlobAdapter(),
             MariaDBBooleanAdapter(),
             MariaDBDateAdapter(),
-            MariaDBDatetimeAdapter(self._version if hasattr(self, '_version') else None),
+            MariaDBDatetimeAdapter(self._version),
             MariaDBDecimalAdapter(),
             MariaDBEnumAdapter(use_int_storage=False),
             # Neutral adapters are keyed by their neutral Python type, so they
@@ -322,7 +343,8 @@ class MariaDBBackendMixin(
 
     def requires_manual_commit(self) -> bool:
         """Check if manual commit is required for this database."""
-        return not getattr(self.config, 'autocommit', False)
+        config = self.config
+        return not (isinstance(config, MariaDBConnectionConfig) and config.autocommit)
 
     def get_type_adapters(self) -> List["SQLTypeAdapter"]:
         """Return the adapter instances this backend provides.
@@ -345,7 +367,7 @@ class MariaDBBackendMixin(
         node like any other: the engine is asked for a constant, no relation is
         read.
         """
-        cached = getattr(self, "_liveness_probe_sql", None)
+        cached = self._liveness_probe_sql
         if cached is None:
             from rhosocial.activerecord.backend.expression import (
                 Parameter,
@@ -417,7 +439,7 @@ class MariaDBBackendMixin(
         """
         error_msg = str(error)
         # The connector reports errno 0 for failures that carry no server code.
-        error_code = getattr(error, "errno", None) or None
+        error_code = driver_error_code(error)
 
         # 1. Driver exception class.
         if isinstance(error, mariadb.ProgrammingError):
@@ -476,4 +498,9 @@ CONNECTION_ERROR_CODES = {
     2502,  # CR_SERVER_GONE - The server has gone away
 }
 
-__all__ = ['MariaDBBackendMixin', 'MARIADB_VERSION_BOUNDARIES', 'CONNECTION_ERROR_CODES']
+__all__ = [
+    'MariaDBBackendMixin',
+    'MARIADB_VERSION_BOUNDARIES',
+    'CONNECTION_ERROR_CODES',
+    'driver_error_code',
+]

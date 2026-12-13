@@ -20,5 +20,5 @@ class MariaDBPartitionCheckSuggestionMixin(_MariaDBPartitionSuggestionBase):
             request,
             PartitionCheckSuggestion,
             MariaDBCheckPartitionExpression,
-            "supports_check_partition",
+            self.supports_check_partition,
         )

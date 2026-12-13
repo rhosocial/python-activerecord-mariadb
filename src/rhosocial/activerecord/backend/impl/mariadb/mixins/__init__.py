@@ -43,7 +43,12 @@ Mixin Organization:
 from .introspection import MariaDBIntrospectionMixin
 from .status import MariaDBStatusDialectMixin
 from .transaction import MariaDBTransactionMixin
-from .backend import CONNECTION_ERROR_CODES, MariaDBBackendMixin, MARIADB_VERSION_BOUNDARIES
+from .backend import (
+    CONNECTION_ERROR_CODES,
+    MARIADB_VERSION_BOUNDARIES,
+    MariaDBBackendMixin,
+    driver_error_code,
+)
 from .sequence import MariaDBSequenceMixin
 from .returning import MariaDBReturningMixin
 from .ddl_database import MariaDBDatabaseMixin
@@ -109,6 +114,7 @@ __all__ = [
     'MariaDBTransactionMixin',
     'MariaDBBackendMixin',
     'CONNECTION_ERROR_CODES',
+    'driver_error_code',
     'MariaDBSequenceMixin',
     'MariaDBReturningMixin',
     'MariaDBSystemVersioningMixin',

@@ -47,6 +47,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from ....expression import Column
 from ....expression.statements import PartitionDefinitionExpression
 from ....suggestion import (
     ChangePointFallback,
@@ -160,7 +161,12 @@ def _key_names(params: Dict[str, Any]) -> Tuple[str, ...]:
     result = []
     for key in keys:
         key_params = params_of(key)
-        name = key_params.get("name") if key_params is not None else getattr(key, "name", None)
+        if key_params is not None:
+            name = key_params.get("name")
+        elif isinstance(key, Column):
+            name = key.name
+        else:
+            name = None
         if not isinstance(name, str) or not name.strip():
             return ()
         result.append(name)
@@ -253,7 +259,7 @@ class MariaDBPartitionSchemeChangeSuggestionMixin(_MariaDBPartitionSuggestionBas
         if old is None and new is None:
             return PartitionSchemeChangeSuggestion(operations=None)
         if new is None:
-            if not getattr(self, "supports_remove_partitioning", lambda: False)():
+            if not self.supports_remove_partitioning():
                 return refused(
                     point,
                     requested=_REQUESTED,

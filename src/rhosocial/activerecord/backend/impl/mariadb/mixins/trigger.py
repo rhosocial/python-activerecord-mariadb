@@ -281,13 +281,6 @@ class MariaDBTriggerMixin:
 
         parts = ["CREATE"]
 
-        # ``or_replace`` and ``ordering`` are MariaDB-only slots that core's
-        # ``CreateTriggerStatement`` does not carry. Read them optionally so a
-        # core expression renders the plain form instead of failing on a
-        # missing attribute the caller had no way to set.
-        if getattr(expr, "or_replace", False):
-            parts.append("OR REPLACE")
-
         parts.append("TRIGGER")
 
         if expr.if_not_exists:
@@ -320,13 +313,6 @@ class MariaDBTriggerMixin:
         parts.append("FOR EACH ROW")
 
         all_params = []
-
-        ordering = getattr(expr, "ordering", None)
-        if ordering:
-            order_type, order_trigger = ordering
-            order_sql, _ = order_trigger.to_sql()
-            parts.append(order_type.upper())
-            parts.append(order_sql)
 
         parts.append("BEGIN")
 

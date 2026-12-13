@@ -1338,7 +1338,7 @@ class MariaDBDialect(
 
         parts = ["EXPLAIN"]
 
-        analyze = (hasattr(options, "type") and options.type == ExplainType.ANALYZE) or options.analyze
+        analyze = options.type == ExplainType.ANALYZE or options.analyze
         if analyze:
             if not self.supports_explain_analyze():
                 raise UnsupportedFeatureError(
@@ -1352,14 +1352,14 @@ class MariaDBDialect(
 
         if options.format:
             probe = {
-                ExplainFormat.TEXT: "supports_explain_format_text",
-                ExplainFormat.JSON: "supports_explain_format_json",
-                ExplainFormat.XML: "supports_explain_format_xml",
-                ExplainFormat.YAML: "supports_explain_format_yaml",
-                ExplainFormat.TREE: "supports_explain_format_tree",
-                ExplainFormat.TRADITIONAL: "supports_explain_format_traditional",
+                ExplainFormat.TEXT: self.supports_explain_format_text,
+                ExplainFormat.JSON: self.supports_explain_format_json,
+                ExplainFormat.XML: self.supports_explain_format_xml,
+                ExplainFormat.YAML: self.supports_explain_format_yaml,
+                ExplainFormat.TREE: self.supports_explain_format_tree,
+                ExplainFormat.TRADITIONAL: self.supports_explain_format_traditional,
             }.get(options.format)
-            if probe is None or not getattr(self, probe)():
+            if probe is None or not probe():
                 raise UnsupportedFeatureError(
                     self.name,
                     f"EXPLAIN FORMAT={options.format.value}",
@@ -1387,13 +1387,13 @@ class MariaDBDialect(
             parts.append("VERBOSE")
 
         for requested, probe, spelling in (
-            (options.buffers, "supports_explain_buffers", "EXPLAIN BUFFERS"),
-            (options.timing, "supports_explain_timing", "EXPLAIN TIMING"),
-            (options.settings, "supports_explain_settings", "EXPLAIN SETTINGS"),
-            (options.wal, "supports_explain_wal", "EXPLAIN WAL"),
+            (options.buffers, self.supports_explain_buffers, "EXPLAIN BUFFERS"),
+            (options.timing, self.supports_explain_timing, "EXPLAIN TIMING"),
+            (options.settings, self.supports_explain_settings, "EXPLAIN SETTINGS"),
+            (options.wal, self.supports_explain_wal, "EXPLAIN WAL"),
         ):
             if requested:
-                if not getattr(self, probe)():
+                if not probe():
                     raise UnsupportedFeatureError(self.name, spelling)
                 parts.append(_last_word(spelling))
 

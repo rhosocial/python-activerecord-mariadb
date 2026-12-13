@@ -146,9 +146,7 @@ class MariaDBIntrospectorMixin(IntrospectorMixin):
     @property
     def default_schema(self) -> str:
         """Return the MariaDB database name from the backend config."""
-        if hasattr(self._backend, 'config') and hasattr(self._backend.config, 'database'):
-            return self._backend.config.database or ""
-        return ""
+        return self._backend.config.database or ""
 
     def _refuse_item_exists(self, kind: ItemKind) -> None:
         """Refuse a kind this backend cannot resolve from the catalogue.

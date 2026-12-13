@@ -29,7 +29,8 @@ import argparse
 import os
 import sys
 from dataclasses import dataclass, field
-from typing import Any, Iterable, List, Optional, Sequence, Tuple
+from enum import Enum
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from rhosocial.activerecord.backend.expression import (
     Column,
@@ -53,6 +54,25 @@ from rhosocial.activerecord.backend.suggestion import (
     SuggestionAnswerStatus,
     SuggestionValueState,
     TableStepRole,
+)
+from rhosocial.activerecord.backend.suggestion.definitions import CreateTableSuggestion
+from rhosocial.activerecord.backend.suggestion.protocols import (
+    PartitionAddSuggestionSupport,
+    PartitionAnalyzeSuggestionSupport,
+    PartitionBuildSuggestionSupport,
+    PartitionCheckSuggestionSupport,
+    PartitionCoalesceSuggestionSupport,
+    PartitionDropSuggestionSupport,
+    PartitionExchangeSuggestionSupport,
+    PartitionMergeSuggestionSupport,
+    PartitionOptimizeSuggestionSupport,
+    PartitionRebuildSuggestionSupport,
+    PartitionRemovePartitioningSuggestionSupport,
+    PartitionRepairSuggestionSupport,
+    PartitionRetentionSuggestionSupport,
+    PartitionSplitSuggestionSupport,
+    PartitionTableDropSuggestionSupport,
+    PartitionTruncateSuggestionSupport,
 )
 
 from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
@@ -96,6 +116,68 @@ OPERATIONS: Tuple[Tuple[str, str, Optional[str]], ...] = (
     ),
     ("table_drop", "suggest_partition_table_drop", None),
 )
+
+#: operation -> the protocol that declares its suggestion method. A dialect
+#: that does not answer the protocol has no method to call; that absence is a
+#: structural fact, so it is asked as a type question instead of probing for a
+#: name.
+OPERATION_PROTOCOLS: Dict[str, type] = {
+    "build": PartitionBuildSuggestionSupport,
+    "add": PartitionAddSuggestionSupport,
+    "split": PartitionSplitSuggestionSupport,
+    "merge": PartitionMergeSuggestionSupport,
+    "exchange": PartitionExchangeSuggestionSupport,
+    "truncate": PartitionTruncateSuggestionSupport,
+    "analyze": PartitionAnalyzeSuggestionSupport,
+    "check": PartitionCheckSuggestionSupport,
+    "optimize": PartitionOptimizeSuggestionSupport,
+    "rebuild": PartitionRebuildSuggestionSupport,
+    "repair": PartitionRepairSuggestionSupport,
+    "coalesce": PartitionCoalesceSuggestionSupport,
+    "retention": PartitionRetentionSuggestionSupport,
+    "drop": PartitionDropSuggestionSupport,
+    "remove_partitioning": PartitionRemovePartitioningSuggestionSupport,
+    "table_drop": PartitionTableDropSuggestionSupport,
+}
+
+#: operation -> its suggestion method, each read by its declared name.
+SUGGESTION_METHODS: Dict[str, Callable[[Any, Any], Any]] = {
+    "build": lambda dialect, request: dialect.suggest_partition_build(request),
+    "add": lambda dialect, request: dialect.suggest_partition_add(request),
+    "split": lambda dialect, request: dialect.suggest_partition_split(request),
+    "merge": lambda dialect, request: dialect.suggest_partition_merge(request),
+    "exchange": lambda dialect, request: dialect.suggest_partition_exchange(request),
+    "truncate": lambda dialect, request: dialect.suggest_partition_truncate(request),
+    "analyze": lambda dialect, request: dialect.suggest_partition_analyze(request),
+    "check": lambda dialect, request: dialect.suggest_partition_check(request),
+    "optimize": lambda dialect, request: dialect.suggest_partition_optimize(request),
+    "rebuild": lambda dialect, request: dialect.suggest_partition_rebuild(request),
+    "repair": lambda dialect, request: dialect.suggest_partition_repair(request),
+    "coalesce": lambda dialect, request: dialect.suggest_partition_coalesce(request),
+    "retention": lambda dialect, request: dialect.suggest_partition_retention(request),
+    "drop": lambda dialect, request: dialect.suggest_partition_drop(request),
+    "remove_partitioning": (
+        lambda dialect, request: dialect.suggest_partition_remove_partitioning(request)
+    ),
+    "table_drop": lambda dialect, request: dialect.suggest_partition_table_drop(request),
+}
+
+#: capability probe name -> its declared read.
+PROBES: Dict[str, Callable[[Any], bool]] = {
+    "supports_add_partition": lambda dialect: dialect.supports_add_partition(),
+    "supports_split_partition": lambda dialect: dialect.supports_split_partition(),
+    "supports_merge_partition": lambda dialect: dialect.supports_merge_partition(),
+    "supports_exchange_partition": lambda dialect: dialect.supports_exchange_partition(),
+    "supports_truncate_partition": lambda dialect: dialect.supports_truncate_partition(),
+    "supports_analyze_partition": lambda dialect: dialect.supports_analyze_partition(),
+    "supports_check_partition": lambda dialect: dialect.supports_check_partition(),
+    "supports_optimize_partition": lambda dialect: dialect.supports_optimize_partition(),
+    "supports_rebuild_partition": lambda dialect: dialect.supports_rebuild_partition(),
+    "supports_repair_partition": lambda dialect: dialect.supports_repair_partition(),
+    "supports_coalesce_partition": lambda dialect: dialect.supports_coalesce_partition(),
+    "supports_drop_partition": lambda dialect: dialect.supports_drop_partition(),
+    "supports_remove_partitioning": lambda dialect: dialect.supports_remove_partitioning(),
+}
 
 
 @dataclass
@@ -272,17 +354,15 @@ def _apply(backend, step: Step, answer: Any, schema: str, summary: Summary) -> N
 def _run(backend, dialect, steps: Iterable[Step], apply: bool, schema: str) -> Summary:
     summary = Summary()
     for step in steps:
-        method = getattr(dialect, step.method, None)
-        if method is None:
+        if not isinstance(dialect, OPERATION_PROTOCOLS[step.operation]):
             summary.unimplemented += 1
             print(f"\n[{step.operation}] {step.method} -> structurally absent")
             continue
         capable = True
         if step.probe is not None:
-            probe = getattr(dialect, step.probe, None)
-            capable = bool(probe()) if probe is not None else False
+            capable = PROBES[step.probe](dialect)
             print(f"\n[{step.operation}] probe {step.probe} -> {capable}")
-        answer = method(step.request)
+        answer = SUGGESTION_METHODS[step.operation](dialect, step.request)
         state = _print_answer(step, answer)
         if state == SuggestionValueState.VALUED.value:
             summary.valued += 1
@@ -306,7 +386,9 @@ def _run(backend, dialect, steps: Iterable[Step], apply: bool, schema: str) -> S
 
 def _words(items: Iterable[Any]) -> str:
     """Render a tuple of closed-vocabulary members as words."""
-    return ", ".join(str(getattr(item, "value", item)) for item in items)
+    return ", ".join(
+        str(item.value) if isinstance(item, Enum) else str(item) for item in items
+    )
 
 
 def _print_step(position: int, step: Any) -> None:
@@ -341,13 +423,13 @@ def _print_plan(title: str, answer: Any) -> None:
             _print_step(position, step)
     else:
         print("    steps: <none -- the answer is the single table statement>")
-    generated = getattr(answer, "generated_key", None)
+    generated = answer.generated_key if isinstance(answer, CreateTableSuggestion) else None
     if generated is not None:
         print(
             f"    generated key: mechanism={generated.mechanism.value} "
             f"origin={generated.origin.value} action={generated.action.value}"
         )
-        sequence = getattr(generated, "sequence", None)
+        sequence = generated.sequence
         if sequence is not None:
             print(
                 f"      sequence plan: create={sequence.create} "
@@ -468,7 +550,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     dialect = backend.dialect
     schema = config.database or ""
     print(f"connected: {config.host}:{config.port} database={schema}")
-    print(f"dialect: {dialect.name} version={getattr(dialect, 'version', None)}")
+    print(f"dialect: {dialect.name} version={dialect.version}")
     print(f"mode: {'apply' if args.apply else 'dry run'}")
     print(f"table partitioning: {dialect.supports_table_partitioning()}")
 

@@ -7,7 +7,7 @@ to MariaDB backends. The show() method returns a MariaDBShowFunctionality
 instance that provides all MariaDB SHOW commands.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional, Tuple
 
 if TYPE_CHECKING:
     from .functionality import MariaDBShowFunctionality, AsyncMariaDBShowFunctionality
@@ -19,6 +19,11 @@ class MariaDBShowMixin:
     Provides the show() factory method that returns a MariaDBShowFunctionality
     instance for executing MariaDB SHOW commands.
     """
+
+    _version: Optional[Tuple[int, ...]] = None
+
+    if TYPE_CHECKING:
+        def get_server_version(self) -> Tuple[int, ...]: ...
 
     def show(self) -> "MariaDBShowFunctionality":
         """Return a MariaDBShowFunctionality instance."""
@@ -32,8 +37,8 @@ class MariaDBShowMixin:
         """
         from .functionality import MariaDBShowFunctionality
         # Get server version for feature adaptation
-        version = getattr(self, "_version", None)
-        if version is None and hasattr(self, "get_server_version"):
+        version = self._version
+        if version is None:
             try:
                 version = self.get_server_version()
             except Exception:
@@ -48,6 +53,8 @@ class AsyncMariaDBShowMixin:
     instance for executing MariaDB SHOW commands asynchronously.
     """
 
+    _version: Optional[Tuple[int, ...]] = None
+
     def show(self) -> "AsyncMariaDBShowFunctionality":
         """Return an AsyncMariaDBShowFunctionality instance."""
         return self._create_show_functionality()
@@ -60,7 +67,5 @@ class AsyncMariaDBShowMixin:
         """
         from .functionality import AsyncMariaDBShowFunctionality
         # Get server version for feature adaptation
-        version = getattr(self, "_version", None)
-        if version is None and hasattr(self, "_version"):
-            version = self._version
+        version = self._version
         return AsyncMariaDBShowFunctionality(self, version)

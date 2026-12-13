@@ -28,9 +28,9 @@ def handle(args):
 
     from .output import create_provider
 
-    output_fmt = getattr(args, "output", "table")
-    ascii_borders = getattr(args, "rich_ascii", False)
-    provider = create_provider(output_fmt, ascii_borders=ascii_borders)
+    # named-connection output is plain text: the shared parser for this
+    # command adds no -o/--rich-ascii flags, so there is nothing to read.
+    provider = create_provider("table", ascii_borders=False)
 
     def named_connection_resolver_factory(name):
         return NamedConnectionResolver(name)

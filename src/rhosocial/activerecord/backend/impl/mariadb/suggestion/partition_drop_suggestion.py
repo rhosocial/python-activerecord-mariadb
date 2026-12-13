@@ -24,6 +24,6 @@ class MariaDBPartitionDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
             request,
             PartitionDropSuggestion,
             MariaDBDropPartitionExpression,
-            "supports_drop_partition",
+            self.supports_drop_partition,
             strategies=_RANGE_LIST_WORDS,
         )

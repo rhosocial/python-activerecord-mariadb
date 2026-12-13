@@ -20,5 +20,5 @@ class MariaDBPartitionTruncateSuggestionMixin(_MariaDBPartitionSuggestionBase):
             request,
             PartitionTruncateSuggestion,
             MariaDBTruncatePartitionExpression,
-            "supports_truncate_partition",
+            self.supports_truncate_partition,
         )

@@ -54,6 +54,7 @@ from ._common import (
     _names,
     _subpartition_clause,
     _table,
+    _upper_bound,
     _word,
 )
 
@@ -86,7 +87,7 @@ def _build(self, request):
     word = _word(request.strategy)
     keys = _keys(self, request)
     definitions = _definitions(request)
-    subpartition = getattr(request, "subpartition", None)
+    subpartition = request.subpartition
     sub_keys = _keys(self, subpartition) if subpartition is not None else ()
     sub_refusal = _subpartition_refusal(word, subpartition, sub_keys)
     supported = word in _SUPPORTED
@@ -153,7 +154,7 @@ def _add(self, request):
     word = _word(request.strategy)
     table = _table(self, request)
     definitions = _definitions(request)
-    supported = word in _SUPPORTED and getattr(self, "supports_add_partition", lambda: True)()
+    supported = word in _SUPPORTED and self.supports_add_partition()
     honoured = (
         ([PartitionProperty.TABLE] if table is not None else [])
         + ([PartitionProperty.DEFINITIONS] if definitions else [])
@@ -196,7 +197,7 @@ def _drop(self, request):
     definitions = _definitions(request)
     names = _names(request, definitions)
     table = _table(self, request)
-    supported = word in _SUPPORTED and getattr(self, "supports_drop_partition", lambda: True)()
+    supported = word in _SUPPORTED and self.supports_drop_partition()
     honoured = (
         ([PartitionProperty.TABLE] if table is not None else [])
         + ([PartitionProperty.NAMES] if names else [])
@@ -240,7 +241,7 @@ def _split(self, request):
     source = request.source
     target = tuple(request.target)
     supported = (
-        word in _SUPPORTED and getattr(self, "supports_reorganize_partition", lambda: True)()
+        word in _SUPPORTED and self.supports_reorganize_partition()
     )
     has_source = isinstance(source, str) and bool(source.strip())
     honoured = (
@@ -288,28 +289,13 @@ def _split(self, request):
 # -- retention -------------------------------------------------------------- #
 
 
-def _upper_bound(definition):
-    """The comparable upper bound of a RANGE definition, or ``None``.
-
-    ``less_than`` is a tuple of ``MariaDBPartitionValue`` nodes; the last entry
-    is the exclusive upper bound. A non-comparable bound (``MAXVALUE`` or an
-    expression) yields ``None`` so it is never mistaken for an expired one.
-    """
-    less_than = getattr(definition, "less_than", None)
-    if not isinstance(less_than, (list, tuple)) or not less_than:
-        return None
-    return getattr(less_than[-1], "value", None)
-
-
 def _retention(self, request):
     """One ``DROP PARTITION`` per RANGE definition expired by the cutoff."""
     word = _word(request.strategy)
     cutoff = request.cutoff
     table = _table(self, request)
     definitions = _definitions(request)
-    supported = word in _RANGE_WORDS and getattr(
-        self, "supports_drop_partition", lambda: True
-    )()
+    supported = word in _RANGE_WORDS and self.supports_drop_partition()
     honoured = (
         ([PartitionProperty.STRATEGY] if word in _RANGE_WORDS else [])
         + ([PartitionProperty.CUTOFF] if cutoff is not None else [])
@@ -389,7 +375,7 @@ def _coalesce(self, request):
             request, "no target table was supplied", honoured=honoured, reasons=reasons
         )
     if word in _HASH_WORDS:
-        if not getattr(self, "supports_coalesce_partition", lambda: True)():
+        if not self.supports_coalesce_partition():
             return partition_refusal(
                 request,
                 "COALESCE PARTITION is unavailable on this server",
@@ -435,7 +421,7 @@ def _remove_partitioning(self, request):
             honoured=honoured,
             reasons=reasons,
         )
-    if not getattr(self, "supports_remove_partitioning", lambda: True)():
+    if not self.supports_remove_partitioning():
         return partition_refusal(
             request,
             "REMOVE PARTITIONING is unavailable on this server",
@@ -463,7 +449,7 @@ def _table_drop(self, request):
             request, "no target table was supplied", honoured=honoured, reasons=reasons
         )
     operations = []
-    if getattr(self, "supports_remove_partitioning", lambda: True)():
+    if self.supports_remove_partitioning():
         operations.append(MariaDBRemovePartitioningExpression(self, table))
     operations.append(DropTableStatement(self, table))
     return partition_valued(request, tuple(operations), honoured=tuple(honoured))

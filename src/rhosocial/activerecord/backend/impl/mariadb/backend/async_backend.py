@@ -42,6 +42,25 @@ from ..mixins import AsyncMariaDBConcurrencyMixin, MariaDBBackendMixin
 from .backend import _SERVER_PARAMETERS_QUERY, _UNSCOPED_PARAMETERS
 
 
+def _async_connect():
+    """The connector's async entry point, or an ImportError naming the driver.
+
+    MariaDB Connector/Python 2.0 exposes the async API as
+    ``mariadb.asyncConnect``; the 1.1 line exposed it as ``mariadb.aio``. The
+    attribute is read directly and a driver without it fails here with an
+    explanation, rather than later with a bare AttributeError.
+    """
+    try:
+        return mariadb.asyncConnect
+    except AttributeError as error:
+        raise ImportError(
+            "The async MariaDB backend needs mariadb 2.0, which provides "
+            "asyncConnect. Install it with: pip install "
+            "'mariadb>=2.0.0rc2'. Note that 1.1 exposed the async API as "
+            "mariadb.aio instead."
+        ) from error
+
+
 class AsyncMariaDBBackend(
     AsyncExplainBackendMixin,
     MariaDBBackendMixin,
@@ -247,13 +266,7 @@ class AsyncMariaDBBackend(
             # Two tasks that both saw "no connection" must not each open one.
             return
 
-        if not hasattr(mariadb, "asyncConnect"):
-            raise ImportError(
-                "The async MariaDB backend needs mariadb 2.0, which provides "
-                "asyncConnect. Install it with: pip install "
-                "'mariadb>=2.0.0rc2'. Note that 1.1 exposed the async API as "
-                "mariadb.aio instead."
-            )
+        _async_connect()
 
         self._connecting = True
         try:
@@ -263,12 +276,18 @@ class AsyncMariaDBBackend(
 
     async def _connect_mariadb_async(self):
         """Connect using mariadb async connector."""
+        async_connect = _async_connect()
         try:
             conn_params = self.config.get_connection_params()
 
-            self._connection = await mariadb.asyncConnect(**conn_params)
+            self._connection = await async_connect(**conn_params)
 
-            init_command = getattr(self.config, 'init_command', None)
+            config = self.config
+            init_command = (
+                config.init_command
+                if isinstance(config, MariaDBConnectionConfig)
+                else None
+            )
             if init_command:
                 cursor = self._connection.cursor()
                 await cursor.execute(init_command)
@@ -548,7 +567,8 @@ class AsyncMariaDBBackend(
         if self._transaction_manager and self._transaction_manager.is_active:
             return
 
-        if getattr(self.config, 'autocommit', False):
+        config = self.config
+        if isinstance(config, MariaDBConnectionConfig) and config.autocommit:
             return
 
         try:

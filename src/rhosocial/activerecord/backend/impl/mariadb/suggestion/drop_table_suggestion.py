@@ -6,6 +6,7 @@ from __future__ import annotations
 from ....expression.objects import Sequence, Table
 from ....expression.statements import DropSequenceStatement, DropTableStatement
 from ....suggestion import (
+    DropTableRequest,
     DropTableSuggestion,
     PartitionProperty,
     SuggestionAnswerStatus,
@@ -29,12 +30,19 @@ class MariaDBDropTableSuggestionMixin:
 
     def suggest_drop_table(self, request) -> DropTableSuggestion:
         # The partition table-drop adapter reuses this method with a
-        # PartitionRequest, so every fact beyond ``table`` is read defensively.
+        # PartitionRequest, so facts only DropTableRequest declares are read
+        # behind an isinstance branch.
         table = request.table
-        if_exists = getattr(request, "if_exists", False)
-        cascade = getattr(request, "cascade", False)
-        restrict = getattr(request, "restrict", False)
-        purge = getattr(request, "purge", False)
+        if isinstance(request, DropTableRequest):
+            if_exists = request.if_exists
+            cascade = request.cascade
+            restrict = request.restrict
+            purge = request.purge
+            owned_sequences = tuple(request.owned_sequences or ())
+            external_sequences = tuple(request.external_sequences or ())
+        else:
+            if_exists = cascade = restrict = purge = False
+            owned_sequences = external_sequences = ()
         statement = (
             DropTableStatement(
                 self,
@@ -63,8 +71,6 @@ class MariaDBDropTableSuggestionMixin:
             },
         )
         transactional = self.supports_transactional_ddl()
-        owned_sequences = tuple(getattr(request, "owned_sequences", ()) or ())
-        external_sequences = tuple(getattr(request, "external_sequences", ()) or ())
         dispositions = (
             sequence_dispositions(self, owned_sequences, external_sequences)
             if supported
@@ -72,7 +78,11 @@ class MariaDBDropTableSuggestionMixin:
         )
         steps = ()
         if supported and has_plan_facts(request):
-            dependent = tuple(getattr(request, "inbound_foreign_keys", ()) or ())
+            dependent = (
+                tuple(request.inbound_foreign_keys or ())
+                if isinstance(request, DropTableRequest)
+                else ()
+            )
             # DROP SEQUENCE exists from MariaDB 10.3; below that the step keeps
             # naming the sequence but carries no statement the server rejects.
             droppable = self.supports_drop_sequence()

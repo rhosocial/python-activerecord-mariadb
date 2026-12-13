@@ -7,6 +7,7 @@ Returns min(max_connections, pool_size) as the concurrency limit.
 import logging
 from typing import Optional
 
+from rhosocial.activerecord.backend.config import ConnectionPoolMixin
 from rhosocial.activerecord.backend.protocols import ConcurrencyHint
 
 from ..expression.statements.show import MariaDBShowVariablesStatement
@@ -40,7 +41,10 @@ class MariaDBConcurrencyMixin:
 
             if row:
                 max_connections = int(row["Value"])
-                pool_size = getattr(self.config, "pool_size", 5) or 5
+                config = self.config
+                pool_size = (
+                    config.pool_size if isinstance(config, ConnectionPoolMixin) else 5
+                ) or 5
                 limit = min(max_connections, pool_size)
                 self._concurrency_hint = ConcurrencyHint(
                     max_concurrency=limit,
@@ -87,7 +91,10 @@ class AsyncMariaDBConcurrencyMixin:
 
             if row:
                 max_connections = int(row["Value"])
-                pool_size = getattr(self.config, "pool_size", 5) or 5
+                config = self.config
+                pool_size = (
+                    config.pool_size if isinstance(config, ConnectionPoolMixin) else 5
+                ) or 5
                 limit = min(max_connections, pool_size)
                 self._concurrency_hint = ConcurrencyHint(
                     max_concurrency=limit,

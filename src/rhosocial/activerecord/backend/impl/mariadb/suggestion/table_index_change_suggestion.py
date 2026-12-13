@@ -132,7 +132,7 @@ def _drop_action(dialect: Any, value: Any) -> Optional[DropIndexAction]:
         return None
     if (
         params.get("if_exists")
-        and not getattr(dialect, "supports_index_if_exists", lambda: False)()
+        and not dialect.supports_index_if_exists()
     ):
         return None
     name = name_of(value)
@@ -156,7 +156,7 @@ class MariaDBTableIndexChangeSuggestionMixin:
         self, point: TableIndexChangeSuggestion
     ) -> TableIndexChangeSuggestion:
         """Return one ALTER TABLE statement per dropped then added index."""
-        if not getattr(self, "supports_alter_table_index_actions", lambda: False)():
+        if not self.supports_alter_table_index_actions():
             return refused(
                 point,
                 requested=_REQUESTED,

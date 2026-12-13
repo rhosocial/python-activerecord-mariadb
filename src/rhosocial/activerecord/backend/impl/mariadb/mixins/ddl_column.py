@@ -174,12 +174,12 @@ class MariaDBAlterColumnModifierMixin:
 
     def format_add_column_action(self, expr) -> Tuple[str, tuple]:
         column_sql, column_params = self.format_column_definition(expr.column)
-        if getattr(expr, "if_not_exists", None) is True:
+        if expr.if_not_exists is True:
             return f"ADD COLUMN IF NOT EXISTS {column_sql}", column_params
         return f"ADD COLUMN {column_sql}", column_params
 
     def format_drop_column_action(self, expr) -> Tuple[str, tuple]:
-        if getattr(expr, "if_exists", None) is True:
+        if expr.if_exists is True:
             return f"DROP COLUMN IF EXISTS {self.format_identifier(expr.column_name)}", ()
         return f"DROP COLUMN {self.format_identifier(expr.column_name)}", ()
 

@@ -8,7 +8,6 @@ from ..expression.operators.partition import MariaDBCoalescePartitionExpression
 from ._common import (
     _HASH_WORDS,
     _MariaDBPartitionSuggestionBase,
-    _capability,
     _count,
     _refused,
     _table,
@@ -26,7 +25,7 @@ class MariaDBPartitionCoalesceSuggestionMixin(_MariaDBPartitionSuggestionBase):
         """Reduce a HASH/KEY table's partition count in place."""
         word = _word(request.strategy)
         table = _table(self, request)
-        supported = word in _HASH_WORDS and _capability(self, "supports_coalesce_partition")
+        supported = word in _HASH_WORDS and self.supports_coalesce_partition()
         honoured = (
             ([PartitionProperty.TABLE] if table is not None else [])
             + ([PartitionProperty.COUNT] if word in _HASH_WORDS else [])

@@ -20,5 +20,5 @@ class MariaDBPartitionRepairSuggestionMixin(_MariaDBPartitionSuggestionBase):
             request,
             PartitionRepairSuggestion,
             MariaDBRepairPartitionExpression,
-            "supports_repair_partition",
+            self.supports_repair_partition,
         )

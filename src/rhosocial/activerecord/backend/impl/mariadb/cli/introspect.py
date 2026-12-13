@@ -25,9 +25,11 @@ release.
 import argparse
 import asyncio
 import sys
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
-from typing import Any, Dict
+from typing import Any, Callable, Dict, Tuple
+
+from pydantic import BaseModel
 
 from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.backend.async_backend import AsyncMariaDBBackend
@@ -52,28 +54,28 @@ from .output import OUTPUT_CHOICES, create_provider
 #: catalogue from 10.5; it keeps no per-index or per-table use counter, so
 #: three of the nine are refused by their own probe rather than by an absent
 #: CLI branch.
-_TYPE_CAPABILITIES = {
-    "tables": "supports_table_introspection",
-    "views": "supports_view_introspection",
-    "columns": "supports_column_introspection",
-    "indexes": "supports_index_introspection",
-    "foreign-keys": "supports_foreign_key_introspection",
-    "triggers": "supports_trigger_introspection",
-    "database": "supports_database_info",
-    "sequences": "supports_sequence_introspection",  # MariaDB 10.3+
-    "table-options": "supports_table_options_introspection",
-    "partitions": "supports_partition_metadata_introspection",
-    "routines": "supports_routine_introspection",
-    "constraints": "supports_constraint_introspection",  # MariaDB 10.2.1+
-    "unused-indexes": "supports_unused_indexes_detection",
-    "table-stats": "supports_table_stats",
-    "runtime": "supports_runtime_stats",
-    "index-stats": "supports_index_stats",
-    "dependencies": "supports_object_dependencies",
-    "ddl": "supports_ddl_extraction",
-    "column-profiles": "supports_column_data_profile",
-    "value-samples": "supports_column_value_sample",
-    "join-coverage": "supports_join_coverage",
+_TYPE_CAPABILITIES: Dict[str, Callable[[Any], bool]] = {
+    "tables": lambda dialect: dialect.supports_table_introspection(),
+    "views": lambda dialect: dialect.supports_view_introspection(),
+    "columns": lambda dialect: dialect.supports_column_introspection(),
+    "indexes": lambda dialect: dialect.supports_index_introspection(),
+    "foreign-keys": lambda dialect: dialect.supports_foreign_key_introspection(),
+    "triggers": lambda dialect: dialect.supports_trigger_introspection(),
+    "database": lambda dialect: dialect.supports_database_info(),
+    "sequences": lambda dialect: dialect.supports_sequence_introspection(),  # MariaDB 10.3+
+    "table-options": lambda dialect: dialect.supports_table_options_introspection(),
+    "partitions": lambda dialect: dialect.supports_partition_metadata_introspection(),
+    "routines": lambda dialect: dialect.supports_routine_introspection(),
+    "constraints": lambda dialect: dialect.supports_constraint_introspection(),  # MariaDB 10.2.1+
+    "unused-indexes": lambda dialect: dialect.supports_unused_indexes_detection(),
+    "table-stats": lambda dialect: dialect.supports_table_stats(),
+    "runtime": lambda dialect: dialect.supports_runtime_stats(),
+    "index-stats": lambda dialect: dialect.supports_index_stats(),
+    "dependencies": lambda dialect: dialect.supports_object_dependencies(),
+    "ddl": lambda dialect: dialect.supports_ddl_extraction(),
+    "column-profiles": lambda dialect: dialect.supports_column_data_profile(),
+    "value-samples": lambda dialect: dialect.supports_column_value_sample(),
+    "join-coverage": lambda dialect: dialect.supports_join_coverage(),
 }
 
 INTROSPECT_TYPES = list(_TYPE_CAPABILITIES)
@@ -119,25 +121,36 @@ _NAME_RULE = {
 #: ignored, for the same reason a NAME nothing reads is: a silently dropped
 #: argument produces a successful run that looks like it answered a narrower
 #: question.
-_TYPE_OPTIONS = {
+@dataclass(frozen=True)
+class _TypeOption:
+    """One type-specific flag: how to read it, its spelling, its necessity."""
+
+    read: Callable[[argparse.Namespace], Any]
+    flag: str
+    required: bool
+
+
+_TYPE_OPTIONS: Dict[str, Tuple[_TypeOption, ...]] = {
     "value-samples": (
-        ("column", "--column", True),
-        ("limit", "--limit", False),
+        _TypeOption(lambda args: args.column, "--column", True),
+        _TypeOption(lambda args: args.limit, "--limit", False),
     ),
     "join-coverage": (
-        ("left_table", "--left-table", True),
-        ("left_column", "--left-column", True),
-        ("right_table", "--right-table", True),
-        ("right_column", "--right-column", True),
+        _TypeOption(lambda args: args.left_table, "--left-table", True),
+        _TypeOption(lambda args: args.left_column, "--left-column", True),
+        _TypeOption(lambda args: args.right_table, "--right-table", True),
+        _TypeOption(lambda args: args.right_column, "--right-column", True),
     ),
 }
 
-#: Every option in ``_TYPE_OPTIONS``, by attribute, for the stray-flag check.
-_TYPE_OPTION_FLAGS = {
-    attribute: flag
-    for options in _TYPE_OPTIONS.values()
-    for attribute, flag, _required in options
-}
+#: Every option in ``_TYPE_OPTIONS``, once per flag, for the stray-flag check.
+_TYPE_OPTION_FLAGS: Tuple[_TypeOption, ...] = tuple(
+    {
+        option.flag: option
+        for options in _TYPE_OPTIONS.values()
+        for option in options
+    }.values()
+)
 
 
 def create_parser(subparsers):
@@ -306,7 +319,7 @@ def handle(args):
 
     provider = create_provider(args.output, ascii_borders=args.rich_ascii)
 
-    named_conn = getattr(args, "named_connection", None)
+    named_conn = args.named_connection
     if not named_conn and not args.database:
         print(
             "Error: --database is required for introspection",
@@ -351,7 +364,7 @@ def _require_capability(args, backend) -> None:
     2, and it reads that way: the family is valid on this engine, the server is
     what lacks it.
     """
-    if not getattr(backend.dialect, _TYPE_CAPABILITIES[args.type])():
+    if not _TYPE_CAPABILITIES[args.type](backend.dialect):
         print(
             f"Error: {args.type} introspection is not supported by this server",
             file=sys.stderr,
@@ -367,7 +380,7 @@ def _serialize_for_output(obj: Any) -> Any:
     """Serialize object for JSON output, handling non-serializable types."""
     if obj is None:
         return None
-    if hasattr(obj, 'model_dump'):
+    if isinstance(obj, BaseModel):
         try:
             result = obj.model_dump(mode='json')
             return _serialize_for_output(result)
@@ -425,12 +438,12 @@ def _validate_options(args) -> None:
     a NAME it cannot use.
     """
     options = _TYPE_OPTIONS.get(args.type, ())
-    accepted = {attribute for attribute, _flag, _required in options}
+    accepted = {option.flag for option in options}
 
     missing = [
-        flag
-        for attribute, flag, required in options
-        if required and not getattr(args, attribute, None)
+        option.flag
+        for option in options
+        if option.required and not option.read(args)
     ]
     if missing:
         print(
@@ -440,12 +453,12 @@ def _validate_options(args) -> None:
         )
         sys.exit(1)
 
-    for attribute, flag in _TYPE_OPTION_FLAGS.items():
-        if attribute in accepted:
+    for option in _TYPE_OPTION_FLAGS:
+        if option.flag in accepted:
             continue
-        if getattr(args, attribute, None) not in (None, ""):
+        if option.read(args) not in (None, ""):
             print(
-                f"Error: '{args.type}' introspection takes no {flag}",
+                f"Error: '{args.type}' introspection takes no {option.flag}",
                 file=sys.stderr,
             )
             sys.exit(2)
@@ -478,7 +491,7 @@ def _value_sample_arguments(args) -> Dict[str, int]:
     number the signature already owns -- and a place no test could keep in
     step with it.
     """
-    limit = getattr(args, "limit", None)
+    limit = args.limit
     return {} if limit is None else {"limit": limit}
 
 

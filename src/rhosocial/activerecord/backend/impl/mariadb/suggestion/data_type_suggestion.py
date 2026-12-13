@@ -27,7 +27,7 @@ class MariaDBDataTypeSuggestionMixin:
         from rhosocial.activerecord.backend.expression.types import VarCharType
 
         table = dict(MARIADB_DATA_TYPE_SUGGESTIONS)
-        version = getattr(self, "_version", None)
+        version = self._version
         if version is not None and tuple(version) < (10, 7):
             # The server has no UUID type before 10.7; its text form is the
             # storage every version accepts.

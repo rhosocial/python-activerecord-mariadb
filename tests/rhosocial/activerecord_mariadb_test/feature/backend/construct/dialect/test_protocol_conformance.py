@@ -1170,13 +1170,10 @@ class TestIntrospectionFamilySplit:
         )
 
         assert "partitions" in INTROSPECT_TYPES
-        probe_name = _TYPE_CAPABILITIES["partitions"]
-        assert probe_name == "supports_partition_metadata_introspection"
-
         dialect = mariadb_dialect.MariaDBDialect()
-        probe = getattr(dialect, probe_name, None)
-        assert callable(probe)
-        assert probe() is True
+        probe = _TYPE_CAPABILITIES["partitions"]
+        assert probe(dialect) is True
+        assert probe(dialect) == dialect.supports_partition_metadata_introspection()
 
     @pytest.mark.parametrize("module_name, sync_name", FAMILIES)
     def test_family_protocols_import_from_their_own_module(

@@ -591,8 +591,9 @@ class TestTheAsyncPath:
 
 class TestTheTypeSurfaceExtension:
     def test_each_new_family_has_a_switch_the_dialect_declares(self):
+        dialect = MariaDBDialect(version=(10, 11, 0))
         for type_, switch in NEW_FAMILIES.items():
-            assert introspect_cli._TYPE_CAPABILITIES[type_] == switch
+            assert introspect_cli._TYPE_CAPABILITIES[type_](dialect) == getattr(dialect, switch)()
             assert hasattr(MariaDBDialect, switch)
 
 

@@ -67,6 +67,15 @@ from ..expression.types import (
     MariaDBYearType,
 )
 
+#: MariaDB's own integer widths: the numeric concepts that carry ``zerofill``.
+_ZEROFILL_TYPES = (
+    MariaDBBigIntType,
+    MariaDBIntType,
+    MariaDBMediumIntType,
+    MariaDBSmallIntType,
+    MariaDBTinyIntType,
+)
+
 
 class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
     """MariaDB DataType formatting and parsing.
@@ -250,16 +259,15 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
             )
         if unsigned:
             sql = f"{sql} UNSIGNED"
-        # ``getattr`` rather than a direct read: this helper serves both
-        # MariaDB's own width classes, which carry ``zerofill``, and the core
-        # concepts — the four integer widths and the four exact/approximate
-        # numerics — which do not.  ``zerofill`` is a MariaDB display attribute,
-        # not part of any of those concepts, so they must not be given a field
-        # for it just to satisfy this function.  The branch therefore never runs
-        # for them and a core ``IntegerType`` renders ``INT`` or ``INT UNSIGNED``
-        # — and a core ``DecimalType`` ``DECIMAL(10, 2)`` or ``DECIMAL(10, 2)
-        # UNSIGNED`` — exactly as the grammar says.
-        if getattr(data_type, "zerofill", False):
+        # Only MariaDB's own width classes carry ``zerofill``. The core
+        # concepts -- the four integer widths and the four exact/approximate
+        # numerics -- do not: ``zerofill`` is a MariaDB display attribute, not
+        # part of any of those concepts, so they are not given a field for it
+        # just to satisfy this function. The branch therefore never runs for
+        # them and a core ``IntegerType`` renders ``INT`` or ``INT UNSIGNED``
+        # -- and a core ``DecimalType`` ``DECIMAL(10, 2)`` or ``DECIMAL(10, 2)
+        # UNSIGNED`` -- exactly as the grammar says.
+        if isinstance(data_type, _ZEROFILL_TYPES) and data_type.zerofill:
             sql = f"{sql} ZEROFILL"
         return sql, ()
 

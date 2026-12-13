@@ -19,7 +19,9 @@ class MariaDBStringConcatenationSuggestionMixin:
     """
 
     def suggest_concatenation_function(self) -> ConcatenationFunctionSuggestion:
-        declared = getattr(self, "STRING_CONCATENATION", None)
+        from ..mixins.function import MariaDBFunctionMixin
+
+        declared = self.STRING_CONCATENATION if isinstance(self, MariaDBFunctionMixin) else None
         return ConcatenationFunctionSuggestion(
             function=declared if isinstance(declared, str) else None
         )

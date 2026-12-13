@@ -113,7 +113,7 @@ class MariaDBColumnReorderSuggestionMixin:
                 reason=NO_TABLE_REASON,
                 alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
-        if not getattr(self, "supports_modify_column", lambda: False)():
+        if not self.supports_modify_column():
             return refused(
                 point,
                 requested=_REQUESTED,
@@ -130,7 +130,7 @@ class MariaDBColumnReorderSuggestionMixin:
             if name not in old_names or name in anchors:
                 continue
             column = fields.get(name)
-            if column is None or getattr(column, "data_type", None) is None:
+            if column is None or column.data_type is None:
                 return refused(
                     point,
                     requested=_REQUESTED,

@@ -8,7 +8,6 @@ from ....suggestion import PartitionExchangeSuggestion, PartitionOperation, Part
 from ..expression.operators.partition import MariaDBExchangePartitionStatement
 from ._common import (
     _MariaDBPartitionSuggestionBase,
-    _capability,
     _refused,
     _table,
     _valued,
@@ -40,14 +39,14 @@ class MariaDBPartitionExchangeSuggestionMixin(_MariaDBPartitionSuggestionBase):
             name for name in request.names if isinstance(name, str) and name.strip()
         )
         name = names[0] if len(names) == 1 else None
-        supported = _capability(self, "supports_exchange_partition")
+        supported = self.supports_exchange_partition()
         validation = request.validation
         validation_supported = (
             validation is None
-            or (validation and _capability(self, "supports_exchange_partition_with_validation"))
+            or (validation and self.supports_exchange_partition_with_validation())
             or (
                 not validation
-                and _capability(self, "supports_exchange_partition_without_validation")
+                and self.supports_exchange_partition_without_validation()
             )
         )
         honoured = (

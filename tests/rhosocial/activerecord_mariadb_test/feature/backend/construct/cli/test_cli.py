@@ -1261,10 +1261,9 @@ class TestCLIIntrospectTypeList:
         from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 
         dialect = MariaDBDialect(version=(10, 11, 0))
-        for family, capability in _TYPE_CAPABILITIES.items():
-            probe = getattr(dialect, capability)
+        for family, probe in _TYPE_CAPABILITIES.items():
             assert callable(probe), family
-            assert isinstance(probe(), bool), family
+            assert isinstance(probe(dialect), bool), family
 
 
 class TestCLIIntrospectDispatch:

@@ -18,14 +18,18 @@ operation's own frozen value class.
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional, Sequence, Type
+from typing import Any, Callable, Mapping, Optional, Sequence, Type
 
 from ....expression import Column
+from ....expression.bases.bases import BaseExpression
 from ....expression.objects import Table
+from ....expression.statements import PartitionDefinitionExpression
 from ....suggestion.definitions import (
     PartitionOperation,
     PartitionProperty,
+    PartitionRequest,
     PartitionStrategy,
+    PartitionSubpartition,
     SuggestionAnswerStatus,
     SuggestionValueState,
     partition_property_reports,
@@ -37,6 +41,7 @@ from ..expression.query_parts.partition import (
     MariaDBPartitionByListColumns,
     MariaDBPartitionByRange,
     MariaDBPartitionByRangeColumns,
+    MariaDBPartitionValue,
     MariaDBSubpartitionClause,
 )
 
@@ -78,35 +83,117 @@ _RANGE_LIST_WORDS = _RANGE_WORDS | frozenset(
 def _word(strategy: object) -> Optional[str]:
     """Return the normalised ``PARTITION BY`` word for a strategy value.
 
-    A strategy is now an expression node (``PartitionByClause``), which carries
-    its word in ``.word``/``.method``. A ``PartitionStrategy`` member carries
-    it in ``.value`` and a bare word is itself; all three spell the same word.
+    A strategy is either a ``PartitionStrategy`` member, which carries the
+    word in ``.value``, or a bare word. Both spell the same word.
     """
-    value = getattr(strategy, "word", None)
-    if not isinstance(value, str):
-        value = getattr(strategy, "method", None)
-    if not isinstance(value, str):
-        value = getattr(strategy, "value", strategy)
+    if isinstance(strategy, PartitionStrategy):
+        value: object = strategy.value
+    elif isinstance(strategy, str):
+        value = strategy
+    else:
+        value = None
     if not isinstance(value, str):
         return None
     word = " ".join(value.strip().upper().split())
     return word or None
 
 
-def _field(plan: object, names: Sequence[str], default: Any = None) -> Any:
-    """Read the first present field of ``plan``, by attribute or by key."""
-    if plan is None:
-        return default
-    if isinstance(plan, dict):
-        for name in names:
-            if name in plan:
-                return plan[name]
-        return default
-    for name in names:
-        value = getattr(plan, name, None)
-        if value is not None:
-            return value
+def _table(dialect: Any, plan: object) -> Optional[Table]:
+    """Resolve the plan's target table to a MariaDB-owned ``Table`` object.
+
+    A suggestion may only name a table the caller supplied. Inventing a neutral
+    table when a plan carries none would produce executable DDL against a table
+    nobody declared, so an unnamed target is reported as ``None`` and every
+    caller refuses instead.
+    """
+    if isinstance(plan, PartitionRequest):
+        table = plan.table
+    elif isinstance(plan, Mapping):
+        table = plan.get("table", plan.get("table_name"))
+    else:
+        table = None
+    if isinstance(table, Table):
+        return table
+    if isinstance(table, str) and table.strip():
+        return Table(dialect, table)
+    return None
+
+
+def _definitions(plan: object) -> tuple:
+    """Return the plan's partition definitions in declaration order."""
+    if isinstance(plan, PartitionRequest):
+        definitions = plan.definitions
+    elif isinstance(plan, Mapping):
+        definitions = plan.get("definitions", plan.get("partitions", ()))
+    else:
+        definitions = ()
+    if definitions is None:
+        return ()
+    if isinstance(definitions, (str, bytes)):
+        return ()
+    return tuple(definitions)
+
+
+def _keys(dialect: Any, plan: object) -> tuple:
+    """Return the plan's partition keys as renderable expression nodes."""
+    if isinstance(plan, (PartitionRequest, PartitionSubpartition)):
+        keys = plan.keys
+    elif isinstance(plan, Mapping):
+        keys = plan.get("keys", plan.get("partition_keys", plan.get("expression", ())))
+    else:
+        keys = ()
+    if keys is None:
+        return ()
+    if isinstance(keys, (str, bytes)) or isinstance(keys, BaseExpression):
+        keys = (keys,)
+    result = []
+    for key in keys:
+        if isinstance(key, BaseExpression):
+            result.append(key)
+        elif isinstance(key, str):
+            result.append(Column(dialect, key))
+    return tuple(result)
+
+
+def _count(plan: object, default: int = 1) -> int:
+    """Return a positive partition count for COALESCE/HASH clauses."""
+    if isinstance(plan, PartitionRequest):
+        count = plan.count
+    elif isinstance(plan, Mapping):
+        count = plan.get("count", plan.get("partitions_count"))
+    else:
+        count = None
+    if isinstance(count, int) and not isinstance(count, bool) and count > 0:
+        return count
     return default
+
+
+def _names(plan: object, definitions: tuple) -> tuple:
+    """Return partition names for DROP, from the plan or its definitions."""
+    if isinstance(plan, PartitionRequest):
+        names: object = plan.names
+    elif isinstance(plan, Mapping):
+        names = plan.get(
+            "partition_names",
+            plan.get("partitions", plan.get("names", plan.get("partition", ()))),
+        )
+    else:
+        names = ()
+    if isinstance(names, str) or not isinstance(names, (list, tuple)):
+        names = (names,)
+    result = []
+    for name in names:
+        if isinstance(name, str):
+            result.append(name)
+        elif isinstance(name, PartitionDefinitionExpression):
+            result.append(name.name)
+    if not result:
+        result = [
+            definition.name
+            for definition in definitions
+            if isinstance(definition, PartitionDefinitionExpression)
+        ]
+    return tuple(result)
 
 
 def _properties(
@@ -118,72 +205,22 @@ def _properties(
     return partition_property_reports(requested, honoured, reasons)
 
 
-def _table(dialect: Any, plan: object) -> Optional[Table]:
-    """Resolve the plan's target table to a MariaDB-owned ``Table`` object.
+def _upper_bound(definition: object) -> Any:
+    """The comparable upper bound of a RANGE definition, or ``None``.
 
-    A suggestion may only name a table the caller supplied. Inventing a neutral
-    table when a plan carries none would produce executable DDL against a table
-    nobody declared, so an unnamed target is reported as ``None`` and every
-    caller refuses instead.
+    ``less_than`` is a tuple of boundary nodes; the last entry is the exclusive
+    upper bound. A non-comparable bound (``MAXVALUE`` or an expression) yields
+    ``None`` so it is never mistaken for an expired one.
     """
-    table = _field(plan, ("table", "table_name"))
-    if isinstance(table, Table):
-        return table
-    if isinstance(table, str) and table.strip():
-        return Table(dialect, table)
+    if not isinstance(definition, PartitionDefinitionExpression):
+        return None
+    less_than = definition.less_than
+    if not isinstance(less_than, (list, tuple)) or not less_than:
+        return None
+    last = less_than[-1]
+    if isinstance(last, MariaDBPartitionValue):
+        return last.value
     return None
-
-
-def _definitions(plan: object) -> tuple:
-    """Return the plan's partition definitions in declaration order."""
-    definitions = _field(plan, ("definitions", "partitions"), ())
-    if definitions is None:
-        return ()
-    if isinstance(definitions, (str, bytes)):
-        return ()
-    return tuple(definitions)
-
-
-def _keys(dialect: Any, plan: object) -> tuple:
-    """Return the plan's partition keys as renderable expression nodes."""
-    keys = _field(plan, ("keys", "partition_keys", "expression"), ())
-    if keys is None:
-        return ()
-    if isinstance(keys, (str, bytes)) or hasattr(keys, "to_sql"):
-        keys = (keys,)
-    result = []
-    for key in keys:
-        if hasattr(key, "to_sql"):
-            result.append(key)
-        elif isinstance(key, str):
-            result.append(Column(dialect, key))
-    return tuple(result)
-
-
-def _count(plan: object, default: int = 1) -> int:
-    """Return a positive partition count for COALESCE/HASH clauses."""
-    count = _field(plan, ("count", "partitions_count"))
-    if isinstance(count, int) and not isinstance(count, bool) and count > 0:
-        return count
-    return default
-
-
-def _names(plan: object, definitions: tuple) -> tuple:
-    """Return partition names for DROP, from the plan or its definitions."""
-    names = _field(plan, ("partition_names", "partitions", "names", "partition"), ())
-    if isinstance(names, str) or not isinstance(names, (list, tuple)):
-        names = (names,)
-    result = []
-    for name in names:
-        if isinstance(name, str):
-            result.append(name)
-        elif getattr(name, "name", None):
-            result.append(name.name)
-    if not result:
-        result = [
-            definition.name for definition in definitions if getattr(definition, "name", None)
-        ]
-    return tuple(result)
 
 
 def _clause(
@@ -228,7 +265,9 @@ def _clause(
     return None
 
 
-def _subpartition_clause(dialect: Any, spec: object, keys: tuple) -> Any:
+def _subpartition_clause(
+    dialect: Any, spec: Optional[PartitionSubpartition], keys: tuple
+) -> Any:
     """Build MariaDB's ``SUBPARTITION BY`` node from a request declaration.
 
     The declaration carries the strategy, its keys, the subpartition count and
@@ -241,17 +280,11 @@ def _subpartition_clause(dialect: Any, spec: object, keys: tuple) -> Any:
         return None
     return MariaDBSubpartitionClause(
         dialect,
-        getattr(spec, "strategy", None),
+        spec.strategy,
         keys=tuple(keys),
-        count=getattr(spec, "count", None),
-        definitions=tuple(getattr(spec, "definitions", None) or ()) or None,
+        count=spec.count,
+        definitions=tuple(spec.definitions or ()) or None,
     )
-
-
-def _capability(dialect: Any, name: str) -> bool:
-    """Read one capability probe, treating a missing probe as unsupported."""
-    probe = getattr(dialect, name, None)
-    return bool(probe()) if callable(probe) else False
 
 
 def _valued(
@@ -323,7 +356,7 @@ def _named_operation(
     request: Any,
     value_class: Type[Any],
     expression_class: Type[Any],
-    probe: str,
+    probe: Callable[[], bool],
     *,
     strategies: Optional[Sequence[str]] = None,
     alternatives: Sequence[PartitionOperation] = (PartitionOperation.BUILD,),
@@ -332,7 +365,7 @@ def _named_operation(
     word = _word(request.strategy)
     table = _table(dialect, request)
     names = _names(request, ())
-    supported = word in (strategies or _SUPPORTED) and _capability(dialect, probe)
+    supported = word in (strategies or _SUPPORTED) and probe()
     honoured = (
         ([PartitionProperty.TABLE] if table is not None else [])
         + ([PartitionProperty.NAMES] if names else [])

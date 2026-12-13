@@ -14,7 +14,6 @@ from ._common import (
     _RANGE_LIST_WORDS,
     _SUPPORTED,
     _MariaDBPartitionSuggestionBase,
-    _capability,
     _clause,
     _count,
     _definitions,
@@ -32,7 +31,7 @@ def _subpartition_problem(dialect, parent_word, specification, keys):
     """Return why a subpartition declaration cannot be rendered, if any."""
     if specification is None:
         return None
-    if not _capability(dialect, "supports_subpartitioning"):
+    if not dialect.supports_subpartitioning():
         return "subpartitioning is unavailable on this server"
     if parent_word not in _RANGE_LIST_WORDS:
         return "subpartitioning needs a RANGE or LIST parent"

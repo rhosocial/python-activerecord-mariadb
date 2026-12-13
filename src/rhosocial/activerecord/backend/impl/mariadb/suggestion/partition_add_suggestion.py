@@ -8,7 +8,6 @@ from ..expression.operators.partition import MariaDBAddPartitionExpression
 from ._common import (
     _RANGE_LIST_WORDS,
     _MariaDBPartitionSuggestionBase,
-    _capability,
     _definitions,
     _refused,
     _table,
@@ -27,7 +26,7 @@ class MariaDBPartitionAddSuggestionMixin(_MariaDBPartitionSuggestionBase):
         word = _word(request.strategy)
         table = _table(self, request)
         definitions = _definitions(request)
-        supported = word in _RANGE_LIST_WORDS and _capability(self, "supports_add_partition")
+        supported = word in _RANGE_LIST_WORDS and self.supports_add_partition()
         honoured = (
             ([PartitionProperty.TABLE] if table is not None else [])
             + ([PartitionProperty.DEFINITIONS] if definitions else [])

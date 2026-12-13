@@ -9,23 +9,15 @@ from ._common import (
     _RANGE_WORDS,
     _MariaDBPartitionSuggestionBase,
     _absent,
-    _capability,
     _definitions,
     _refused,
     _table,
+    _upper_bound,
     _valued,
     _word,
 )
 
 __all__ = ["MariaDBPartitionRetentionSuggestionMixin"]
-
-
-def _upper_bound(definition):
-    """Return a comparable RANGE upper bound, or ``None`` when it is not dated."""
-    less_than = getattr(definition, "less_than", None)
-    if not isinstance(less_than, (list, tuple)) or not less_than:
-        return None
-    return getattr(less_than[-1], "value", None)
 
 
 class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
@@ -37,7 +29,7 @@ class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
         cutoff = request.cutoff
         table = _table(self, request)
         definitions = _definitions(request)
-        supported = word in _RANGE_WORDS and _capability(self, "supports_drop_partition")
+        supported = word in _RANGE_WORDS and self.supports_drop_partition()
         honoured = (
             ([PartitionProperty.STRATEGY] if word in _RANGE_WORDS else [])
             + ([PartitionProperty.CUTOFF] if cutoff is not None else [])

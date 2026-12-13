@@ -24,7 +24,7 @@ prose that named the concrete path stays in ``reason``.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ....expression.objects import Index
 from ....expression.statements import (
@@ -78,12 +78,12 @@ UNSUPPORTED_CONSTRAINT_REASON = (
 )
 
 #: The capability probe that gates adding each kind of table constraint.
-_KIND_GATES = {
-    "PRIMARY KEY": "supports_primary_key_constraint",
-    "UNIQUE": "supports_unique_constraint",
-    "FOREIGN KEY": "supports_foreign_key_constraint",
-    "CHECK": "supports_check_constraint",
-    "EXCLUDE": "supports_exclude_constraint",
+_KIND_GATES: Dict[str, Callable[[Any], bool]] = {
+    "PRIMARY KEY": lambda dialect: dialect.supports_primary_key_constraint(),
+    "UNIQUE": lambda dialect: dialect.supports_unique_constraint(),
+    "FOREIGN KEY": lambda dialect: dialect.supports_foreign_key_constraint(),
+    "CHECK": lambda dialect: dialect.supports_check_constraint(),
+    "EXCLUDE": lambda dialect: dialect.supports_exclude_constraint(),
 }
 
 _TRAIT_FLAGS = (
@@ -149,7 +149,7 @@ def _kind(value: Any) -> Optional[str]:
 def _gated(dialect: Any, kind: Optional[str]) -> bool:
     """Whether this dialect declares support for adding ``kind``."""
     probe = _KIND_GATES.get(kind or "")
-    return probe is not None and bool(getattr(dialect, probe, lambda: False)())
+    return probe is not None and probe(dialect)
 
 
 def _traits_allowed(dialect: Any, params: Dict[str, Any]) -> bool:
@@ -158,10 +158,10 @@ def _traits_allowed(dialect: Any, params: Dict[str, Any]) -> bool:
         # MariaDB has no NOT VALID and no add-first-validate-later spelling.
         return False
     if any(params.get(flag) for flag in _TRAIT_FLAGS):
-        if not getattr(dialect, "supports_deferrable_constraint", lambda: False)():
+        if not dialect.supports_deferrable_constraint():
             return False
     if params.get("enforced") or params.get("not_enforced"):
-        if not getattr(dialect, "supports_constraint_enforced", lambda: False)():
+        if not dialect.supports_constraint_enforced():
             return False
     return True
 
@@ -185,7 +185,14 @@ def _build_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
         constraint = value
         if (
             value.validation is not None
-            or any(getattr(value, flag, False) for flag in _TRAIT_FLAGS)
+            or any(
+                (
+                    value.deferrable,
+                    value.not_deferrable,
+                    value.initially_deferred,
+                    value.initially_immediate,
+                )
+            )
             or value.enforced
             or value.not_enforced
         ):
@@ -211,11 +218,14 @@ def _build_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
                 return None
             referenced_table = references[0]
             table_params = params_of(referenced_table)
-            referenced_name = (
-                table_params.get("name")
-                if table_params is not None
-                else getattr(referenced_table, "name", None)
-            )
+            from ....expression.objects import Table
+
+            if table_params is not None:
+                referenced_name = table_params.get("name")
+            elif isinstance(referenced_table, Table):
+                referenced_name = referenced_table.name
+            else:
+                referenced_name = None
             referenced_columns = references[1]
             if (
                 not isinstance(referenced_name, str)
@@ -224,7 +234,6 @@ def _build_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
                 or not referenced_columns
             ):
                 return None
-            from ....expression.objects import Table
 
             node = TableForeignKeyConstraint(
                 dialect,
@@ -253,11 +262,11 @@ def _build_drop(dialect: Any, value: Any) -> Optional[Any]:
         name = "PRIMARY"
     if not name:
         return None
-    if getattr(dialect, "supports_drop_constraint", lambda: False)():
+    if dialect.supports_drop_constraint():
         return DropTableConstraintAction(dialect, name)
     if kind == "PRIMARY KEY":
         return DropTableConstraintAction(dialect, "PRIMARY")
-    if kind == "UNIQUE" and getattr(dialect, "supports_alter_table_index_actions", lambda: False)():
+    if kind == "UNIQUE" and dialect.supports_alter_table_index_actions():
         return DropIndexAction(dialect, Index(dialect, name))
     # No expression node spells DROP FOREIGN KEY, and CHECK has no grammar on
     # a server too old to have DROP CONSTRAINT.
@@ -300,7 +309,7 @@ class MariaDBTableConstraintChangeSuggestionMixin:
         dropped, added = _diff(old_values, new_values)
         if not dropped and not added:
             return TableConstraintChangeSuggestion(operations=None)
-        if added and not getattr(self, "supports_add_constraint", lambda: False)():
+        if added and not self.supports_add_constraint():
             return refused(
                 point,
                 requested=_REQUESTED,

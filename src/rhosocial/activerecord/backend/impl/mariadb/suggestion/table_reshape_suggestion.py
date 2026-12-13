@@ -31,7 +31,14 @@ from typing import TYPE_CHECKING, Optional, Tuple
 
 from ....expression import BaseExpression
 from ....expression.objects import Table
-from ....expression.statements import CreateTableLikeStatement, CreateTableStatement
+from ....expression.statements import (
+    ColumnConstraint,
+    ColumnPrimaryKeyConstraint,
+    CreateTableLikeStatement,
+    CreateTableStatement,
+    PartitionDefinitionExpression,
+    TablePrimaryKeyConstraint,
+)
 from ....suggestion import (
     ChangePointFallback,
     DataCopyRequest,
@@ -333,30 +340,29 @@ class MariaDBTableReshapeSuggestionMixin:
             if mapping:
                 chunk_key = (mapping[0][0],)
             elif target_creates[target_index] is not None:
+                target_create = target_creates[target_index]
                 chunk_key = ()
-                for column in target_creates[target_index].columns:
+                for column in target_create.columns:
                     if any(
-                        "PrimaryKey" in type(getattr(item, "branch", None)).__name__
-                        for item in getattr(column, "constraints", ())
+                        isinstance(item, ColumnConstraint)
+                        and isinstance(item.branch, ColumnPrimaryKeyConstraint)
+                        for item in column.constraints
                     ):
                         chunk_key = (column.name,)
                         break
                 if not chunk_key:
-                    for constraint in getattr(
-                        target_creates[target_index], "table_constraints", ()
-                    ):
-                        if "PrimaryKey" in type(constraint).__name__:
-                            names = tuple(
-                                item if isinstance(item, str) else getattr(item, "name", "")
-                                for item in getattr(constraint, "columns", ())
-                            )
-                            chunk_key = tuple(
-                                name for name in names if isinstance(name, str) and name
-                            )
-                            if chunk_key:
-                                break
-                if not chunk_key and target_creates[target_index].columns:
-                    chunk_key = (target_creates[target_index].columns[0].name,)
+                    for constraint in target_create.table_constraints:
+                        if not isinstance(constraint, TablePrimaryKeyConstraint):
+                            continue
+                        chunk_key = tuple(
+                            name
+                            for name in constraint.columns
+                            if isinstance(name, str) and name
+                        )
+                        if chunk_key:
+                            break
+                if not chunk_key and target_create.columns:
+                    chunk_key = (target_create.columns[0].name,)
             else:
                 chunk_key = ()
             if not chunk_key:
@@ -665,11 +671,13 @@ class MariaDBTableReshapeSuggestionMixin:
             )
 
         if request.target_partition is not None:
-            partition = (
-                request.target_partition
-                if isinstance(request.target_partition, str)
-                else getattr(request.target_partition, "name", None)
-            )
+            target_partition = request.target_partition
+            if isinstance(target_partition, str):
+                partition = target_partition
+            elif isinstance(target_partition, PartitionDefinitionExpression):
+                partition = target_partition.name
+            else:
+                partition = None
             if not isinstance(partition, str) or not partition.strip():
                 return DataCopySuggestion(
                     status=SuggestionAnswerStatus.REFUSED,

@@ -4,12 +4,30 @@
 MariaDB 10.3+ supports system-versioned tables for temporal data tracking.
 This is a MariaDB-specific feature not available in MySQL.
 """
+from datetime import date, datetime, time
 from typing import Any, Tuple, TYPE_CHECKING
+
+from rhosocial.activerecord.backend.expression.bases import BaseExpression
 
 from .backend import MARIADB_VERSION_BOUNDARIES
 
 if TYPE_CHECKING:
     pass
+
+
+def _render_timestamp_argument(expr: Any, params: list) -> str:
+    """Render one timestamp argument as SQL, collecting its parameters.
+
+    An expression renders itself; a date/time value is quoted in its ISO
+    form; anything else is quoted as text, exactly as the grammar expects.
+    """
+    if isinstance(expr, BaseExpression):
+        sql, bound = expr.to_sql()
+        params.extend(bound)
+        return sql
+    if isinstance(expr, (datetime, date, time)):
+        expr = expr.isoformat()
+    return f"'{expr}'"
 
 
 class MariaDBSystemVersioningMixin:
@@ -97,11 +115,11 @@ class MariaDBSystemVersioningMixin:
                 "System-versioned tables require MariaDB 10.3 or later."
             )
 
-        if hasattr(expr, 'to_sql'):
+        if isinstance(expr, BaseExpression):
             ts_sql, ts_params = expr.to_sql()
             return f"FOR SYSTEM_TIME AS OF {ts_sql}", ts_params
 
-        if hasattr(expr, 'isoformat'):
+        if isinstance(expr, (datetime, date, time)):
             expr = expr.isoformat()
 
         return f"FOR SYSTEM_TIME AS OF '{expr}'", ()
@@ -133,13 +151,7 @@ class MariaDBSystemVersioningMixin:
         all_params = []
 
         def _render_ts(expr):
-            if hasattr(expr, 'to_sql'):
-                ts_sql, ts_params = expr.to_sql()
-                all_params.extend(ts_params)
-                return ts_sql
-            if hasattr(expr, 'isoformat'):
-                expr = expr.isoformat()
-            return f"'{expr}'"
+            return _render_timestamp_argument(expr, all_params)
 
         start_sql = _render_ts(start)
         end_sql = _render_ts(end)
@@ -174,13 +186,7 @@ class MariaDBSystemVersioningMixin:
         all_params = []
 
         def _render_ts(expr):
-            if hasattr(expr, 'to_sql'):
-                ts_sql, ts_params = expr.to_sql()
-                all_params.extend(ts_params)
-                return ts_sql
-            if hasattr(expr, 'isoformat'):
-                expr = expr.isoformat()
-            return f"'{expr}'"
+            return _render_timestamp_argument(expr, all_params)
 
         start_sql = _render_ts(start)
         end_sql = _render_ts(end)

@@ -163,7 +163,7 @@ class MariaDBAlterConstraintModifierMixin:
                 "key, DROP PRIMARY KEY for the primary key, and "
                 "DROP INDEX / DROP KEY for an index."
             )
-        if getattr(expr, "if_exists", None) is True:
+        if expr.if_exists is True:
             if not self.supports_drop_constraint_if_exists():
                 raise UnsupportedFeatureError(
                     self.name,
@@ -173,6 +173,6 @@ class MariaDBAlterConstraintModifierMixin:
             result = f"DROP CONSTRAINT IF EXISTS {self.format_identifier(name)}"
         else:
             result = f"DROP CONSTRAINT {self.format_identifier(name)}"
-        if getattr(expr, "cascade", None):
+        if expr.cascade:
             result += " CASCADE"
         return result, ()

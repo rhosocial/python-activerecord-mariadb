@@ -151,7 +151,7 @@ class _OfflineMariaDBBackend(MariaDBBackend):
 def _offline_backend(args: argparse.Namespace) -> Any:
     """Build an unconnected backend carrying *args*' connection identity."""
     version = info_cli._parse_version(
-        getattr(args, "version", None) or ".".join(str(part) for part in DEFAULT_VERSION)
+        args.version or ".".join(str(part) for part in DEFAULT_VERSION)
     )
     try:
         config = resolve_connection_config_from_args(args)
@@ -175,7 +175,7 @@ class MariaDBInfoCliAdapter:
         command stays offline and describes the dialect the flags simulate;
         a connection that fails falls back to the same description.
         """
-        if getattr(args, "named_connection", None) or getattr(args, "database", None):
+        if args.named_connection or args.database:
             try:
                 return create_backend(args)
             except Exception as error:  # noqa: BLE001 -- offline info is a legitimate answer

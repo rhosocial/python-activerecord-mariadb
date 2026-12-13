@@ -30,7 +30,7 @@ from rhosocial.activerecord.backend.base.execution_logging import (
     log_batch_summary,
     log_execution_error,
 )
-from rhosocial.activerecord.backend.config import ConnectionConfig
+from rhosocial.activerecord.backend.config import ConnectionConfig, CharsetMixin
 from rhosocial.activerecord.backend.errors import (
     ConnectionError,
     DatabaseError,
@@ -54,7 +54,12 @@ from ..config import MariaDBConnectionConfig
 from ..dialect import MariaDBDialect
 from ..expression.introspection.status import MariaDBVersionQuery
 from ..transaction import MariaDBTransactionManager
-from ..mixins import CONNECTION_ERROR_CODES, MariaDBBackendMixin, MariaDBConcurrencyMixin
+from ..mixins import (
+    CONNECTION_ERROR_CODES,
+    MariaDBBackendMixin,
+    MariaDBConcurrencyMixin,
+    driver_error_code,
+)
 
 #: The session variables the dialect answers from.
 #:
@@ -133,13 +138,17 @@ class MariaDBBackend(
 
         if not isinstance(connection_config, MariaDBConnectionConfig):
             connection_config = MariaDBConnectionConfig(
-                host=getattr(connection_config, "host", "localhost"),
-                port=getattr(connection_config, "port", 3306),
+                host=connection_config.host,
+                port=connection_config.port,
                 database=connection_config.database,
-                username=getattr(connection_config, "username", None),
-                password=getattr(connection_config, "password", None),
-                charset=getattr(connection_config, "charset", "utf8mb4"),
-                options=getattr(connection_config, "options", {}),
+                username=connection_config.username,
+                password=connection_config.password,
+                charset=(
+                    connection_config.charset
+                    if isinstance(connection_config, CharsetMixin)
+                    else "utf8mb4"
+                ),
+                options=connection_config.options,
             )
 
         super().__init__(connection_config=connection_config, logging_config=logging_config)
@@ -353,9 +362,9 @@ class MariaDBBackend(
         Returns:
             True if the error indicates a connection problem.
         """
-        if hasattr(error, 'errno'):
-            if error.errno in CONNECTION_ERROR_CODES:
-                return True
+        error_code = driver_error_code(error)
+        if error_code in CONNECTION_ERROR_CODES:
+            return True
 
         error_str = str(error).lower()
         connection_error_patterns = [
@@ -420,7 +429,8 @@ class MariaDBBackend(
         if not self._connection:
             return
 
-        if getattr(self.config, 'autocommit', False):
+        config = self.config
+        if isinstance(config, MariaDBConnectionConfig) and config.autocommit:
             return
 
         try:

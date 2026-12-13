@@ -20,5 +20,5 @@ class MariaDBPartitionOptimizeSuggestionMixin(_MariaDBPartitionSuggestionBase):
             request,
             PartitionOptimizeSuggestion,
             MariaDBOptimizePartitionExpression,
-            "supports_optimize_partition",
+            self.supports_optimize_partition,
         )

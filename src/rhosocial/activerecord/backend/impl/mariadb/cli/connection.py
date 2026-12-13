@@ -114,8 +114,8 @@ def resolve_connection_config_from_args(args):
     from rhosocial.activerecord.backend.named_connection.cli import parse_params
     from rhosocial.activerecord.backend.named_connection import NamedConnectionResolver
 
-    named_conn = getattr(args, "named_connection", None)
-    conn_params = getattr(args, "connection_params", [])
+    named_conn = args.named_connection
+    conn_params = args.connection_params
 
     if conn_params:
         conn_params = parse_params(conn_params)
@@ -129,7 +129,7 @@ def resolve_connection_config_from_args(args):
         return resolver.resolve({})
 
     # Fallback to explicit connection parameters
-    ssl_param = getattr(args, "ssl", None)
+    ssl_param = args.ssl
     ssl_disabled = True if ssl_param == "disabled" else False
 
     return MariaDBConnectionConfig(

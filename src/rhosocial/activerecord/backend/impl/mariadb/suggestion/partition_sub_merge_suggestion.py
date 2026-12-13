@@ -8,7 +8,6 @@ from ..expression.operators.partition import MariaDBReorganizePartitionExpressio
 from ._common import (
     _RANGE_LIST_WORDS,
     _MariaDBPartitionSuggestionBase,
-    _capability,
     _refused,
     _table,
     _valued,
@@ -31,8 +30,8 @@ class MariaDBPartitionSubMergeSuggestionMixin(_MariaDBPartitionSuggestionBase):
         target = tuple(request.target)
         supported = (
             word in _RANGE_LIST_WORDS
-            and _capability(self, "supports_reorganize_partition")
-            and _capability(self, "supports_subpartitioning")
+            and self.supports_reorganize_partition()
+            and self.supports_subpartitioning()
         )
         honoured = (
             ([PartitionProperty.TABLE] if table is not None else [])

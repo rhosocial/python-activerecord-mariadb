@@ -47,8 +47,7 @@ class MariaDBTransactionMixin:
         """
         if self.is_active:
             error_msg = "Cannot change isolation level during active transaction"
-            if hasattr(self, "log"):
-                self.log(logging.DEBUG, error_msg)
+            self.log(logging.DEBUG, error_msg)
             raise TransactionError(error_msg)
 
     def supports_savepoint(self) -> bool:

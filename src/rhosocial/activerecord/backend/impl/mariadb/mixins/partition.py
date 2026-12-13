@@ -300,7 +300,7 @@ class MariaDBPartitionMixin:
 
         params: list = []
         parts = ["PARTITION", self.format_identifier(expr.name)]
-        partition_options = getattr(expr, "options", None)
+        partition_options = expr.options
         if partition_options is not None and not self.supports_partition_definition_options():
             raise UnsupportedFeatureError(self.name, "partition definition options")
 
@@ -339,7 +339,7 @@ class MariaDBPartitionMixin:
                 parts.append(options_sql)
             params.extend(options_params)
 
-        subpartition_defs = getattr(expr, "subpartitions", None)
+        subpartition_defs = expr.subpartitions
         if subpartition_defs:
             if not self.supports_subpartitioning():
                 raise UnsupportedFeatureError(self.name, "subpartition definitions")
@@ -416,7 +416,12 @@ class MariaDBPartitionMixin:
         if not self.supports_subpartitioning():
             raise UnsupportedFeatureError(self.name, "subpartitioning")
 
-        strategy = _normalise_strategy_words(getattr(expr.strategy, "value", expr.strategy))
+        from ..expression.query_parts.partition import MariaDBSubpartitionStrategy
+
+        strategy_value = expr.strategy
+        if isinstance(strategy_value, MariaDBSubpartitionStrategy):
+            strategy_value = strategy_value.value
+        strategy = _normalise_strategy_words(strategy_value)
         if strategy in {"RANGE", "RANGE COLUMNS", "LIST", "LIST COLUMNS"}:
             raise UnsupportedFeatureError(
                 self.name,
@@ -444,16 +449,7 @@ class MariaDBPartitionMixin:
         if not expr.name or not expr.name.strip():
             raise ValueError("subpartition name must not be empty")
         parts = ["SUBPARTITION", self.format_identifier(expr.name)]
-        params: list = []
-        partition_options = getattr(expr, "options", None)
-        if partition_options is not None:
-            options_sql, options_params = self.render_partition_definition_options(
-                partition_options
-            )
-            if options_sql:
-                parts.append(options_sql)
-            params.extend(options_params)
-        return " ".join(parts), tuple(params)
+        return " ".join(parts), ()
 
     def format_partition_max_value(self, expr: "MariaDBPartitionMaxValue") -> Tuple[str, tuple]:
         """Format the ``MAXVALUE`` partition boundary token.

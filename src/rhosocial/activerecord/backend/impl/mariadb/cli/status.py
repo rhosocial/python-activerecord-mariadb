@@ -9,6 +9,8 @@ from dataclasses import asdict, is_dataclass
 from enum import Enum
 from typing import Any, Optional
 
+from pydantic import BaseModel
+
 from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.backend.async_backend import AsyncMariaDBBackend
 from rhosocial.activerecord.backend.errors import ConnectionError, QueryError
@@ -100,7 +102,7 @@ def handle(args):
     """Handle the status subcommand."""
     provider = create_provider(args.output, ascii_borders=args.rich_ascii)
 
-    named_conn = getattr(args, "named_connection", None)
+    named_conn = args.named_connection
     if not named_conn and not args.database:
         print("Error: --database is required for status", file=sys.stderr)
         sys.exit(1)
@@ -123,7 +125,7 @@ def _serialize_for_output(obj: Any) -> Any:
     """Serialize object for JSON output, handling non-serializable types."""
     if obj is None:
         return None
-    if hasattr(obj, 'model_dump'):
+    if isinstance(obj, BaseModel):
         try:
             result = obj.model_dump(mode='json')
             return _serialize_for_output(result)
@@ -320,7 +322,7 @@ def _display_status_rich(status, verbose: int = 0):
     console.print(f"[bold]Vendor:[/bold] {status.server_vendor}")
 
     # Session info
-    if hasattr(status, 'session') and status.session:
+    if status.session:
         session = status.session
         console.print()
         console.print("[bold green]Session[/bold green]")
@@ -346,7 +348,7 @@ def _display_status_rich(status, verbose: int = 0):
             console.print(f" [bold]Auth Method:[/bold] {auth_method}")
 
     # Connection info
-    if hasattr(status, 'connections') and status.connections:
+    if status.connections:
         conn = status.connections
         if conn.active_count is not None:
             console.print(
@@ -362,7 +364,7 @@ def _display_status_rich(status, verbose: int = 0):
     # Storage section -- the total beside its data/index split, because
     # MariaDB's storage is row-plus-index shaped and answering "how big"
     # without "big with what" is half the answer.
-    if hasattr(status, 'storage') and status.storage:
+    if status.storage:
         storage = status.storage
         storage_rows = [
             ("Total", storage.total_size_bytes),
@@ -478,7 +480,7 @@ def _display_status_rich(status, verbose: int = 0):
     # Binary log section -- MariaDB's own family, typed in
     # status_types.py. A fact the server did not report renders as N/A,
     # never as off.
-    binary_log = getattr(status, "binary_log", None)
+    binary_log = status.binary_log
     if binary_log is not None:
         console.print("[bold green]Binary Log[/bold green]")
         binlog_table = Table(show_header=True, header_style="bold")
@@ -500,7 +502,7 @@ def _display_status_rich(status, verbose: int = 0):
 
     # Replication section -- the same family rule: the identity facts
     # answer on every server, the replica facts only on a replica.
-    replication = getattr(status, "replication", None)
+    replication = status.replication
     if replication is not None:
         console.print("[bold green]Replication[/bold green]")
         repl_table = Table(show_header=True, header_style="bold")

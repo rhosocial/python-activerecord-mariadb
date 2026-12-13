@@ -20,5 +20,5 @@ class MariaDBPartitionRebuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
             request,
             PartitionRebuildSuggestion,
             MariaDBRebuildPartitionExpression,
-            "supports_rebuild_partition",
+            self.supports_rebuild_partition,
         )

@@ -35,7 +35,7 @@ class MariaDBFunctionSuggestionMixin:
             if func_name not in expression_constructors:
                 supported.add(func_name)
 
-        mariadb_funcs = getattr(mariadb_functions, "__all__", [])
+        mariadb_funcs = mariadb_functions.__all__
         for func_name in mariadb_funcs:
             if func_name in self._MARIADB_FUNCTION_VERSIONS:
                 # A version-gated name is the version's answer even when core's

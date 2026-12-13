@@ -20,5 +20,5 @@ class MariaDBPartitionAnalyzeSuggestionMixin(_MariaDBPartitionSuggestionBase):
             request,
             PartitionAnalyzeSuggestion,
             MariaDBAnalyzePartitionExpression,
-            "supports_analyze_partition",
+            self.supports_analyze_partition,
         )

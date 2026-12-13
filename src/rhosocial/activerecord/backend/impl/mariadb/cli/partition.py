@@ -74,12 +74,12 @@ _SUBPARTITION_STRATEGIES = (
 )
 
 
-def _table_label(table: Any) -> str:
+def _table_label(table: Table) -> str:
     """Return the dotted label of a table expression."""
     parts = [
-        getattr(table, "catalog_name", None),
-        getattr(table, "schema_name", None),
-        getattr(table, "name", None),
+        table.catalog_name,
+        table.schema_name,
+        table.name,
     ]
     return ".".join(str(part) for part in parts if part)
 
@@ -151,7 +151,7 @@ class MariaDBPartitionCliAdapter:
         """
         dialect = backend.dialect
         catalog, name = _split_table(args.table)
-        override = getattr(args, "catalog", None)
+        override = args.catalog
         if override:
             if catalog and catalog != override:
                 raise ValueError(
@@ -159,12 +159,12 @@ class MariaDBPartitionCliAdapter:
                     f"--catalog names {override!r}"
                 )
             catalog = override
-        if getattr(args, "schema", None):
+        if args.schema:
             raise ValueError(
                 "MariaDB has one namespace level, the database, and no inner "
                 "schema; qualify the table or pass --catalog instead of --schema"
             )
-        if getattr(args, "partition_command", None) in ("list", "status"):
+        if args.partition_command in ("list", "status"):
             return Table(dialect, name, schema_name=catalog)
         return Table(dialect, name, catalog_name=catalog)
 
@@ -319,7 +319,7 @@ def _run_reorganize(
 def handle(args: argparse.Namespace) -> None:
     """Handle one ``partition`` invocation and exit with its code."""
     try:
-        if getattr(args, "is_async", False):
+        if args.is_async:
             print(
                 "Error: partition is a synchronous command; --async is not supported",
                 file=sys.stderr,

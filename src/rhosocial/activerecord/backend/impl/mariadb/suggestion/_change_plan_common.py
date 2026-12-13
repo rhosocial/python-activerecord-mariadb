@@ -17,8 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Dict, Optional, Sequence
 
-from ....expression.objects import Table
-from ....expression.statements import AlterTableStatement
+from ....expression.bases.bases import BaseExpression
+from ....expression.objects import SchemaObject, Table
+from ....expression.statements import AlterTableStatement, TableConstraint
 from ....suggestion.definitions import suggestion_property_reports
 
 
@@ -32,10 +33,9 @@ def params_of(value: Any) -> Optional[Dict[str, Any]]:
     """
     if value is None:
         return None
-    getter = getattr(value, "get_params", None)
-    if callable(getter):
+    if isinstance(value, BaseExpression):
         try:
-            raw = getter()
+            raw = value.get_params()
         except Exception:  # pragma: no cover - a malformed node is not ours
             return None
         return dict(raw) if isinstance(raw, dict) else None
@@ -76,8 +76,12 @@ def name_of(value: Any) -> Optional[str]:
     params = params_of(value)
     if params is not None:
         name = params.get("name")
+    elif isinstance(value, SchemaObject):
+        name = value.name
+    elif isinstance(value, TableConstraint):
+        name = value.name
     else:
-        name = getattr(value, "name", None)
+        name = None
     return name if isinstance(name, str) and name.strip() else None
 
 
