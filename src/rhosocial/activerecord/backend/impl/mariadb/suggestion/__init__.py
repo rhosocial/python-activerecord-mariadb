@@ -19,7 +19,6 @@ from .alter_constraint_suggestion import MariaDBAlterConstraintSuggestionMixin
 from .alter_index_suggestion import MariaDBAlterIndexSuggestionMixin
 from .alter_sequence_suggestion import MariaDBAlterSequenceSuggestionMixin
 from .alter_table_level_suggestion import MariaDBAlterTableLevelSuggestionMixin
-from .alter_table_suggestion import MariaDBAlterTableSuggestionMixin
 from .data_adapter_suggestion import MariaDBDataAdapterSuggestionMixin
 from .data_type_suggestion import MariaDBDataTypeSuggestionMixin
 from .data_type_suggestions import MARIADB_DATA_TYPE_SUGGESTIONS, MariaDBDataTypeSuggestionsMixin
@@ -76,7 +75,6 @@ __all__ = [
     "MariaDBAlterIndexSuggestionMixin",
     "MariaDBAlterSequenceSuggestionMixin",
     "MariaDBAlterTableLevelSuggestionMixin",
-    "MariaDBAlterTableSuggestionMixin",
     "MariaDBDataAdapterSuggestionMixin",
     "MariaDBDataTypeSuggestionMixin",
     "MariaDBDataTypeSuggestionsMixin",
