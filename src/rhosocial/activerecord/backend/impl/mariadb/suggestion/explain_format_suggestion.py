@@ -1,7 +1,17 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/suggestion/explain_format_suggestion.py
 """MariaDB's preferred EXPLAIN format."""
 
-from rhosocial.activerecord.backend.suggestion.definitions import ExplainFormatSuggestion
+from rhosocial.activerecord.backend.suggestion.definitions import (
+    ExplainFormat,
+    ExplainFormatRequest,
+    ExplainFormatSuggestion,
+    SuggestionAnswerStatus,
+    SuggestionValueState,
+)
+
+#: One immutable default: the request is frozen, so sharing it as a parameter
+#: default is safe and the signature stays free of a call.
+_DEFAULT_REQUEST = ExplainFormatRequest()
 
 
 class MariaDBExplainFormatSuggestionMixin:
@@ -23,10 +33,14 @@ class MariaDBExplainFormatSuggestionMixin:
     ``SQLDialectBase`` and swallow ``super().__init__()``.
     """
 
-    def suggest_explain_format(self) -> ExplainFormatSuggestion:
-        """Return the EXPLAIN output format MariaDB recommends."""
+    def suggest_explain_format(
+        self, request: ExplainFormatRequest = _DEFAULT_REQUEST
+    ) -> ExplainFormatSuggestion:
+        """Return the EXPLAIN output format MariaDB recommends for ``request``."""
         return ExplainFormatSuggestion(
-            format="JSON",
+            status=SuggestionAnswerStatus.SATISFIED,
+            state=SuggestionValueState.VALUED,
+            format=ExplainFormat.JSON,
             reason=(
                 "FORMAT=JSON is MariaDB's machine-readable plan, supported "
                 "from 10.6; below that the grammar has no FORMAT clause."
