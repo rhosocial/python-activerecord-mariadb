@@ -602,8 +602,8 @@ class TestTransactionGuards:
         manager.isolation_level = IsolationLevel.SERIALIZABLE
         assert manager.isolation_level is IsolationLevel.SERIALIZABLE
 
-        with pytest.raises(backend_errors.TransactionError):
-            manager._validate_isolation_level("UNSUPPORTED")
+        with pytest.raises(backend_errors.UnsupportedIsolationLevelError):
+            manager._validate_isolation_level(IsolationLevel.SNAPSHOT)
 
     @pytest.mark.parametrize("method_name", _SAVEPOINT_FAILURES)
     def test_savepoint_failure_logs_and_raises(self, method_name, caplog):
