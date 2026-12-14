@@ -3,7 +3,12 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionOperation, PartitionProperty, PartitionSubMergeSuggestion
+from ....suggestion import (
+    PartitionOperation,
+    PartitionProperty,
+    PartitionSubMergeRequest,
+    PartitionSubMergeSuggestion,
+)
 from ..expression.operators.partition import MariaDBReorganizePartitionExpression
 from ._common import (
     _RANGE_LIST_WORDS,
@@ -20,13 +25,13 @@ __all__ = ["MariaDBPartitionSubMergeSuggestionMixin"]
 class MariaDBPartitionSubMergeSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionSubMergeSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_sub_merge(self, request) -> PartitionSubMergeSuggestion:
+    def suggest_partition_sub_merge(
+        self, request: PartitionSubMergeRequest
+    ) -> PartitionSubMergeSuggestion:
         """Carry a subpartition merge by MariaDB's ``REORGANIZE PARTITION``."""
         word = _word(request.strategy)
         table = _table(self, request)
-        names = tuple(
-            name for name in request.names if isinstance(name, str) and name.strip()
-        )
+        names = tuple(name for name in request.names if isinstance(name, str) and name.strip())
         target = tuple(request.target)
         supported = (
             word in _RANGE_LIST_WORDS

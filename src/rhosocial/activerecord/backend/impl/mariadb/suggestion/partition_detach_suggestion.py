@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionDetachSuggestion, PartitionOperation
+from ....suggestion import (
+    PartitionDetachRequest,
+    PartitionDetachSuggestion,
+    PartitionOperation,
+)
 from ._common import _MariaDBPartitionSuggestionBase, _unsupported
 
 __all__ = ["MariaDBPartitionDetachSuggestionMixin"]
@@ -12,7 +16,9 @@ __all__ = ["MariaDBPartitionDetachSuggestionMixin"]
 class MariaDBPartitionDetachSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionDetachSuggestionSupport`` with a typed refusal."""
 
-    def suggest_partition_detach(self, request) -> PartitionDetachSuggestion:
+    def suggest_partition_detach(
+        self, request: PartitionDetachRequest
+    ) -> PartitionDetachSuggestion:
         """MariaDB has no ``DETACH PARTITION``; EXCHANGE is the closest intent."""
         return _unsupported(
             PartitionDetachSuggestion,

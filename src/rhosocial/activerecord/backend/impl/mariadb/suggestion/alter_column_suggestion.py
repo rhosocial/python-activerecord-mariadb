@@ -17,10 +17,15 @@ from ....expression.statements import (
     RenameColumnAction,
 )
 from ....suggestion import (
+    AlterAddColumnRequest,
     AlterAddColumnSuggestion,
+    AlterDropColumnRequest,
     AlterDropColumnSuggestion,
+    AlterModifyColumnRequest,
     AlterModifyColumnSuggestion,
+    AlterRenameColumnRequest,
     AlterRenameColumnSuggestion,
+    AlterReorderColumnRequest,
     AlterReorderColumnSuggestion,
     AlterStep,
     AlterStepRole,
@@ -36,7 +41,7 @@ __all__ = ["MariaDBAlterColumnSuggestionMixin"]
 class MariaDBAlterColumnSuggestionMixin(_MariaDBAlterSuggestionBase):
     """Answer the five column ALTER operations for MariaDB."""
 
-    def suggest_alter_add_column(self, request) -> AlterAddColumnSuggestion:
+    def suggest_alter_add_column(self, request: AlterAddColumnRequest) -> AlterAddColumnSuggestion:
         """Add one column, with ``IF NOT EXISTS`` where the request asks for it."""
         table = self._table(request)
         if table is None:
@@ -71,7 +76,9 @@ class MariaDBAlterColumnSuggestionMixin(_MariaDBAlterSuggestionBase):
             reasons={AlterTableProperty.ORDER: "ADD COLUMN does not apply a column position"},
         )
 
-    def suggest_alter_drop_column(self, request) -> AlterDropColumnSuggestion:
+    def suggest_alter_drop_column(
+        self, request: AlterDropColumnRequest
+    ) -> AlterDropColumnSuggestion:
         """Drop one column, with ``IF EXISTS`` where the request asks for it."""
         table = self._table(request)
         if table is None:
@@ -98,7 +105,9 @@ class MariaDBAlterColumnSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_rename_column(self, request) -> AlterRenameColumnSuggestion:
+    def suggest_alter_rename_column(
+        self, request: AlterRenameColumnRequest
+    ) -> AlterRenameColumnSuggestion:
         """Rename one column; before 10.5.2 the statement does not exist."""
         table = self._table(request)
         if table is None:
@@ -126,7 +135,9 @@ class MariaDBAlterColumnSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_modify_column(self, request) -> AlterModifyColumnSuggestion:
+    def suggest_alter_modify_column(
+        self, request: AlterModifyColumnRequest
+    ) -> AlterModifyColumnSuggestion:
         """Redefine one column in place from its new declaration."""
         table = self._table(request)
         if table is None:
@@ -153,7 +164,9 @@ class MariaDBAlterColumnSuggestionMixin(_MariaDBAlterSuggestionBase):
             requires_data=request.needs_backfill or request.data_change,
         )
 
-    def suggest_alter_reorder_column(self, request) -> AlterReorderColumnSuggestion:
+    def suggest_alter_reorder_column(
+        self, request: AlterReorderColumnRequest
+    ) -> AlterReorderColumnSuggestion:
         """Move one column to a typed position by restating its declaration."""
         table = self._table(request)
         if table is None:

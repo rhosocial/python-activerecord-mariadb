@@ -11,6 +11,7 @@ points at a migration.
 from __future__ import annotations
 
 from ....suggestion import (
+    AlterCommentRequest,
     AlterCommentSuggestion,
     AlterStep,
     AlterStepRole,
@@ -28,7 +29,7 @@ __all__ = ["MariaDBAlterCommentSuggestionMixin"]
 class MariaDBAlterCommentSuggestionMixin(_MariaDBAlterSuggestionBase):
     """Answer the COMMENT ALTER operation for MariaDB."""
 
-    def suggest_alter_comment(self, request) -> AlterCommentSuggestion:
+    def suggest_alter_comment(self, request: AlterCommentRequest) -> AlterCommentSuggestion:
         """Set or clear the table comment; refuse a column comment."""
         table = self._table(request)
         if table is None:

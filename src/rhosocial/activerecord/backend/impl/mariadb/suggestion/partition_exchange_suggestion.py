@@ -4,7 +4,12 @@
 from __future__ import annotations
 
 from ....expression.objects import Table
-from ....suggestion import PartitionExchangeSuggestion, PartitionOperation, PartitionProperty
+from ....suggestion import (
+    PartitionExchangeRequest,
+    PartitionExchangeSuggestion,
+    PartitionOperation,
+    PartitionProperty,
+)
 from ..expression.operators.partition import MariaDBExchangePartitionStatement
 from ._common import (
     _MariaDBPartitionSuggestionBase,
@@ -31,23 +36,20 @@ def _exchange_table(dialect, request):
 class MariaDBPartitionExchangeSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionExchangeSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_exchange(self, request) -> PartitionExchangeSuggestion:
+    def suggest_partition_exchange(
+        self, request: PartitionExchangeRequest
+    ) -> PartitionExchangeSuggestion:
         """Exchange one named partition with one standalone table."""
         table = _table(self, request)
         exchange_table = _exchange_table(self, request)
-        names = tuple(
-            name for name in request.names if isinstance(name, str) and name.strip()
-        )
+        names = tuple(name for name in request.names if isinstance(name, str) and name.strip())
         name = names[0] if len(names) == 1 else None
         supported = self.supports_exchange_partition()
         validation = request.validation
         validation_supported = (
             validation is None
             or (validation and self.supports_exchange_partition_with_validation())
-            or (
-                not validation
-                and self.supports_exchange_partition_without_validation()
-            )
+            or (not validation and self.supports_exchange_partition_without_validation())
         )
         honoured = (
             ([PartitionProperty.TABLE] if table is not None else [])

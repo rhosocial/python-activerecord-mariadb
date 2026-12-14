@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionMoveSuggestion, PartitionOperation
+from ....suggestion import (
+    PartitionMoveRequest,
+    PartitionMoveSuggestion,
+    PartitionOperation,
+)
 from ._common import _MariaDBPartitionSuggestionBase, _unsupported
 
 __all__ = ["MariaDBPartitionMoveSuggestionMixin"]
@@ -12,7 +16,7 @@ __all__ = ["MariaDBPartitionMoveSuggestionMixin"]
 class MariaDBPartitionMoveSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionMoveSuggestionSupport`` with a typed refusal."""
 
-    def suggest_partition_move(self, request) -> PartitionMoveSuggestion:
+    def suggest_partition_move(self, request: PartitionMoveRequest) -> PartitionMoveSuggestion:
         """MariaDB has no partition-storage ``MOVE`` statement."""
         return _unsupported(
             PartitionMoveSuggestion,

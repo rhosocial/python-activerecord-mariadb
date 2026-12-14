@@ -3,7 +3,12 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionOperation, PartitionProperty, PartitionSubSplitSuggestion
+from ....suggestion import (
+    PartitionOperation,
+    PartitionProperty,
+    PartitionSubSplitRequest,
+    PartitionSubSplitSuggestion,
+)
 from ..expression.operators.partition import MariaDBReorganizePartitionExpression
 from ._common import (
     _RANGE_LIST_WORDS,
@@ -20,7 +25,9 @@ __all__ = ["MariaDBPartitionSubSplitSuggestionMixin"]
 class MariaDBPartitionSubSplitSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionSubSplitSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_sub_split(self, request) -> PartitionSubSplitSuggestion:
+    def suggest_partition_sub_split(
+        self, request: PartitionSubSplitRequest
+    ) -> PartitionSubSplitSuggestion:
         """Carry a subpartition split by MariaDB's ``REORGANIZE PARTITION``."""
         word = _word(request.strategy)
         table = _table(self, request)

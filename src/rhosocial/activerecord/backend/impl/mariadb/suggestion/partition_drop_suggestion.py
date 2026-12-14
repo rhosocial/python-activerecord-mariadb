@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionDropSuggestion
+from ....suggestion import (
+    PartitionDropRequest,
+    PartitionDropSuggestion,
+)
 from ..expression.operators.partition import MariaDBDropPartitionExpression
 from ._common import (
     _RANGE_LIST_WORDS,
@@ -17,7 +20,7 @@ __all__ = ["MariaDBPartitionDropSuggestionMixin"]
 class MariaDBPartitionDropSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionDropSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_drop(self, request) -> PartitionDropSuggestion:
+    def suggest_partition_drop(self, request: PartitionDropRequest) -> PartitionDropSuggestion:
         """Drop named RANGE/LIST partitions, or report an empty request."""
         return _named_operation(
             self,

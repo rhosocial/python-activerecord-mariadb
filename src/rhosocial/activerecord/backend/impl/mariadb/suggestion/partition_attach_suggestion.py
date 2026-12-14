@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionAttachSuggestion, PartitionOperation
+from ....suggestion import (
+    PartitionAttachRequest,
+    PartitionAttachSuggestion,
+    PartitionOperation,
+)
 from ._common import _MariaDBPartitionSuggestionBase, _unsupported
 
 __all__ = ["MariaDBPartitionAttachSuggestionMixin"]
@@ -12,7 +16,9 @@ __all__ = ["MariaDBPartitionAttachSuggestionMixin"]
 class MariaDBPartitionAttachSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionAttachSuggestionSupport`` with a typed refusal."""
 
-    def suggest_partition_attach(self, request) -> PartitionAttachSuggestion:
+    def suggest_partition_attach(
+        self, request: PartitionAttachRequest
+    ) -> PartitionAttachSuggestion:
         """MariaDB has no ``ATTACH PARTITION``; EXCHANGE is the closest intent."""
         return _unsupported(
             PartitionAttachSuggestion,

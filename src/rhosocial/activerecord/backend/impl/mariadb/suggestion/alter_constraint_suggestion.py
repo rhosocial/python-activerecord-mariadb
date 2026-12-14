@@ -16,10 +16,15 @@ from ....expression.statements import (
     TableConstraint,
 )
 from ....suggestion import (
+    AlterAddConstraintRequest,
     AlterAddConstraintSuggestion,
+    AlterAddPrimaryKeyRequest,
     AlterAddPrimaryKeySuggestion,
+    AlterDropConstraintRequest,
     AlterDropConstraintSuggestion,
+    AlterDropPrimaryKeyRequest,
     AlterDropPrimaryKeySuggestion,
+    AlterRenameConstraintRequest,
     AlterRenameConstraintSuggestion,
     AlterStep,
     AlterStepRole,
@@ -34,7 +39,9 @@ __all__ = ["MariaDBAlterConstraintSuggestionMixin"]
 class MariaDBAlterConstraintSuggestionMixin(_MariaDBAlterSuggestionBase):
     """Answer the five constraint and primary-key ALTER operations."""
 
-    def suggest_alter_add_constraint(self, request) -> AlterAddConstraintSuggestion:
+    def suggest_alter_add_constraint(
+        self, request: AlterAddConstraintRequest
+    ) -> AlterAddConstraintSuggestion:
         """Add one table constraint from its declaration."""
         table = self._table(request)
         if table is None:
@@ -69,7 +76,9 @@ class MariaDBAlterConstraintSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_drop_constraint(self, request) -> AlterDropConstraintSuggestion:
+    def suggest_alter_drop_constraint(
+        self, request: AlterDropConstraintRequest
+    ) -> AlterDropConstraintSuggestion:
         """Drop one constraint by name (a declaration only confirms the name)."""
         table = self._table(request)
         if table is None:
@@ -101,7 +110,9 @@ class MariaDBAlterConstraintSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_rename_constraint(self, request) -> AlterRenameConstraintSuggestion:
+    def suggest_alter_rename_constraint(
+        self, request: AlterRenameConstraintRequest
+    ) -> AlterRenameConstraintSuggestion:
         """Refuse: MariaDB's ALTER TABLE grammar has no RENAME CONSTRAINT."""
         table = self._table(request)
         if table is None:
@@ -117,7 +128,9 @@ class MariaDBAlterConstraintSuggestionMixin(_MariaDBAlterSuggestionBase):
             reasons={AlterTableProperty.CONSTRAINTS: "RENAME CONSTRAINT is not supported"},
         )
 
-    def suggest_alter_add_primary_key(self, request) -> AlterAddPrimaryKeySuggestion:
+    def suggest_alter_add_primary_key(
+        self, request: AlterAddPrimaryKeyRequest
+    ) -> AlterAddPrimaryKeySuggestion:
         """Add the primary key from its declaration."""
         table = self._table(request)
         if table is None:
@@ -144,7 +157,9 @@ class MariaDBAlterConstraintSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_drop_primary_key(self, request) -> AlterDropPrimaryKeySuggestion:
+    def suggest_alter_drop_primary_key(
+        self, request: AlterDropPrimaryKeyRequest
+    ) -> AlterDropPrimaryKeySuggestion:
         """Drop the primary key; without a name the engine's ``PRIMARY`` is used."""
         table = self._table(request)
         if table is None:

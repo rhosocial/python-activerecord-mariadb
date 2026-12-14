@@ -281,7 +281,7 @@ class MariaDBDialect(
     MariaDBCreateTableLayoutSuggestionMixin,
     MariaDBGeneratedKeySuggestionMixin,
     # MariaDB's concatenation spelling. Core's format_concatenation_operation
-    # consults suggest_concatenation_function(); without this mixin the dialect
+    # consults suggest_string_concatenation(); without this mixin the dialect
     # raises AttributeError instead of rendering CONCAT(a, b).
     MariaDBStringConcatenationSuggestionMixin,
     # Charset/collation and storage engine answers. Both are plain value

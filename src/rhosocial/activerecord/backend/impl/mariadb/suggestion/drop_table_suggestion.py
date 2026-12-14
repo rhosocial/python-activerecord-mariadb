@@ -29,7 +29,7 @@ __all__ = ["MariaDBDropTableSuggestionMixin"]
 class MariaDBDropTableSuggestionMixin:
     """Render the supplied table reference as one inline DROP TABLE statement."""
 
-    def suggest_drop_table(self, request) -> DropTableSuggestion:
+    def suggest_drop_table(self, request: DropTableRequest) -> DropTableSuggestion:
         # The partition table-drop adapter reuses this method with a
         # PartitionTableDropRequest, so facts only DropTableRequest declares
         # are read behind an isinstance branch.

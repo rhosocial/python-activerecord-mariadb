@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionAnalyzeSuggestion
+from ....suggestion import (
+    PartitionAnalyzeRequest,
+    PartitionAnalyzeSuggestion,
+)
 from ..expression.operators.partition import MariaDBAnalyzePartitionExpression
 from ._common import _MariaDBPartitionSuggestionBase, _named_operation
 
@@ -13,7 +16,9 @@ __all__ = ["MariaDBPartitionAnalyzeSuggestionMixin"]
 class MariaDBPartitionAnalyzeSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionAnalyzeSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_analyze(self, request) -> PartitionAnalyzeSuggestion:
+    def suggest_partition_analyze(
+        self, request: PartitionAnalyzeRequest
+    ) -> PartitionAnalyzeSuggestion:
         """Refresh statistics for the named partitions."""
         return _named_operation(
             self,

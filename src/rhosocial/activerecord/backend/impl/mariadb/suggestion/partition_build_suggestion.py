@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from ....suggestion import (
+    PartitionBuildRequest,
     PartitionBuildSuggestion,
     PartitionOperation,
     PartitionProperty,
@@ -13,11 +14,11 @@ from ._common import (
     _HASH_WORDS,
     _RANGE_LIST_WORDS,
     _SUPPORTED,
-    _MariaDBPartitionSuggestionBase,
     _clause,
     _count,
     _definitions,
     _keys,
+    _MariaDBPartitionSuggestionBase,
     _refused,
     _subpartition_clause,
     _valued,
@@ -40,9 +41,7 @@ def _subpartition_problem(dialect, parent_word, specification, keys):
     if not keys:
         return "a subpartition clause needs at least one key column"
     count = specification.count
-    if count is not None and (
-        not isinstance(count, int) or isinstance(count, bool) or count <= 0
-    ):
+    if count is not None and (not isinstance(count, int) or isinstance(count, bool) or count <= 0):
         return "a subpartition count must be a positive integer"
     return None
 
@@ -50,7 +49,7 @@ def _subpartition_problem(dialect, parent_word, specification, keys):
 class MariaDBPartitionBuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionBuildSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_build(self, request) -> PartitionBuildSuggestion:
+    def suggest_partition_build(self, request: PartitionBuildRequest) -> PartitionBuildSuggestion:
         """Return the inline ``CREATE TABLE`` partition declaration."""
         word = _word(request.strategy)
         keys = _keys(self, request)
@@ -60,10 +59,14 @@ class MariaDBPartitionBuildSuggestionMixin(_MariaDBPartitionSuggestionBase):
         sub_problem = _subpartition_problem(self, word, subpartition, sub_keys)
         supported = word in _SUPPORTED
         keyed = bool(keys) or word in (PartitionStrategy.KEY, PartitionStrategy.LINEAR_KEY)
-        counted = word not in _HASH_WORDS or request.count is None or (
-            isinstance(request.count, int)
-            and not isinstance(request.count, bool)
-            and request.count > 0
+        counted = (
+            word not in _HASH_WORDS
+            or request.count is None
+            or (
+                isinstance(request.count, int)
+                and not isinstance(request.count, bool)
+                and request.count > 0
+            )
         )
         honoured = (
             ([PartitionProperty.STRATEGY] if supported else [])

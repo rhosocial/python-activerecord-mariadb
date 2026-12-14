@@ -3,13 +3,18 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionOperation, PartitionProperty, PartitionRetentionSuggestion
+from ....suggestion import (
+    PartitionOperation,
+    PartitionProperty,
+    PartitionRetentionRequest,
+    PartitionRetentionSuggestion,
+)
 from ..expression.operators.partition import MariaDBDropPartitionExpression
 from ._common import (
     _RANGE_WORDS,
-    _MariaDBPartitionSuggestionBase,
     _absent,
     _definitions,
+    _MariaDBPartitionSuggestionBase,
     _refused,
     _table,
     _upper_bound,
@@ -23,7 +28,9 @@ __all__ = ["MariaDBPartitionRetentionSuggestionMixin"]
 class MariaDBPartitionRetentionSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionRetentionSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_retention(self, request) -> PartitionRetentionSuggestion:
+    def suggest_partition_retention(
+        self, request: PartitionRetentionRequest
+    ) -> PartitionRetentionSuggestion:
         """Return one ``DROP PARTITION`` per RANGE partition at or below cutoff."""
         word = _word(request.strategy)
         cutoff = request.cutoff

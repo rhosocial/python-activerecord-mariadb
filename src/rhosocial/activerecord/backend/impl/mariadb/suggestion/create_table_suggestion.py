@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from ....expression.objects import Table
 from ....suggestion import (
+    CreateTableRequest,
     CreateTableSuggestion,
     PartitionProperty,
     SuggestionAnswerStatus,
@@ -34,7 +35,7 @@ class MariaDBCreateTableSuggestionMixin:
     #: separate step.
     defers_foreign_keys = False
 
-    def suggest_create_table(self, request) -> CreateTableSuggestion:
+    def suggest_create_table(self, request: CreateTableRequest) -> CreateTableSuggestion:
         table = request.table
         supported = isinstance(table, Table) and self.supports_create_table()
         partition_names = {str(item) for item in PartitionProperty}

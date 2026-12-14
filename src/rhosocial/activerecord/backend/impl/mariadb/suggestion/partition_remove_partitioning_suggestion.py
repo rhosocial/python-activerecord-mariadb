@@ -6,6 +6,7 @@ from __future__ import annotations
 from ....suggestion import (
     PartitionOperation,
     PartitionProperty,
+    PartitionRemovePartitioningRequest,
     PartitionRemovePartitioningSuggestion,
 )
 from ..expression.operators.partition import MariaDBRemovePartitioningExpression
@@ -25,7 +26,7 @@ class MariaDBPartitionRemovePartitioningSuggestionMixin(_MariaDBPartitionSuggest
     """Implement ``PartitionRemovePartitioningSuggestionSupport`` for MariaDB."""
 
     def suggest_partition_remove_partitioning(
-        self, request
+        self, request: PartitionRemovePartitioningRequest
     ) -> PartitionRemovePartitioningSuggestion:
         """Remove partitioning in place while preserving the table's rows."""
         word = _word(request.strategy)

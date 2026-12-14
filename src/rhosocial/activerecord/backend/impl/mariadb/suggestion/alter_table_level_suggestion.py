@@ -12,10 +12,13 @@ from __future__ import annotations
 
 from ....expression.statements import AlterTableStatement, RenameTableAction
 from ....suggestion import (
+    AlterPartitionRequest,
     AlterPartitionSuggestion,
+    AlterRenameTableRequest,
     AlterRenameTableSuggestion,
     AlterStep,
     AlterStepRole,
+    AlterTableOptionsRequest,
     AlterTableOptionsSuggestion,
     AlterTableProperty,
     ChangePointFallback,
@@ -30,7 +33,7 @@ __all__ = ["MariaDBAlterTableLevelSuggestionMixin"]
 class MariaDBAlterTableLevelSuggestionMixin(_MariaDBAlterSuggestionBase):
     """Answer the partition, table-options and rename-table ALTER operations."""
 
-    def suggest_alter_partition(self, request) -> AlterPartitionSuggestion:
+    def suggest_alter_partition(self, request: AlterPartitionRequest) -> AlterPartitionSuggestion:
         """Refuse a partition change: the partition family owns that answer."""
         table = self._table(request)
         if table is None:
@@ -46,7 +49,9 @@ class MariaDBAlterTableLevelSuggestionMixin(_MariaDBAlterSuggestionBase):
             reasons={AlterTableProperty.PARTITION: "no partition statement is planned here"},
         )
 
-    def suggest_alter_table_options(self, request) -> AlterTableOptionsSuggestion:
+    def suggest_alter_table_options(
+        self, request: AlterTableOptionsRequest
+    ) -> AlterTableOptionsSuggestion:
         """Render the typed options declaration as MariaDB's ALTER grammar."""
         table = self._table(request)
         if table is None:
@@ -94,7 +99,9 @@ class MariaDBAlterTableLevelSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_rename_table(self, request) -> AlterRenameTableSuggestion:
+    def suggest_alter_rename_table(
+        self, request: AlterRenameTableRequest
+    ) -> AlterRenameTableSuggestion:
         """Rename the table; every later step would address the old name."""
         table = self._table(request)
         if table is None:

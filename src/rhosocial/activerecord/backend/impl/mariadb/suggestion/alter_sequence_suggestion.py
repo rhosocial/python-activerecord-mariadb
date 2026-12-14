@@ -12,8 +12,11 @@ from __future__ import annotations
 from ....expression.objects import Sequence
 from ....expression.statements import CreateSequenceStatement, DropSequenceStatement
 from ....suggestion import (
+    AlterAlterSequenceRequest,
     AlterAlterSequenceSuggestion,
+    AlterCreateSequenceRequest,
     AlterCreateSequenceSuggestion,
+    AlterDropSequenceRequest,
     AlterDropSequenceSuggestion,
     AlterStep,
     AlterStepRole,
@@ -28,7 +31,9 @@ __all__ = ["MariaDBAlterSequenceSuggestionMixin"]
 class MariaDBAlterSequenceSuggestionMixin(_MariaDBAlterSuggestionBase):
     """Answer the three sequence ALTER operations for MariaDB."""
 
-    def suggest_alter_create_sequence(self, request) -> AlterCreateSequenceSuggestion:
+    def suggest_alter_create_sequence(
+        self, request: AlterCreateSequenceRequest
+    ) -> AlterCreateSequenceSuggestion:
         """Create a sequence by name; an unnamed create has no statement."""
         if not self.supports_create_sequence():
             return self._refused(
@@ -58,7 +63,9 @@ class MariaDBAlterSequenceSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_drop_sequence(self, request) -> AlterDropSequenceSuggestion:
+    def suggest_alter_drop_sequence(
+        self, request: AlterDropSequenceRequest
+    ) -> AlterDropSequenceSuggestion:
         """Drop a sequence by name, with ``IF EXISTS`` where asked."""
         if not self.supports_drop_sequence():
             return self._refused(
@@ -80,7 +87,9 @@ class MariaDBAlterSequenceSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_alter_sequence(self, request) -> AlterAlterSequenceSuggestion:
+    def suggest_alter_alter_sequence(
+        self, request: AlterAlterSequenceRequest
+    ) -> AlterAlterSequenceSuggestion:
         """Change a sequence by dropping it and recreating it under its target name."""
         if not self.supports_alter_sequence():
             return self._refused(

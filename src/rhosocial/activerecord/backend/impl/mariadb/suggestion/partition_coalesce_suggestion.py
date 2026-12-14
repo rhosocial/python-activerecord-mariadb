@@ -3,12 +3,17 @@
 
 from __future__ import annotations
 
-from ....suggestion import PartitionCoalesceSuggestion, PartitionOperation, PartitionProperty
+from ....suggestion import (
+    PartitionCoalesceRequest,
+    PartitionCoalesceSuggestion,
+    PartitionOperation,
+    PartitionProperty,
+)
 from ..expression.operators.partition import MariaDBCoalescePartitionExpression
 from ._common import (
     _HASH_WORDS,
-    _MariaDBPartitionSuggestionBase,
     _count,
+    _MariaDBPartitionSuggestionBase,
     _refused,
     _table,
     _valued,
@@ -21,14 +26,15 @@ __all__ = ["MariaDBPartitionCoalesceSuggestionMixin"]
 class MariaDBPartitionCoalesceSuggestionMixin(_MariaDBPartitionSuggestionBase):
     """Implement ``PartitionCoalesceSuggestionSupport`` for MariaDB."""
 
-    def suggest_partition_coalesce(self, request) -> PartitionCoalesceSuggestion:
+    def suggest_partition_coalesce(
+        self, request: PartitionCoalesceRequest
+    ) -> PartitionCoalesceSuggestion:
         """Reduce a HASH/KEY table's partition count in place."""
         word = _word(request.strategy)
         table = _table(self, request)
         supported = word in _HASH_WORDS and self.supports_coalesce_partition()
-        honoured = (
-            ([PartitionProperty.TABLE] if table is not None else [])
-            + ([PartitionProperty.COUNT] if word in _HASH_WORDS else [])
+        honoured = ([PartitionProperty.TABLE] if table is not None else []) + (
+            [PartitionProperty.COUNT] if word in _HASH_WORDS else []
         )
         reasons = {
             PartitionProperty.TABLE: "no target table was supplied",
