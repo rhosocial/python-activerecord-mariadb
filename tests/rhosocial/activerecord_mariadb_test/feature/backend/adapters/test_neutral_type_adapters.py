@@ -418,11 +418,11 @@ class TestAdapterInventory:
     def test_ipaddress_is_suggested_as_str(self, backend):
         suggestions = backend.suggest_data_adapters().table
         assert IPAddress in suggestions
-        adapter, target_type = suggestions[IPAddress]
+        adapter, target_type = suggestions[IPAddress].value
         assert isinstance(adapter, MariaDBIPAddressAdapter)
         assert target_type is str
 
     def test_json_adapter_still_wins_for_plain_lists(self, backend):
         suggestions = backend.suggest_data_adapters().table
-        assert isinstance(suggestions[list][0], MariaDBJSONAdapter)
+        assert isinstance(suggestions[list].value[0], MariaDBJSONAdapter)
         assert isinstance(backend.adapter_registry.get_adapter(list, str), MariaDBJSONAdapter)

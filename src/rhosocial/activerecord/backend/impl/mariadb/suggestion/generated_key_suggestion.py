@@ -10,14 +10,19 @@ mechanisms that are actually available, never replaced silently.
 The answer is assembled from the dialect's own probes so a version window or a
 future capability change moves the answer with it. It renders nothing itself:
 the returned clauses own their SQL spelling through the dialect's formatters.
+A capability that is false produces a refusal value, never an exception.
 """
 
+from __future__ import annotations
+
+from dataclasses import replace
 from typing import Dict, Tuple
 
 from rhosocial.activerecord.backend.suggestion.definitions import (
     GeneratedKeyAction,
     GeneratedKeyOrigin,
     GeneratedKeyPreference,
+    GeneratedKeyProperty,
     GeneratedKeyRequest,
     GeneratedKeySequencePlan,
     GeneratedKeySuggestion,
@@ -25,10 +30,20 @@ from rhosocial.activerecord.backend.suggestion.definitions import (
     accepted_option_values,
     option_reports,
 )
+from rhosocial.activerecord.backend.suggestion.definitions.property import (
+    SuggestionPropertyReport,
+    suggestion_property_reports,
+)
+from rhosocial.activerecord.backend.suggestion.definitions.state import (
+    SuggestionAnswerStatus,
+)
 
 from ....expression.statements import AutoIncrementClause, IdentityClause
 
 __all__ = ["MariaDBGeneratedKeySuggestionMixin"]
+
+#: One immutable default is impossible here: ``default_type`` is required, so
+#: the protocol (and this method) has no default request.
 
 
 class MariaDBGeneratedKeySuggestionMixin:
@@ -70,14 +85,59 @@ class MariaDBGeneratedKeySuggestionMixin:
     def _refuse(
         self, request: GeneratedKeyRequest, preference: GeneratedKeyPreference, reason: str
     ) -> GeneratedKeySuggestion:
-        """Answer ``UNSUPPORTED`` with the mechanisms that are on offer."""
-        return GeneratedKeySuggestion(
-            mechanism=GeneratedMechanism.NONE,
-            origin=GeneratedKeyOrigin.ABSENT,
-            action=GeneratedKeyAction.UNSUPPORTED,
-            options=option_reports(request.options, {}, preference.value),
-            alternatives=self._available_mechanisms(),
+        """Answer a refusal with the mechanisms that are on offer.
+
+        A refusal must name at least one alternative; when the dialect offers
+        nothing else at all, the honest answer is a satisfied no-action value
+        (the plan's "do not implement the protocol" case cannot be expressed by
+        a mixin that is always composed). In practice ``AUTO_INCREMENT`` is
+        always available on MariaDB, so the refusal branch is the one taken.
+        """
+        alternatives = tuple(
+            mechanism
+            for mechanism in self._available_mechanisms()
+            if mechanism.value != preference.value
+        )
+        if not alternatives:
+            return GeneratedKeySuggestion.no_action(
+                reason=reason,
+                options=option_reports(request.options, {}, preference.value),
+            )
+        return GeneratedKeySuggestion.refused(
+            alternatives=alternatives,
             reason=reason,
+            options=option_reports(request.options, {}, preference.value),
+        )
+
+    def _property_reports(
+        self, request: GeneratedKeyRequest, answer: GeneratedKeySuggestion
+    ) -> Tuple[SuggestionPropertyReport, ...]:
+        """One report per requested property, derived from the answer."""
+        honoured = []
+        reasons = {}
+        for item in request.requested:
+            if item is GeneratedKeyProperty.PREFERENCE:
+                if answer.status is not SuggestionAnswerStatus.REFUSED:
+                    honoured.append(item.value)
+                else:
+                    reasons[item.value] = answer.reason
+            elif item is GeneratedKeyProperty.OPTIONS:
+                if all(report.honoured for report in answer.options):
+                    honoured.append(item.value)
+                else:
+                    reasons[item.value] = "the mechanism cannot express every requested option"
+            elif item is GeneratedKeyProperty.SEQUENCE:
+                if answer.sequence is not None:
+                    honoured.append(item.value)
+                else:
+                    reasons[item.value] = "this answer needs no sequence object"
+            else:  # STORAGE_TYPE
+                if answer.storage_type is not None:
+                    honoured.append(item.value)
+                else:
+                    reasons[item.value] = "this mechanism embeds no storage type"
+        return suggestion_property_reports(
+            [item.value for item in request.requested], honoured, reasons
         )
 
     def suggest_generated_key(self, request: GeneratedKeyRequest) -> GeneratedKeySuggestion:
@@ -88,64 +148,69 @@ class MariaDBGeneratedKeySuggestionMixin:
             GeneratedKeyPreference.AUTO_INCREMENT,
         ):
             if not self.supports_auto_increment_column():
-                from ....dialect.exceptions import UnsupportedFeatureError
-
-                raise UnsupportedFeatureError(
-                    self.name,
-                    "AUTO_INCREMENT column",
-                    "This dialect has withdrawn support for the AUTO_INCREMENT marker.",
+                answer = self._refuse(
+                    request,
+                    preference,
+                    f"{self.name} cannot declare an AUTO_INCREMENT column on this "
+                    "server; use a sequence's next value instead.",
                 )
-            return GeneratedKeySuggestion(
-                mechanism=GeneratedMechanism.AUTO_INCREMENT,
-                origin=GeneratedKeyOrigin.NATIVE,
-                action=GeneratedKeyAction.GENERATE,
-                storage_type=request.default_type,
-                clause=AutoIncrementClause(self),
-                options=option_reports(request.options, {}, "AUTO_INCREMENT"),
-            )
-
-        if preference is GeneratedKeyPreference.IDENTITY:
+            else:
+                answer = GeneratedKeySuggestion.valued(
+                    GeneratedMechanism.AUTO_INCREMENT,
+                    GeneratedKeyOrigin.NATIVE,
+                    GeneratedKeyAction.GENERATE,
+                    storage_type=request.default_type,
+                    clause=AutoIncrementClause(self),
+                    options=option_reports(request.options, {}, "AUTO_INCREMENT"),
+                )
+        elif preference is GeneratedKeyPreference.IDENTITY:
             if not self.supports_identity_column():
-                return self._refuse(
+                answer = self._refuse(
                     request,
                     preference,
                     f"{self.name} does not accept GENERATED ... AS IDENTITY; "
                     "declare AUTO_INCREMENT or use a sequence's next value.",
                 )
-            accepted = self._identity_option_probes()
-            return GeneratedKeySuggestion(
-                mechanism=GeneratedMechanism.IDENTITY,
-                origin=GeneratedKeyOrigin.NATIVE,
-                action=GeneratedKeyAction.GENERATE,
-                storage_type=request.default_type,
-                clause=IdentityClause(self, **accepted_option_values(request.options, accepted)),
-                options=option_reports(request.options, accepted, "IDENTITY"),
-            )
-
-        if preference is GeneratedKeyPreference.SEQUENCE:
+            else:
+                accepted = self._identity_option_probes()
+                answer = GeneratedKeySuggestion.valued(
+                    GeneratedMechanism.IDENTITY,
+                    GeneratedKeyOrigin.NATIVE,
+                    GeneratedKeyAction.GENERATE,
+                    storage_type=request.default_type,
+                    clause=IdentityClause(
+                        self, **accepted_option_values(request.options, accepted)
+                    ),
+                    options=option_reports(request.options, accepted, "IDENTITY"),
+                )
+        elif preference is GeneratedKeyPreference.SEQUENCE:
             if not (self.supports_sequence() and self.supports_create_sequence()):
-                return self._refuse(
+                answer = self._refuse(
                     request,
                     preference,
-                    f"{self.name} has no SEQUENCE object here; "
-                    "declare AUTO_INCREMENT instead.",
+                    f"{self.name} has no SEQUENCE object here; " "declare AUTO_INCREMENT instead.",
                 )
-            accepted = self._sequence_option_probes()
-            return GeneratedKeySuggestion(
-                mechanism=GeneratedMechanism.SEQUENCE,
-                origin=GeneratedKeyOrigin.NATIVE,
-                action=GeneratedKeyAction.NO_ACTION,
-                sequence=GeneratedKeySequencePlan(
-                    create=True,
-                    name=None,
-                    owned_by=request.owner,
-                    options=option_reports(request.options, accepted, "SEQUENCE"),
-                ),
+            else:
+                accepted = self._sequence_option_probes()
+                sequence_options = option_reports(request.options, accepted, "SEQUENCE")
+                answer = GeneratedKeySuggestion.valued(
+                    GeneratedMechanism.SEQUENCE,
+                    GeneratedKeyOrigin.NATIVE,
+                    GeneratedKeyAction.NO_ACTION,
+                    options=sequence_options,
+                    sequence=GeneratedKeySequencePlan(
+                        create=True,
+                        name=None,
+                        schema=request.namespace,
+                        owned_by=request.owner,
+                        options=sequence_options,
+                    ),
+                )
+        else:  # SERIAL
+            answer = self._refuse(
+                request,
+                preference,
+                f"{self.name} has no SERIAL type; SERIAL is a PostgreSQL spelling. "
+                "Declare AUTO_INCREMENT or use a sequence's next value.",
             )
-
-        return self._refuse(
-            request,
-            preference,
-            f"{self.name} has no SERIAL type; SERIAL is a PostgreSQL spelling. "
-            "Declare AUTO_INCREMENT or use a sequence's next value.",
-        )
+        return replace(answer, property_reports=self._property_reports(request, answer))

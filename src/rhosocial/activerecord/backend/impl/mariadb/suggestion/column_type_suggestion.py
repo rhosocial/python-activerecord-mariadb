@@ -2,24 +2,41 @@
 """MariaDB's answer to "which column class does this Python type mean here".
 
 The **column** half of the column-type protocol (the DDL half is
-:mod:`.data_type_suggestions`), and it answers a different question from storage.
+:mod:`.data_type_suggestion`), and it answers a different question from storage.
 A column class says what a value can *do*; how it is stored is the DDL layer's
-separate decision. That separation is why MariaDB's one famous divergence from
-MySQL does not show up in this table at all -- see the ``dict`` entry below.
+separate decision.
+
+Every framework key gets an entry. An entry is either valued with a column class
+or refused with a typed fallback and a reason -- a bare ``None`` is no longer a
+legal answer, so the ``dict`` refusal below 10.2 names what the caller can do
+instead (supply a declaration, carry the value as text, or upgrade).
 """
 
-from typing import Any, Dict, Optional, Type
+from __future__ import annotations
 
-from rhosocial.activerecord.backend.suggestion.definitions import ColumnTypeSuggestion
-from rhosocial.activerecord.backend.expression.column_types import ColumnBase
+from rhosocial.activerecord.backend.suggestion.definitions.column_types import (
+    ColumnTypeEntry,
+    ColumnTypeRequest,
+    ColumnTypeSuggestion,
+)
+from rhosocial.activerecord.backend.suggestion.definitions.type_suggestion import (
+    TypeFallback,
+    type_property_reports,
+)
 
 from .specific_column_type_suggestion import MariaDBSpecificColumnTypeSuggestionMixin
+
+#: One immutable default: the request is frozen, so sharing it as a parameter
+#: default is safe and the signature stays free of a call.
+_DEFAULT_COLUMN_TYPE_REQUEST = ColumnTypeRequest()
 
 
 class MariaDBColumnTypeSuggestionMixin(MariaDBSpecificColumnTypeSuggestionMixin):
     """MariaDB's full framework-committed column-type table, and its narrowing."""
 
-    def suggest_column_types(self) -> ColumnTypeSuggestion:
+    def suggest_column_types(
+        self, request: ColumnTypeRequest = _DEFAULT_COLUMN_TYPE_REQUEST
+    ) -> ColumnTypeSuggestion:
         """The table in ``mixins.column_type``, with ``dict`` refused below 10.2.
 
         The one version-dependent entry, and it is a refusal rather than a
@@ -31,22 +48,14 @@ class MariaDBColumnTypeSuggestionMixin(MariaDBSpecificColumnTypeSuggestionMixin)
           bind and read back as text while every operation a
           :class:`~...column_types.JSONColumn` offers (``json_path``,
           ``json_value``, the key/validity family) failed at the server. That
-          is precisely the silent degradation the protocol forbids: a default
-          that renders SQL the server rejects, with the error pointing at the
-          column rather than at the annotation that asked for it. The honest
-          answer is therefore ``None``, which fails at model definition and
-          points the author at ``UseColumnType``.
+          is precisely the silent degradation the protocol forbids. The honest
+          answer is a refusal with alternatives, which fails at model
+          definition and points the author at ``UseColumnType``.
 
           The boundary is the existing ``JSON_FUNCTIONS`` entry of
           :data:`MARIADB_VERSION_BOUNDARIES` (10.2.3), not a number written
           here, so the gate and the JSON mixin's own ``supports_json_type`` /
-          ``supports_json_path`` cannot drift apart. Measured bracket:
-          10.6.28 and 13.1.1 both pass the whole JSON family
-          (``suggested-pairing-json.md`` table A rows ``mariadb10.6`` /
-          ``mariadb13.1``, and §"发现" item 7 lists the gate set). No server
-          below 10.2 is wired, so the *low* side of this gate rests on the
-          documented 10.2.3 arrival of the functions rather than on a probe --
-          which is the same evidence the JSON mixin itself already relies on.
+          ``supports_json_path`` cannot drift apart.
 
         * **10.2 and above** :class:`~...column_types.JSONColumn`. Note what
           is *not* gated here: neither the ``->`` / ``->>`` operators (native
@@ -65,24 +74,42 @@ class MariaDBColumnTypeSuggestionMixin(MariaDBSpecificColumnTypeSuggestionMixin)
         """
         # The table stays on the old mixin for one migration cycle so its
         # existing import path keeps working; import it lazily to avoid a cycle.
-        from ..mixins.column_type import MARIADB_COLUMN_TYPES
         from ..mixins.backend import MARIADB_VERSION_BOUNDARIES
+        from ..mixins.column_type import MARIADB_COLUMN_TYPES
 
-        table: Dict[Any, Optional[Type[ColumnBase]]] = dict(MARIADB_COLUMN_TYPES)
+        entries = {}
+        for python_type, column_class in MARIADB_COLUMN_TYPES.items():
+            if column_class is None:
+                entries[python_type] = ColumnTypeEntry.refused(
+                    (TypeFallback.SUPPLY_DECLARATION, TypeFallback.TEXT_CARRIER),
+                    "MariaDB has no column class for this annotation; supply "
+                    "one with UseColumnType",
+                )
+            else:
+                entries[python_type] = ColumnTypeEntry.valued(column_class)
 
         # ``version_at_least``, not a bare ``self.version``: this map is read
         # while a model class is being built, which happens before any
         # connection, and the strict form raises when the dialect has not been
         # adapted. An unadapted dialect answers "not at least 10.2", which is
-        # the conservative answer -- ``None`` for ``dict`` -- and adaptation
+        # the conservative answer -- a refusal for ``dict`` -- and adaptation
         # re-asks with the real version.
         if not self.version_at_least(MARIADB_VERSION_BOUNDARIES["JSON_FUNCTIONS"]):
             # No JSON function family exists below 10.2 (see above), so no
-            # column class can keep the promise a `dict` value needs: the
-            # last-resort `None`, not a class that silently degrades.
-            table[dict] = None
+            # column class can keep the promise a `dict` value needs.
+            entries[dict] = ColumnTypeEntry.refused(
+                (
+                    TypeFallback.SUPPLY_DECLARATION,
+                    TypeFallback.TEXT_CARRIER,
+                    TypeFallback.NEWER_VERSION,
+                ),
+                "MariaDB below 10.2 has no JSON function family, so JSONColumn "
+                "would silently degrade; supply a column type with "
+                "UseColumnType, carry the value as text, or upgrade to 10.2.3+",
+            )
 
-        return ColumnTypeSuggestion(table=table)
+        reports = type_property_reports(request.requested, request.requested)
+        return ColumnTypeSuggestion.from_table(entries, request, reports)
 
 
 __all__ = ["MariaDBColumnTypeSuggestionMixin"]

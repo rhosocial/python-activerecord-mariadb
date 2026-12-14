@@ -7,7 +7,7 @@ MariaDB reorders a column in place with ``ALTER TABLE ... MODIFY COLUMN
 ``first`` / ``after_column`` positioning, and this dialect renders the
 ``FIRST`` / ``AFTER`` tail.
 
-The point now carries the model's full ``ColumnDefinition`` objects in
+The request carries the model's full ``ColumnDefinition`` objects in
 ``new_fields`` (keyed by database column name). Those are the very definitions
 of the columns being reordered, so a non-destructive chain can be built from
 them: no type is invented and no column is dropped or re-added. Columns that
@@ -15,13 +15,12 @@ keep their relative position (a longest common subsequence of the old and new
 order) are left untouched; every column that actually moves gets one
 ``ALTER TABLE`` statement holding one ``ModifyColumnAction``.
 
-A point that does not carry a complete definition for a moved column (an older
-caller that supplies only names), or a dialect that cannot spell MODIFY COLUMN,
-is still refused explicitly rather than guessed.
-
-A refusal names its mechanism in ``alternatives`` with a ``ChangePointFallback``
-kind -- the closed vocabulary an operator-facing caller can act on -- and the
-prose that named the concrete path stays in ``reason``.
+A request that does not carry a complete definition for a moved column (an
+older caller that supplies only names), or a dialect that cannot spell MODIFY
+COLUMN, is refused explicitly rather than guessed. A refusal names its
+mechanism in ``alternatives`` with a ``ChangePointFallback`` kind -- the closed
+vocabulary an operator-facing caller can act on -- and the prose that named the
+concrete path stays in ``reason``.
 """
 
 from __future__ import annotations
@@ -30,11 +29,16 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from ....expression.statements import AlterTableStatement
 from ....expression.statements.ddl_alter import ModifyColumnAction
-from ....suggestion import ChangePointFallback, ColumnReorderSuggestion
-from ._change_plan_common import one_statement, refused, table_for
+from ....suggestion.definitions.change_plan import (
+    ChangePointFallback,
+    ColumnReorderRequest,
+    ColumnReorderSuggestion,
+)
+from ._change_plan_common import absent, one_statement, refused, table_for, valued
 
-#: The point properties this answer actually consumes.
-_REQUESTED = ("table_name", "old_fields", "new_fields")
+#: One immutable default: the request is frozen, so sharing it as a parameter
+#: default is safe and the signature stays free of a call.
+_DEFAULT_COLUMN_REORDER_REQUEST = ColumnReorderRequest()
 
 #: Why an unnamed point cannot be answered.
 NO_TABLE_REASON = (
@@ -92,36 +96,42 @@ def _anchors(old_order: Sequence[str], new_order: Sequence[str]) -> FrozenSet[st
 class MariaDBColumnReorderSuggestionMixin:
     """Answer a reorder with one in-place MODIFY COLUMN statement per moved column."""
 
-    def suggest_column_reorder(self, point: ColumnReorderSuggestion) -> ColumnReorderSuggestion:
-        """Reuse the point's full column definitions in a non-destructive chain.
+    def suggest_column_reorder(
+        self, request: ColumnReorderRequest = _DEFAULT_COLUMN_REORDER_REQUEST
+    ) -> ColumnReorderSuggestion:
+        """Reuse the request's full column definitions in a non-destructive chain.
 
         Each moved column is placed after its immediate predecessor in the new
         order (or ``FIRST`` when it becomes the first column). Statements are
         emitted in target order, so a predecessor that also moved has already
         been placed by the time it is referenced.
         """
-        old_order: Tuple[str, ...] = tuple(point.old_order or ())
-        new_order: Tuple[str, ...] = tuple(point.new_order or ())
+        old_order: Tuple[str, ...] = tuple(request.old_order or ())
+        new_order: Tuple[str, ...] = tuple(request.new_order or ())
         if not new_order or new_order == old_order:
-            return ColumnReorderSuggestion(operations=None)
+            return absent(
+                ColumnReorderSuggestion,
+                request,
+                reason="the column order is unchanged",
+            )
 
-        table = table_for(self, point.table_name)
+        table = table_for(self, request.table_name)
         if table is None:
             return refused(
-                point,
-                requested=_REQUESTED,
+                ColumnReorderSuggestion,
+                request,
                 reason=NO_TABLE_REASON,
                 alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
         if not self.supports_modify_column():
             return refused(
-                point,
-                requested=_REQUESTED,
+                ColumnReorderSuggestion,
+                request,
                 reason=NO_MODIFY_COLUMN_REASON,
                 alternatives=(ChangePointFallback.REBUILD,),
             )
 
-        fields: Dict[str, Any] = dict(point.new_fields or {})
+        fields: Dict[str, Any] = dict(request.new_fields or {})
         old_names = set(old_order)
         anchors = _anchors(old_order, new_order)
         operations: List[AlterTableStatement] = []
@@ -132,8 +142,8 @@ class MariaDBColumnReorderSuggestionMixin:
             column = fields.get(name)
             if column is None or column.data_type is None:
                 return refused(
-                    point,
-                    requested=_REQUESTED,
+                    ColumnReorderSuggestion,
+                    request,
                     reason=UNSUPPORTED_REASON,
                     alternatives=(
                         ChangePointFallback.SUPPLY_DECLARATION,
@@ -145,8 +155,12 @@ class MariaDBColumnReorderSuggestionMixin:
             operations.append(one_statement(self, table, action))
 
         if not operations:
-            return ColumnReorderSuggestion(operations=None)
-        return ColumnReorderSuggestion(operations=tuple(operations))
+            return absent(
+                ColumnReorderSuggestion,
+                request,
+                reason="no existing column changed its relative position",
+            )
+        return valued(ColumnReorderSuggestion, request, operations)
 
 
 __all__ = ["MariaDBColumnReorderSuggestionMixin", "UNSUPPORTED_REASON"]

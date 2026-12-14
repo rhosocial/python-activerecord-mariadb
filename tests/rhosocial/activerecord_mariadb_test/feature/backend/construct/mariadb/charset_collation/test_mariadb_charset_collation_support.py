@@ -3,9 +3,9 @@
 
 import pytest
 
-from rhosocial.activerecord.backend.impl.mariadb.mixins import MariaDBCharset, MariaDBStorageEngine
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.impl.mariadb.expression import MariaDBCreateTableOptions
+from rhosocial.activerecord.backend.impl.mariadb.mixins import MariaDBCharset, MariaDBStorageEngine
 from rhosocial.activerecord.backend.impl.mariadb.protocols import (
     MariaDBCharsetCollationSupport,
 )
@@ -69,16 +69,14 @@ def test_engines_outside_the_whitelist_are_refused_by_both_sides():
 
 def test_text_encoding_suggestion():
     suggestion = MariaDBDialect(version=(10, 6, 0)).suggest_text_encoding()
-    assert suggestion.charset == "utf8mb4"
-    assert suggestion.collation == "utf8mb4_general_ci"
-    assert suggestion.reason
+    assert suggestion.selected.charset == "utf8mb4"
+    assert suggestion.selected.collation == "utf8mb4_general_ci"
 
 
 def test_storage_engine_suggestion():
     suggestion = MariaDBDialect(version=(10, 6, 0)).suggest_storage_engine()
-    assert suggestion.engine == "InnoDB"
-    assert suggestion.transactional is True
-    assert suggestion.reason
+    assert suggestion.selected.engine == "InnoDB"
+    assert suggestion.selected.transactional is True
 
 
 def test_table_options_reject_unknown_values():

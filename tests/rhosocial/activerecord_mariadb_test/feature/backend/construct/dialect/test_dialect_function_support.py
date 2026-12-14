@@ -5,9 +5,12 @@ Test FunctionSuggestionSupport protocol implementation for the MariaDB dialect.
 This module tests the suggest_functions() method and version-dependent
 function availability detection in MariaDBDialect.
 """
+
 import pytest
-from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 from rhosocial.activerecord.backend.suggestion.definitions import FunctionSuggestion
+from rhosocial.activerecord.backend.suggestion.definitions.state import SuggestionValueState
+
+from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 
 
 class TestDialectCapabilities:
@@ -19,7 +22,7 @@ class TestDialectCapabilities:
         suggestion = dialect.suggest_functions()
         assert isinstance(suggestion, FunctionSuggestion)
         assert isinstance(suggestion.functions, frozenset)
-        assert suggestion.state == "actions"
+        assert suggestion.state is SuggestionValueState.VALUED
         assert len(suggestion.functions) > 0
 
     def test_suggest_functions_all_names_are_strings(self):
@@ -42,9 +45,19 @@ class TestDialectCapabilities:
         dialect = MariaDBDialect(version=(10, 11, 0))
         result = dialect.suggest_functions().functions
         sqlxml_constructors = [
-            "xmlparse", "xmlserialize", "xmlelement", "xmlattributes",
-            "xmlforest", "xmlconcat", "xmlcomment", "xmlpi", "xmlroot",
-            "xmlagg", "xmlquery", "xmlexists", "xmltable",
+            "xmlparse",
+            "xmlserialize",
+            "xmlelement",
+            "xmlattributes",
+            "xmlforest",
+            "xmlconcat",
+            "xmlcomment",
+            "xmlpi",
+            "xmlroot",
+            "xmlagg",
+            "xmlquery",
+            "xmlexists",
+            "xmltable",
         ]
         for func in sqlxml_constructors:
             assert func not in result
@@ -55,9 +68,18 @@ class TestDialectCapabilitiesVersionDependent:
 
     def test_json_functions_require_mariadb_10_2_3(self):
         """Test that JSON functions require MariaDB 10.2.3+."""
-        json_functions = ["json_extract", "json_unquote", "json_object", "json_array",
-                         "json_contains", "json_set", "json_remove", "json_type",
-                         "json_valid", "json_search"]
+        json_functions = [
+            "json_extract",
+            "json_unquote",
+            "json_object",
+            "json_array",
+            "json_contains",
+            "json_set",
+            "json_remove",
+            "json_type",
+            "json_valid",
+            "json_search",
+        ]
 
         dialect_old = MariaDBDialect(version=(10, 2, 2))
         result_old = dialect_old.suggest_functions().functions
@@ -71,8 +93,15 @@ class TestDialectCapabilitiesVersionDependent:
 
     def test_spatial_functions_require_mariadb_10_2_0(self):
         """Test that spatial functions require MariaDB 10.2.0+."""
-        spatial_functions = ["st_geom_from_text", "st_geom_from_wkb", "st_as_text",
-                            "st_distance", "st_within", "st_contains", "st_intersects"]
+        spatial_functions = [
+            "st_geom_from_text",
+            "st_geom_from_wkb",
+            "st_as_text",
+            "st_distance",
+            "st_within",
+            "st_contains",
+            "st_intersects",
+        ]
 
         dialect_old = MariaDBDialect(version=(10, 1, 99))
         result_old = dialect_old.suggest_functions().functions
@@ -106,10 +135,23 @@ class TestDialectCapabilitiesVersionDependent:
 
         always_available = [
             "match_against",
-            "find_in_set", "elt", "field",
-            "round_", "pow", "power", "sqrt", "mod", "ceil", "floor",
-            "max_", "min_", "avg",
-            "bit_and", "bit_or", "bit_xor", "bit_count",
+            "find_in_set",
+            "elt",
+            "field",
+            "round_",
+            "pow",
+            "power",
+            "sqrt",
+            "mod",
+            "ceil",
+            "floor",
+            "max_",
+            "min_",
+            "avg",
+            "bit_and",
+            "bit_or",
+            "bit_xor",
+            "bit_count",
         ]
         for func in always_available:
             assert func in result, f"{func} should be always available"
@@ -196,8 +238,7 @@ class TestMeasuredVersionGates:
     def test_trunc_is_absent_before_12_2(self):
         """TRUNC does not exist below 12.2; it is not a synonym that older
         versions happen to accept."""
-        for version in [(10, 2, 44), (10, 6, 28), (11, 4, 13), (11, 8, 9),
-                        (12, 0, 2), (12, 1, 2)]:
+        for version in [(10, 2, 44), (10, 6, 28), (11, 4, 13), (11, 8, 9), (12, 0, 2), (12, 1, 2)]:
             dialect = MariaDBDialect(version=version)
             assert "trunc" not in dialect.suggest_functions().functions, version
 
@@ -208,10 +249,25 @@ class TestMeasuredVersionGates:
 
     @pytest.mark.parametrize(
         "name",
-        ["round_", "pow", "power", "sqrt", "mod", "ceil", "floor",
-         "max_", "min_", "avg",
-         "bit_and", "bit_or", "bit_xor", "bit_count",
-         "find_in_set", "elt", "field"],
+        [
+            "round_",
+            "pow",
+            "power",
+            "sqrt",
+            "mod",
+            "ceil",
+            "floor",
+            "max_",
+            "min_",
+            "avg",
+            "bit_and",
+            "bit_or",
+            "bit_xor",
+            "bit_count",
+            "find_in_set",
+            "elt",
+            "field",
+        ],
     )
     @pytest.mark.parametrize("version", [(10, 2, 0), (11, 8, 0), (13, 1, 0)])
     def test_present_in_every_version_measured(self, name, version):

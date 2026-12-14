@@ -38,22 +38,25 @@ from ....expression.statements import (
     TablePrimaryKeyConstraint,
     TableUniqueConstraint,
 )
-from ....suggestion import ChangePointFallback, TableConstraintChangeSuggestion
+from ....suggestion.definitions.change_plan import (
+    ChangePointFallback,
+    TableConstraintChangeRequest,
+    TableConstraintChangeSuggestion,
+)
 from ._change_plan_common import (
+    absent,
     canonical,
     name_of,
     one_statement,
     params_of,
     refused,
     table_for,
+    valued,
 )
 
-#: The point properties this answer actually consumes.
-_REQUESTED = (
-    "table_name",
-    "old_constraint_declarations",
-    "new_constraint_declarations",
-)
+#: One immutable default: the request is frozen, so sharing it as a parameter
+#: default is safe and the signature stays free of a call.
+_DEFAULT_TABLE_CONSTRAINT_CHANGE_REQUEST = TableConstraintChangeRequest()
 
 #: Why an unnamed point cannot be answered.
 NO_TABLE_REASON = (
@@ -285,14 +288,15 @@ class MariaDBTableConstraintChangeSuggestionMixin:
     """Answer a table-constraint change with real drop/add action chains."""
 
     def suggest_table_constraint_change(
-        self, point: TableConstraintChangeSuggestion
+        self,
+        request: TableConstraintChangeRequest = _DEFAULT_TABLE_CONSTRAINT_CHANGE_REQUEST,
     ) -> TableConstraintChangeSuggestion:
         """Return one ALTER TABLE statement per dropped then added constraint."""
-        table = table_for(self, point.table_name)
+        table = table_for(self, request.table_name)
         if table is None:
             return refused(
-                point,
-                requested=_REQUESTED,
+                TableConstraintChangeSuggestion,
+                request,
                 reason=NO_TABLE_REASON,
                 alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
@@ -302,17 +306,21 @@ class MariaDBTableConstraintChangeSuggestionMixin:
         # Their canonical keys match the frozen projections', so the same diff
         # still detects what was added or dropped. Callers that supply only the
         # original frozen projections keep working through the fallback.
-        old_live = tuple(point.old_constraint_declarations or ())
-        new_live = tuple(point.new_constraint_declarations or ())
-        old_values = old_live or tuple(point.old_constraints or ())
-        new_values = new_live or tuple(point.new_constraints or ())
+        old_live = tuple(request.old_constraint_declarations or ())
+        new_live = tuple(request.new_constraint_declarations or ())
+        old_values = old_live or tuple(request.old_constraints or ())
+        new_values = new_live or tuple(request.new_constraints or ())
         dropped, added = _diff(old_values, new_values)
         if not dropped and not added:
-            return TableConstraintChangeSuggestion(operations=None)
+            return absent(
+                TableConstraintChangeSuggestion,
+                request,
+                reason="the constraint set is unchanged",
+            )
         if added and not self.supports_add_constraint():
             return refused(
-                point,
-                requested=_REQUESTED,
+                TableConstraintChangeSuggestion,
+                request,
                 reason=NO_ADD_CONSTRAINT_REASON,
                 alternatives=(ChangePointFallback.MIGRATION,),
             )
@@ -322,8 +330,8 @@ class MariaDBTableConstraintChangeSuggestionMixin:
             action = _build_drop(self, value)
             if action is None:
                 return refused(
-                    point,
-                    requested=_REQUESTED,
+                    TableConstraintChangeSuggestion,
+                    request,
                     reason=UNSUPPORTED_CONSTRAINT_REASON,
                     alternatives=(
                         ChangePointFallback.MIGRATION,
@@ -335,8 +343,8 @@ class MariaDBTableConstraintChangeSuggestionMixin:
             action = _build_add(self, value)
             if action is None:
                 return refused(
-                    point,
-                    requested=_REQUESTED,
+                    TableConstraintChangeSuggestion,
+                    request,
                     reason=UNSUPPORTED_CONSTRAINT_REASON,
                     alternatives=(
                         ChangePointFallback.MIGRATION,
@@ -344,7 +352,7 @@ class MariaDBTableConstraintChangeSuggestionMixin:
                     ),
                 )
             operations.append(one_statement(self, table, action))
-        return TableConstraintChangeSuggestion(operations=tuple(operations))
+        return valued(TableConstraintChangeSuggestion, request, operations)
 
 
 __all__ = ["AMBIGUOUS_BRANCH_REASON", "MariaDBTableConstraintChangeSuggestionMixin"]

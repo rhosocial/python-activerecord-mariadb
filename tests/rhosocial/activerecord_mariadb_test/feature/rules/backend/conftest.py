@@ -4,7 +4,6 @@ from __future__ import annotations
 import importlib
 
 import pytest
-
 from rhosocial.activerecord.testsuite.feature.rules.backend.support import impl_root_of
 from rhosocial.activerecord.testsuite.feature.rules.contracts.subject import (
     ExpressionSubject,
@@ -38,14 +37,7 @@ def registry() -> object:
     return importlib.import_module(f"{IMPL}.expression_registry").MARIADB_EXPRESSION_REGISTRY
 
 
-SUGGESTION_BASELINE = {
-    "SUG-01": frozenset(
-        {
-            "create_table_layout_suggestion.py::state=actions",
-            "function_suggestion.py::state=actions",
-        }
-    ),
-}
+SUGGESTION_BASELINE = {}
 
 
 @pytest.fixture

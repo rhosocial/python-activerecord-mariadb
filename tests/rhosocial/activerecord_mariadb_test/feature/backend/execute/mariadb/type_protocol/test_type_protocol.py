@@ -29,8 +29,6 @@ import re
 from typing import get_type_hints
 
 import pytest
-
-from rhosocial.activerecord.backend.impl.mariadb.introspection.type_parser import MariaDBTypeParser
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from rhosocial.activerecord.backend.expression.statements import ColumnDefinition
 from rhosocial.activerecord.backend.expression.types import (
@@ -51,8 +49,9 @@ from rhosocial.activerecord.backend.expression.types import (
     UUIDType,
     XmlType,
 )
+from rhosocial.activerecord.backend.introspection.types import IntrospectionColumnInfo
+
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
-from rhosocial.activerecord.backend.impl.mariadb.schema import MariaDBSchemaDiffer
 from rhosocial.activerecord.backend.impl.mariadb.expression.types import (
     MariaDBBigIntType,
     MariaDBBinaryType,
@@ -67,10 +66,11 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.types import (
     MariaDBUUIDType,
     MariaDBXmlType,
 )
+from rhosocial.activerecord.backend.impl.mariadb.introspection.type_parser import MariaDBTypeParser
 from rhosocial.activerecord.backend.impl.mariadb.protocols.types import (
     MariaDBTypeSupport,
 )
-from rhosocial.activerecord.backend.introspection.types import IntrospectionColumnInfo
+from rhosocial.activerecord.backend.impl.mariadb.schema import MariaDBSchemaDiffer
 
 
 @pytest.fixture
@@ -105,8 +105,11 @@ def _supported(dialect):
         for param, annotation in hints.items():
             if param == "return":
                 continue
-            if isinstance(annotation, type) and issubclass(annotation, DataType) \
-                    and annotation.name == name:
+            if (
+                isinstance(annotation, type)
+                and issubclass(annotation, DataType)
+                and annotation.name == name
+            ):
                 klass = annotation
                 break
         if klass is None:
@@ -131,12 +134,12 @@ class TestSupportFormatCorrespondence:
 
     def test_format_family_equals_supports_family(self, dialect):
         format_names = {
-            member[len("format_data_type_"):]
+            member[len("format_data_type_") :]
             for member in dir(MariaDBDialect)
             if member.startswith("format_data_type_")
         }
         support_names = {
-            member[len("supports_data_type_"):]
+            member[len("supports_data_type_") :]
             for member in dir(MariaDBDialect)
             if member.startswith("supports_data_type_")
         }
@@ -159,7 +162,7 @@ class TestSupportFormatCorrespondence:
         (``test_uuid_is_gated_at_10_7``, and the XML gate tests below).
         """
         format_names = {
-            member[len("format_data_type_"):]
+            member[len("format_data_type_") :]
             for member in dir(MariaDBDialect)
             if member.startswith("format_data_type_")
         }
@@ -171,7 +174,7 @@ class TestSupportFormatCorrespondence:
         """At 12.3+ nothing is gated off, so the original equality holds again."""
         current = MariaDBDialect(version=(12, 3, 0))
         format_names = {
-            member[len("format_data_type_"):]
+            member[len("format_data_type_") :]
             for member in dir(MariaDBDialect)
             if member.startswith("format_data_type_")
         }
@@ -214,7 +217,8 @@ class TestSuggestedDataTypes:
 
     def test_values_are_data_type_classes(self, dialect):
         suggestions = dialect.suggest_substitute_types().mapping
-        for key, klass in suggestions.items():
+        for key, entry in suggestions.items():
+            klass = entry.value
             assert isinstance(klass, type), key
             assert issubclass(klass, DataType), key
 
@@ -257,9 +261,11 @@ class TestSuggestedDataTypes:
         """The pre-10.7 idiom is a 16-byte binary column, and it is a different
         column: no equivalence between the two is claimed anywhere."""
         assert dialect.format_data_type(MariaDBBinaryType(dialect, length=16)) == (
-            "BINARY(16)", (),
+            "BINARY(16)",
+            (),
         )
         assert MariaDBBinaryType(dialect, length=16) != MariaDBUUIDType(dialect)
+
     def test_enum_is_rendered_not_suggested(self, dialect):
         """MariaDB has a native ENUM, so the generic type is renderable here.
 
@@ -287,7 +293,7 @@ class TestSuggestedDataTypes:
         :meth:`suggest_substitute_types` rather than in the caller's error.
         """
         suggestions = dialect.suggest_substitute_types().mapping
-        assert suggestions["real"] is DoubleType
+        assert suggestions["real"].value is DoubleType
         assert "real" not in _supported(dialect)
         with pytest.raises(TypeError) as excinfo:
             dialect.format_data_type(RealType(dialect))
@@ -326,15 +332,20 @@ class TestIntegerAttributeRoundTrip:
     @pytest.mark.parametrize("unsigned", [False, True])
     @pytest.mark.parametrize("zerofill", [False, True])
     def test_round_trips_to_the_same_value_object(
-        self, dialect, cls, word, unsigned, zerofill,
+        self,
+        dialect,
+        cls,
+        word,
+        unsigned,
+        zerofill,
     ):
         declared = cls(dialect, unsigned=unsigned, zerofill=zerofill)
         rendered, params = dialect.format_data_type(declared)
         assert params == ()
         back = MariaDBTypeParser(dialect).parse(rendered)
-        assert back == declared, (
-            f"{declared!r} rendered as {rendered!r} but parsed back as {back!r}"
-        )
+        assert (
+            back == declared
+        ), f"{declared!r} rendered as {rendered!r} but parsed back as {back!r}"
         assert type(back) is cls
 
     @pytest.mark.parametrize("cls,word", INTEGER_WIDTHS)
@@ -345,9 +356,7 @@ class TestIntegerAttributeRoundTrip:
         and UNSIGNED was dropped -- so an unsigned+zerofill column rendered as
         ``INT ZEROFILL``.
         """
-        both = dialect.format_data_type(
-            cls(dialect, unsigned=True, zerofill=True)
-        )[0]
+        both = dialect.format_data_type(cls(dialect, unsigned=True, zerofill=True))[0]
         assert both == f"{word} UNSIGNED ZEROFILL"
 
     @pytest.mark.parametrize("cls,word", INTEGER_WIDTHS)
@@ -361,9 +370,7 @@ class TestIntegerAttributeRoundTrip:
         columns that were always right, and neither has moved.
         """
         assert dialect.format_data_type(cls(dialect))[0] == word
-        assert dialect.format_data_type(
-            cls(dialect, unsigned=True)
-        )[0] == f"{word} UNSIGNED"
+        assert dialect.format_data_type(cls(dialect, unsigned=True))[0] == f"{word} UNSIGNED"
 
     @pytest.mark.parametrize("cls,word", INTEGER_WIDTHS)
     def test_attributes_are_independent(self, dialect, cls, word):
@@ -434,23 +441,22 @@ class TestExactAndApproximateNumericsHonourUnsigned:
     #: are callables so the ``(p, s)`` arguments stay inside the test body rather
     #: than being bound at class-definition time, where no dialect exists yet.
     _NUMERICS = [
-        ("decimal", DecimalType,
-         lambda d, u: DecimalType(d, 10, 2, unsigned=u),
-         "DECIMAL(10, 2)", "DECIMAL(10, 2) UNSIGNED"),
-        ("float", FloatType,
-         lambda d, u: FloatType(d, unsigned=u),
-         "FLOAT", "FLOAT UNSIGNED"),
-        ("double", DoubleType,
-         lambda d, u: DoubleType(d, unsigned=u),
-         "DOUBLE", "DOUBLE UNSIGNED"),
+        (
+            "decimal",
+            DecimalType,
+            lambda d, u: DecimalType(d, 10, 2, unsigned=u),
+            "DECIMAL(10, 2)",
+            "DECIMAL(10, 2) UNSIGNED",
+        ),
+        ("float", FloatType, lambda d, u: FloatType(d, unsigned=u), "FLOAT", "FLOAT UNSIGNED"),
+        ("double", DoubleType, lambda d, u: DoubleType(d, unsigned=u), "DOUBLE", "DOUBLE UNSIGNED"),
     ]
     _IDS = [row[0] for row in _NUMERICS]
 
-    @pytest.mark.parametrize("name,cls,build,signed_sql,unsigned_sql", _NUMERICS,
-                             ids=_IDS)
-    def test_flipping_unsigned_changes_the_rendered_sql(self, dialect, name, cls,
-                                                       build, signed_sql,
-                                                       unsigned_sql):
+    @pytest.mark.parametrize("name,cls,build,signed_sql,unsigned_sql", _NUMERICS, ids=_IDS)
+    def test_flipping_unsigned_changes_the_rendered_sql(
+        self, dialect, name, cls, build, signed_sql, unsigned_sql
+    ):
         """The rule itself: the field is in ``PARAMETERS``, so it must reach the
         SQL. Byte-identical SQL for both signs is the violation — and it is
         exactly what all of these formatters used to produce."""
@@ -460,11 +466,10 @@ class TestExactAndApproximateNumericsHonourUnsigned:
         assert unsigned == unsigned_sql
         assert unsigned != signed
 
-    @pytest.mark.parametrize("name,cls,build,signed_sql,unsigned_sql", _NUMERICS,
-                             ids=_IDS)
-    def test_round_trips_to_the_same_value_object(self, dialect, name, cls,
-                                                 build, signed_sql,
-                                                 unsigned_sql):
+    @pytest.mark.parametrize("name,cls,build,signed_sql,unsigned_sql", _NUMERICS, ids=_IDS)
+    def test_round_trips_to_the_same_value_object(
+        self, dialect, name, cls, build, signed_sql, unsigned_sql
+    ):
         """``the introspection parser`` is the half that restores the differ's sight.
 
         Without reading ``UNSIGNED`` out of the catalog string, an introspected
@@ -477,16 +482,16 @@ class TestExactAndApproximateNumericsHonourUnsigned:
             rendered, params = dialect.format_data_type(declared)
             assert params == ()
             back = MariaDBTypeParser(dialect).parse(rendered)
-            assert back == declared, (
-                f"{declared!r} rendered as {rendered!r} but parsed back as {back!r}"
-            )
+            assert (
+                back == declared
+            ), f"{declared!r} rendered as {rendered!r} but parsed back as {back!r}"
             assert type(back) is cls
             assert back.unsigned is unsigned
 
-    @pytest.mark.parametrize("name,cls,build,signed_sql,unsigned_sql", _NUMERICS,
-                             ids=_IDS)
-    def test_parser_parse_reads_the_catalog_word(self, dialect, name, cls, build,
-                                              signed_sql, unsigned_sql):
+    @pytest.mark.parametrize("name,cls,build,signed_sql,unsigned_sql", _NUMERICS, ids=_IDS)
+    def test_parser_parse_reads_the_catalog_word(
+        self, dialect, name, cls, build, signed_sql, unsigned_sql
+    ):
         """The catalog strings themselves, byte for byte as measured above.
 
         Fed to ``the introspection parser`` directly rather than only through the formatter, so a
@@ -512,11 +517,14 @@ class TestExactAndApproximateNumericsHonourUnsigned:
         canonicalises to ``DoubleType``.
         """
         assert MariaDBTypeParser(dialect).parse("decimal(10,2) unsigned") == DecimalType(
-            None, 10, 2, unsigned=True)
+            None, 10, 2, unsigned=True
+        )
         assert MariaDBTypeParser(dialect).parse("float(10,2) unsigned") == FloatType(
-            None, unsigned=True)
+            None, unsigned=True
+        )
         assert MariaDBTypeParser(dialect).parse("double(10,2) unsigned") == DoubleType(
-            unsigned=True)
+            unsigned=True
+        )
         assert MariaDBTypeParser(dialect).parse("real unsigned") == DoubleType(unsigned=True)
 
     def test_the_attribute_is_written_after_the_argument_group(self, dialect):
@@ -557,17 +565,21 @@ class TestExactAndApproximateNumericsHonourUnsigned:
             assert signed != unsigned
             assert hash(signed) != hash(unsigned)
 
-    @pytest.mark.parametrize("case,expected", [
-        # every pre-existing ValueError, still firing for a *signed* declaration
-        ("decimal_precision", ValueError),
-        ("decimal_scale", ValueError),
-        ("decimal_scale_over_precision", ValueError),
-        ("float_precision", ValueError),
-        # ... and the spelling gate, which is a TypeError
-        ("decimal_bad_spelling", TypeError),
-    ])
+    @pytest.mark.parametrize(
+        "case,expected",
+        [
+            # every pre-existing ValueError, still firing for a *signed* declaration
+            ("decimal_precision", ValueError),
+            ("decimal_scale", ValueError),
+            ("decimal_scale_over_precision", ValueError),
+            ("float_precision", ValueError),
+            # ... and the spelling gate, which is a TypeError
+            ("decimal_bad_spelling", TypeError),
+        ],
+    )
     def test_every_pre_existing_check_still_fires_for_a_signed_declaration(
-            self, dialect, case, expected):
+        self, dialect, case, expected
+    ):
         """Nothing besides the float/real contract moved.
 
         Pinned by *type*, because the point is that each of these still raises
@@ -580,8 +592,7 @@ class TestExactAndApproximateNumericsHonourUnsigned:
             "decimal_scale": DecimalType(dialect, scale=99),
             "decimal_scale_over_precision": DecimalType(dialect, 2, 5),
             "float_precision": FloatType(dialect, precision=999),
-            "decimal_bad_spelling": DecimalType(dialect, precision=10,
-                                                spelling="fixed"),
+            "decimal_bad_spelling": DecimalType(dialect, precision=10, spelling="fixed"),
         }[case]
         with pytest.raises(expected):
             built.to_sql()
@@ -603,12 +614,14 @@ class TestFloatPrecisionAndSynonymsAreCanonicalised:
             parsed = MariaDBTypeParser(dialect).parse(raw)
             assert isinstance(parsed, DoubleType), raw
             assert not isinstance(parsed, CustomType), raw
-        assert dialect.format_data_type(
-            DoubleType(dialect, spelling="double precision")
-        ) == ("DOUBLE", ())
-        assert dialect.format_data_type(
-            DoubleType(dialect, spelling="double", unsigned=True)
-        ) == ("DOUBLE UNSIGNED", ())
+        assert dialect.format_data_type(DoubleType(dialect, spelling="double precision")) == (
+            "DOUBLE",
+            (),
+        )
+        assert dialect.format_data_type(DoubleType(dialect, spelling="double", unsigned=True)) == (
+            "DOUBLE UNSIGNED",
+            (),
+        )
 
     def test_real_canonicalises_to_double(self, dialect):
         """The documented default synonym is DOUBLE; the word never comes back.
@@ -627,13 +640,15 @@ class TestFloatPrecisionAndSynonymsAreCanonicalised:
             dialect, unsigned=True
         )
 
-    @pytest.mark.parametrize("raw,expected", [
-        ("FLOAT(24)", FloatType),
-        ("FLOAT(25)", DoubleType),
-        ("FLOAT(53)", DoubleType),
-    ])
-    def test_float_p_canonicalises_to_the_class_it_selects(self, dialect, raw,
-                                                          expected):
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("FLOAT(24)", FloatType),
+            ("FLOAT(25)", DoubleType),
+            ("FLOAT(53)", DoubleType),
+        ],
+    )
+    def test_float_p_canonicalises_to_the_class_it_selects(self, dialect, raw, expected):
         """p 0..24 is FLOAT storage and p 25..53 is DOUBLE storage.
 
         p itself is dropped because the catalog does not record it; the
@@ -644,8 +659,7 @@ class TestFloatPrecisionAndSynonymsAreCanonicalised:
         assert type(parsed) is expected, raw
         assert dialect.format_data_type(parsed) == (expected.name.upper(), ())
 
-    def test_float_md_is_single_precision_regardless_of_the_first_number(
-            self, dialect):
+    def test_float_md_is_single_precision_regardless_of_the_first_number(self, dialect):
         """The deprecated two-argument ``FLOAT(M,D)`` is *not* ``FLOAT(p)``.
 
         Measured on the wired servers: ``FLOAT(25,17)`` and ``FLOAT(53,17)``
@@ -664,8 +678,7 @@ class TestFloatPrecisionAndSynonymsAreCanonicalised:
         )
 
     @pytest.mark.parametrize("precision", [0, 24, 25, 53])
-    def test_float_precision_is_refused_and_names_single_and_double(
-            self, dialect, precision):
+    def test_float_precision_is_refused_and_names_single_and_double(self, dialect, precision):
         with pytest.raises(ValueError) as excinfo:
             dialect.format_data_type(FloatType(dialect, precision))
         message = str(excinfo.value)
@@ -673,8 +686,7 @@ class TestFloatPrecisionAndSynonymsAreCanonicalised:
         assert "DoubleType(dialect)" in message, message
 
     @pytest.mark.parametrize("precision", [0, 24, 25, 53])
-    def test_float_precision_refusal_is_a_value_error_not_a_feature_error(
-            self, dialect, precision):
+    def test_float_precision_refusal_is_a_value_error_not_a_feature_error(self, dialect, precision):
         with pytest.raises(ValueError) as excinfo:
             dialect.format_data_type(FloatType(dialect, precision))
         assert not isinstance(excinfo.value, UnsupportedFeatureError)
@@ -689,14 +701,17 @@ class TestMediumIntIsItsOwnWidth:
         assert dialect.supports_data_type_mariadb_mediumint() is True
         assert MariaDBMediumIntType.name == "mariadb_mediumint"
 
-    @pytest.mark.parametrize("raw", [
-        "mediumint(9)",                # what the catalog actually reports
-        "mediumint(8) unsigned",
-        "mediumint(8) unsigned zerofill",
-        "MEDIUMINT",
-        "int3",                        # MariaDB's documented synonym
-        "INT3 UNSIGNED",
-    ])
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "mediumint(9)",  # what the catalog actually reports
+            "mediumint(8) unsigned",
+            "mediumint(8) unsigned zerofill",
+            "MEDIUMINT",
+            "int3",  # MariaDB's documented synonym
+            "INT3 UNSIGNED",
+        ],
+    )
     def test_parses_to_the_three_byte_class(self, dialect, raw):
         parsed = MariaDBTypeParser(dialect).parse(raw)
         assert isinstance(parsed, MariaDBMediumIntType)
@@ -731,13 +746,12 @@ class TestMediumIntIsItsOwnWidth:
         assert MariaDBMediumIntType.SPELLINGS == ("mediumint", "int3")
         assert "integer" not in MariaDBMediumIntType.SPELLINGS
         for spelling in MariaDBMediumIntType.SPELLINGS:
-            assert dialect.format_data_type(
-                MariaDBMediumIntType(dialect, spelling=spelling)
-            )[0] == "MEDIUMINT"
-        with pytest.raises(TypeError, match="integer"):
-            dialect.format_data_type(
-                MariaDBMediumIntType(dialect, spelling="integer")
+            assert (
+                dialect.format_data_type(MariaDBMediumIntType(dialect, spelling=spelling))[0]
+                == "MEDIUMINT"
             )
+        with pytest.raises(TypeError, match="integer"):
+            dialect.format_data_type(MariaDBMediumIntType(dialect, spelling="integer"))
 
     def test_each_width_parses_to_its_own_class(self, dialect):
         """One concept in, one class out, for all five widths."""
@@ -747,22 +761,26 @@ class TestMediumIntIsItsOwnWidth:
             assert parsed.unsigned is False
             assert dialect.format_data_type(cls(dialect)) == (word, ())
         assert dialect.format_data_type(MariaDBMediumIntType(dialect)) == (
-            "MEDIUMINT", (),
+            "MEDIUMINT",
+            (),
         )
 
 
 class TestXmlTypeSubstituteFollowsTheServer:
     """MariaDB 12.3 added a native XMLTYPE; before it there was no XML type."""
 
-    @pytest.mark.parametrize("version,expected", [
-        ((10, 6, 0), False),
-        ((11, 8, 9), False),
-        ((12, 2, 2), False),
-        ((12, 3, 0), True),
-        ((12, 3, 3), True),
-        ((13, 0, 2), True),
-        ((13, 1, 1), True),
-    ])
+    @pytest.mark.parametrize(
+        "version,expected",
+        [
+            ((10, 6, 0), False),
+            ((11, 8, 9), False),
+            ((12, 2, 2), False),
+            ((12, 3, 0), True),
+            ((12, 3, 3), True),
+            ((13, 0, 2), True),
+            ((13, 1, 1), True),
+        ],
+    )
     def test_gate_is_at_12_3(self, version, expected):
         target = MariaDBDialect(version=version)
         assert target.supports_data_type_mariadb_xml() is expected
@@ -770,14 +788,14 @@ class TestXmlTypeSubstituteFollowsTheServer:
     def test_below_12_3_the_substitute_is_text(self):
         """Unchanged behaviour on an older server: XML is text."""
         old = MariaDBDialect(version=(12, 2, 2))
-        assert old.suggest_substitute_types().mapping["xml"] is TextType
+        assert old.suggest_substitute_types().mapping["xml"].value is TextType
         assert old.format_data_type(TextType(old)) == ("TEXT", ())
         assert "mariadb_xml" not in _supported(old)
 
     def test_from_12_3_the_substitute_is_the_native_type(self):
         """On 12.3+ the backend can store a real XML column, so TEXT is wrong."""
         new = MariaDBDialect(version=(12, 3, 0))
-        assert new.suggest_substitute_types().mapping["xml"] is MariaDBXmlType
+        assert new.suggest_substitute_types().mapping["xml"].value is MariaDBXmlType
         assert _supported(new)["mariadb_xml"] is MariaDBXmlType
         assert new.format_data_type(MariaDBXmlType(new)) == ("XMLTYPE", ())
 
@@ -788,8 +806,7 @@ class TestXmlTypeSubstituteFollowsTheServer:
             target = MariaDBDialect(version=version)
             assert "xml" in target.suggest_substitute_types().mapping
             assert "xml" not in _supported(target)
-            assert not (set(target.suggest_substitute_types().mapping)
-                        & set(_supported(target)))
+            assert not (set(target.suggest_substitute_types().mapping) & set(_supported(target)))
 
     def test_xmltype_refuses_to_render_below_12_3(self):
         """Answering with TEXT would hand back a different column silently."""
@@ -845,11 +862,14 @@ class TestTypeProtocolSetDeclaresTheNewFamilies:
     rule, the 3-byte width, and the 12.3 XML gate.
     """
 
-    @pytest.mark.parametrize("capability", [
-        "supports_mariadb_integer_attributes",
-        "supports_mariadb_mediumint_width",
-        "supports_mariadb_xml_type",
-    ])
+    @pytest.mark.parametrize(
+        "capability",
+        [
+            "supports_mariadb_integer_attributes",
+            "supports_mariadb_mediumint_width",
+            "supports_mariadb_xml_type",
+        ],
+    )
     def test_capability_is_declared_with_a_docstring(self, capability):
         assert capability in vars(MariaDBTypeSupport)
         assert getattr(MariaDBTypeSupport, capability).__doc__
@@ -863,9 +883,7 @@ class TestTypeProtocolSetDeclaresTheNewFamilies:
         appears would now pass on a docstring that says the opposite of what it
         used to say, so the assertion states which way it goes.
         """
-        doc = vars(MariaDBTypeSupport)[
-            "supports_mariadb_integer_attributes"
-        ].__doc__
+        doc = vars(MariaDBTypeSupport)["supports_mariadb_integer_attributes"].__doc__
         flat = " ".join(doc.split())
         assert "UNSIGNED" in doc and "ZEROFILL" in doc
         assert "not independent" in flat.lower()
@@ -949,13 +967,20 @@ class TestIntegerSpellingsParseBackToTheSameClass:
         one.
         """
         assert {row[2] for row in INTEGER_SPELLINGS_D8_VIOLATIONS} == {
-            "int1", "int2", "int4", "int8",
+            "int1",
+            "int2",
+            "int4",
+            "int8",
         }
 
-    @pytest.mark.parametrize("concept,word,synonym,cls",
-                             INTEGER_SPELLINGS_D8_VIOLATIONS)
+    @pytest.mark.parametrize("concept,word,synonym,cls", INTEGER_SPELLINGS_D8_VIOLATIONS)
     def test_formatter_accepts_and_parser_reads_the_spelling(
-        self, dialect, concept, word, synonym, cls,
+        self,
+        dialect,
+        concept,
+        word,
+        synonym,
+        cls,
     ):
         """The defect: the word the formatter accepts, read back as its width.
 
@@ -966,20 +991,23 @@ class TestIntegerSpellingsParseBackToTheSameClass:
         string this dialect's own formatter produces.
         """
         # write: the formatter accepts the spelling and emits the canonical word
-        rendered, params = dialect.format_data_type(
-            concept(dialect, spelling=synonym)
-        )
+        rendered, params = dialect.format_data_type(concept(dialect, spelling=synonym))
         assert rendered == word
         assert params == ()
 
         # read: and the word it wrote comes back as the width's own class
         assert type(MariaDBTypeParser(dialect).parse(rendered)) is cls
 
-    @pytest.mark.parametrize("concept,word,synonym,cls",
-                             INTEGER_SPELLINGS_D8_VIOLATIONS)
+    @pytest.mark.parametrize("concept,word,synonym,cls", INTEGER_SPELLINGS_D8_VIOLATIONS)
     @pytest.mark.parametrize("attr", INTEGER_ATTRS)
     def test_synonym_is_read_identically_to_the_canonical_word(
-        self, dialect, concept, word, synonym, cls, attr,
+        self,
+        dialect,
+        concept,
+        word,
+        synonym,
+        cls,
+        attr,
     ):
         """The read direction, from the synonym itself.
 
@@ -1004,16 +1032,19 @@ class TestIntegerSpellingsParseBackToTheSameClass:
         assert from_synonym == canonical
         assert from_synonym.unsigned is canonical.unsigned
         assert from_synonym.zerofill is canonical.zerofill
-        assert from_synonym.unsigned is (
-            "UNSIGNED" in attr or "ZEROFILL" in attr
-        )
+        assert from_synonym.unsigned is ("UNSIGNED" in attr or "ZEROFILL" in attr)
         assert from_synonym.zerofill is ("ZEROFILL" in attr)
 
-    @pytest.mark.parametrize("concept,word,synonym,cls",
-                             INTEGER_SPELLINGS_D8_VIOLATIONS)
+    @pytest.mark.parametrize("concept,word,synonym,cls", INTEGER_SPELLINGS_D8_VIOLATIONS)
     @pytest.mark.parametrize("attr", INTEGER_ATTRS)
     def test_synonym_and_canonical_carry_the_same_spelling(
-        self, dialect, concept, word, synonym, cls, attr,
+        self,
+        dialect,
+        concept,
+        word,
+        synonym,
+        cls,
+        attr,
     ):
         """Why the canonical word is the honest target, not the synonym.
 
@@ -1031,13 +1062,19 @@ class TestIntegerSpellingsParseBackToTheSameClass:
         this is the assertion that says so: one spelling for a width, whichever
         word arrived.
         """
-        assert MariaDBTypeParser(dialect).parse(synonym + attr).spelling == \
-            MariaDBTypeParser(dialect).parse(word + attr).spelling
+        assert (
+            MariaDBTypeParser(dialect).parse(synonym + attr).spelling
+            == MariaDBTypeParser(dialect).parse(word + attr).spelling
+        )
 
-    @pytest.mark.parametrize("concept,word,synonym,cls",
-                             INTEGER_SPELLINGS_D8_VIOLATIONS)
+    @pytest.mark.parametrize("concept,word,synonym,cls", INTEGER_SPELLINGS_D8_VIOLATIONS)
     def test_every_accepted_spelling_round_trips_the_declared_value_object(
-        self, dialect, concept, word, synonym, cls,
+        self,
+        dialect,
+        concept,
+        word,
+        synonym,
+        cls,
     ):
         """Write then read, for every spelling of the concept -- not just the one.
 
@@ -1063,36 +1100,41 @@ class TestIntegerSpellingsParseBackToTheSameClass:
                     f"unsigned={unsigned}) rendered {rendered!r}"
                 )
 
-    @pytest.mark.parametrize("raw,expected_name", [
-        # Every word MariaDB's overview lists, plus the per-synonym pages.
-        ("TINYINT", "MariaDBTinyIntType"),
-        ("INT1", "MariaDBTinyIntType"),
-        ("SMALLINT", "MariaDBSmallIntType"),
-        ("INT2", "MariaDBSmallIntType"),
-        ("MEDIUMINT", "MariaDBMediumIntType"),
-        ("INT3", "MariaDBMediumIntType"),
-        ("INT", "MariaDBIntType"),
-        ("INTEGER", "MariaDBIntType"),
-        ("INT4", "MariaDBIntType"),
-        ("BIGINT", "MariaDBBigIntType"),
-        ("INT8", "MariaDBBigIntType"),
-        # With a display width, which is what the catalog actually reports.
-        ("tinyint(4)", "MariaDBTinyIntType"),
-        ("smallint(6)", "MariaDBSmallIntType"),
-        ("mediumint(9)", "MariaDBMediumIntType"),
-        ("int(11)", "MariaDBIntType"),
-        ("bigint(20)", "MariaDBBigIntType"),
-        ("bigint(20) unsigned zerofill", "MariaDBBigIntType"),
-        ("int3(9)", "MariaDBMediumIntType"),
-        ("int8(20)", "MariaDBBigIntType"),
-    ])
+    @pytest.mark.parametrize(
+        "raw,expected_name",
+        [
+            # Every word MariaDB's overview lists, plus the per-synonym pages.
+            ("TINYINT", "MariaDBTinyIntType"),
+            ("INT1", "MariaDBTinyIntType"),
+            ("SMALLINT", "MariaDBSmallIntType"),
+            ("INT2", "MariaDBSmallIntType"),
+            ("MEDIUMINT", "MariaDBMediumIntType"),
+            ("INT3", "MariaDBMediumIntType"),
+            ("INT", "MariaDBIntType"),
+            ("INTEGER", "MariaDBIntType"),
+            ("INT4", "MariaDBIntType"),
+            ("BIGINT", "MariaDBBigIntType"),
+            ("INT8", "MariaDBBigIntType"),
+            # With a display width, which is what the catalog actually reports.
+            ("tinyint(4)", "MariaDBTinyIntType"),
+            ("smallint(6)", "MariaDBSmallIntType"),
+            ("mediumint(9)", "MariaDBMediumIntType"),
+            ("int(11)", "MariaDBIntType"),
+            ("bigint(20)", "MariaDBBigIntType"),
+            ("bigint(20) unsigned zerofill", "MariaDBBigIntType"),
+            ("int3(9)", "MariaDBMediumIntType"),
+            ("int8(20)", "MariaDBBigIntType"),
+        ],
+    )
     def test_every_documented_integer_word_lands_on_its_width(
-        self, dialect, raw, expected_name,
+        self,
+        dialect,
+        raw,
+        expected_name,
     ):
         assert type(MariaDBTypeParser(dialect).parse(raw)).__name__ == expected_name, raw
 
-    @pytest.mark.parametrize("raw", ["INT11", "INT1X", "INTERVAL", "INET6",
-                                     "INVISIBLE"])
+    @pytest.mark.parametrize("raw", ["INT11", "INT1X", "INTERVAL", "INET6", "INVISIBLE"])
     def test_a_word_that_only_looks_like_one_is_not_claimed(self, dialect, raw):
         """``\\b`` is load-bearing.
 
@@ -1122,8 +1164,7 @@ class TestIntegerSpellingsParseBackToTheSameClass:
             assert isinstance(parsed, MariaDBTinyIntType), raw
             assert not isinstance(parsed, BooleanType), raw
 
-    @pytest.mark.parametrize("attr", (" UNSIGNED", " ZEROFILL",
-                                      " UNSIGNED ZEROFILL"))
+    @pytest.mark.parametrize("attr", (" UNSIGNED", " ZEROFILL", " UNSIGNED ZEROFILL"))
     def test_int1_with_attributes_is_not_a_boolean(self, dialect, attr):
         """The digit in ``INT1`` must not be mistaken for a display width.
 
@@ -1156,19 +1197,22 @@ class TestIntegerSpellingsParseBackToTheSameClass:
         not be justified once the writer caught up.
         """
         assert "int4" in IntegerType.SPELLINGS
-        assert dialect.format_data_type(
-            IntegerType(dialect, spelling="int4")
-        )[0] == "INT"
+        assert dialect.format_data_type(IntegerType(dialect, spelling="int4"))[0] == "INT"
         assert isinstance(MariaDBTypeParser(dialect).parse("INT4"), MariaDBIntType)
-        assert MariaDBTypeParser(dialect).parse("INT4") == MariaDBTypeParser(dialect).parse("INTEGER")
+        assert MariaDBTypeParser(dialect).parse("INT4") == MariaDBTypeParser(dialect).parse(
+            "INTEGER"
+        )
 
-    @pytest.mark.parametrize("raw,expected", [
-        ("int1", MariaDBTinyIntType),
-        ("int2", MariaDBSmallIntType),
-        ("int3", MariaDBMediumIntType),
-        ("int4", MariaDBIntType),
-        ("int8", MariaDBBigIntType),
-    ])
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("int1", MariaDBTinyIntType),
+            ("int2", MariaDBSmallIntType),
+            ("int3", MariaDBMediumIntType),
+            ("int4", MariaDBIntType),
+            ("int8", MariaDBBigIntType),
+        ],
+    )
     def test_each_synonym_has_its_own_branch(self, dialect, raw, expected):
         """Guard against the regex and the dispatch drifting apart.
 
@@ -1228,12 +1272,12 @@ class TestZerofillImpliesUnsigned:
         unsigned_zerofill = cls(dialect, unsigned=True, zerofill=True)
         assert signed_zerofill == unsigned_zerofill
         assert hash(signed_zerofill) == hash(unsigned_zerofill)
-        assert dialect.format_data_type(signed_zerofill) == \
-            dialect.format_data_type(unsigned_zerofill)
+        assert dialect.format_data_type(signed_zerofill) == dialect.format_data_type(
+            unsigned_zerofill
+        )
 
     @pytest.mark.parametrize("cls,word", INTEGER_WIDTHS)
-    def test_the_differ_sees_no_change_where_mariadb_can_make_none(self,
-                                                                   dialect, cls, word):
+    def test_the_differ_sees_no_change_where_mariadb_can_make_none(self, dialect, cls, word):
         """The consequence, at the level the differ actually reads.
 
         ``SchemaDiffer._columns_equivalent`` compares ``parsed_data_type`` with
@@ -1250,15 +1294,18 @@ class TestZerofillImpliesUnsigned:
         differently from one written now.
         """
         from rhosocial.activerecord.backend.introspection.types import (
-            IntrospectionColumnInfo,
             ColumnNullable,
+            IntrospectionColumnInfo,
         )
 
         differ = MariaDBSchemaDiffer()
 
         def column(catalog_text):
             return IntrospectionColumnInfo(
-                name="c", table_name="t", schema="d", ordinal_position=1,
+                name="c",
+                table_name="t",
+                schema="d",
+                ordinal_position=1,
                 data_type=catalog_text.split("(")[0].lower(),
                 data_type_full=catalog_text,
                 parsed_data_type=MariaDBTypeParser(dialect).parse(catalog_text),
@@ -1271,8 +1318,9 @@ class TestZerofillImpliesUnsigned:
         )
         # And the reader normalises the bare spelling too, so text this backend
         # emitted before the fix reads back as the column it created.
-        assert MariaDBTypeParser(dialect).parse(f"{word} ZEROFILL") == \
-            MariaDBTypeParser(dialect).parse(f"{word} UNSIGNED ZEROFILL")
+        assert MariaDBTypeParser(dialect).parse(f"{word} ZEROFILL") == MariaDBTypeParser(
+            dialect
+        ).parse(f"{word} UNSIGNED ZEROFILL")
 
     @pytest.mark.parametrize("cls,word", INTEGER_WIDTHS)
     def test_unsigned_stays_in_identity(self, dialect, cls, word):
@@ -1297,8 +1345,12 @@ class TestZerofillImpliesUnsigned:
         it with ``getattr`` precisely so these classes need no ``ZEROFILL``
         branch -- which also means the normalisation cannot reach them.
         """
-        for cls, word in ((TinyIntType, "TINYINT"), (SmallIntType, "SMALLINT"),
-                          (IntegerType, "INT"), (BigIntType, "BIGINT")):
+        for cls, word in (
+            (TinyIntType, "TINYINT"),
+            (SmallIntType, "SMALLINT"),
+            (IntegerType, "INT"),
+            (BigIntType, "BIGINT"),
+        ):
             assert not hasattr(cls(dialect), "zerofill")
             assert cls.PARAMETERS == ("unsigned",)
             for unsigned in (False, True):
@@ -1315,9 +1367,8 @@ class TestZerofillImpliesUnsigned:
         leaving the file. Both pages are the ones the behaviour was measured
         against.
         """
-        from rhosocial.activerecord.backend.impl.mariadb.expression import (
-            types as maria_types,
-        )
+        from rhosocial.activerecord.backend.impl.mariadb.expression import types as maria_types
+
         doc = maria_types._zerofill_signedness.__doc__
         assert "will be set to UNSIGNED" in doc
         assert "automatically become UNSIGNED" in doc
@@ -1371,6 +1422,7 @@ class TestIntegerSpellingRoundTripOnALiveServer:
     @pytest.fixture
     def catalog_type(self, mariadb_backend):
         """Create one column with ``ddl``; return what the catalog reports."""
+
         def _read(ddl):
             mariadb_backend.execute(f"DROP TABLE IF EXISTS {self.TABLE}")
             mariadb_backend.execute(f"CREATE TABLE {self.TABLE} (c {ddl})")
@@ -1389,7 +1441,13 @@ class TestIntegerSpellingRoundTripOnALiveServer:
     @pytest.mark.parametrize("synonym,canonical,cls_name", WIDTHS)
     @pytest.mark.parametrize("attr", ATTRS)
     def test_synonym_column_reads_back_as_the_canonical_class(
-        self, mariadb_backend, catalog_type, synonym, canonical, cls_name, attr,
+        self,
+        mariadb_backend,
+        catalog_type,
+        synonym,
+        canonical,
+        cls_name,
+        attr,
     ):
         reported = catalog_type(synonym + attr)
         dialect = mariadb_backend.dialect
@@ -1402,7 +1460,12 @@ class TestIntegerSpellingRoundTripOnALiveServer:
 
     @pytest.mark.parametrize("synonym,canonical,cls_name", WIDTHS)
     def test_synonym_and_canonical_columns_are_identical_in_the_catalog(
-        self, mariadb_backend, catalog_type, synonym, canonical, cls_name,
+        self,
+        mariadb_backend,
+        catalog_type,
+        synonym,
+        canonical,
+        cls_name,
     ):
         """Same column, same reported type -- which is what proves they are one
         concept rather than two that merely look alike.
@@ -1420,7 +1483,12 @@ class TestIntegerSpellingRoundTripOnALiveServer:
 
     @pytest.mark.parametrize("synonym,canonical,cls_name", WIDTHS)
     def test_bare_zerofill_makes_the_column_unsigned_server_side(
-        self, mariadb_backend, catalog_type, synonym, canonical, cls_name,
+        self,
+        mariadb_backend,
+        catalog_type,
+        synonym,
+        canonical,
+        cls_name,
     ):
         """The server fact the normalisation rests on.
 
@@ -1450,7 +1518,13 @@ class TestIntegerSpellingRoundTripOnALiveServer:
     @pytest.mark.parametrize("synonym,canonical,cls_name", WIDTHS)
     @pytest.mark.parametrize("attr", ATTRS)
     def test_a_declared_column_survives_the_server_unchanged(
-        self, mariadb_backend, catalog_type, synonym, canonical, cls_name, attr,
+        self,
+        mariadb_backend,
+        catalog_type,
+        synonym,
+        canonical,
+        cls_name,
+        attr,
     ):
         """The whole round trip, live: declare, render, create, read back.
 
@@ -1469,6 +1543,7 @@ class TestIntegerSpellingRoundTripOnALiveServer:
             MariaDBSmallIntType,
             MariaDBTinyIntType,
         )
+
         cls = {
             "MariaDBTinyIntType": MariaDBTinyIntType,
             "MariaDBSmallIntType": MariaDBSmallIntType,
@@ -1542,16 +1617,19 @@ class TestParseTypeReadsBackEveryTypeTheDialectWrites:
         new = MariaDBDialect(version=(10, 7, 0))
         assert isinstance(MariaDBTypeParser(new).parse("uuid"), MariaDBUUIDType)
 
-    @pytest.mark.parametrize("raw,expected", [
-        ("geometry", "MariaDBGeometryType"),
-        ("geometrycollection", "MariaDBGeometryCollectionType"),
-        ("point", "MariaDBPointType"),
-        ("linestring", "MariaDBLineStringType"),
-        ("polygon", "MariaDBPolygonType"),
-        ("multipoint", "MariaDBMultiPointType"),
-        ("multilinestring", "MariaDBMultiLineStringType"),
-        ("multipolygon", "MariaDBMultiPolygonType"),
-    ])
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("geometry", "MariaDBGeometryType"),
+            ("geometrycollection", "MariaDBGeometryCollectionType"),
+            ("point", "MariaDBPointType"),
+            ("linestring", "MariaDBLineStringType"),
+            ("polygon", "MariaDBPolygonType"),
+            ("multipoint", "MariaDBMultiPointType"),
+            ("multilinestring", "MariaDBMultiLineStringType"),
+            ("multipolygon", "MariaDBMultiPolygonType"),
+        ],
+    )
     def test_each_spatial_word_reads_back_as_its_own_shape(self, dialect, raw, expected):
         """``GEOMETRYCOLLECTION`` was being read as ``GEOMETRY``.
 
@@ -1580,12 +1658,15 @@ class TestParseTypeReadsBackEveryTypeTheDialectWrites:
         assert collection != generic
         assert type(collection) is not type(generic)
 
-    @pytest.mark.parametrize("raw,precision", [
-        ("datetime", None),
-        ("datetime(0)", 0),
-        ("datetime(6)", 6),
-        ("date", "DATE"),
-    ])
+    @pytest.mark.parametrize(
+        "raw,precision",
+        [
+            ("datetime", None),
+            ("datetime(0)", 0),
+            ("datetime(6)", 6),
+            ("date", "DATE"),
+        ],
+    )
     def test_datetime_keeps_its_fractional_seconds(self, dialect, raw, precision):
         """``DATETIME`` starts with ``DATE``, so branch order was load-bearing.
 
@@ -1637,10 +1718,21 @@ class TestParseTypeReadsBackEveryTypeTheDialectWrites:
         the ``mariadb_*`` class on both sides.
         """
         from rhosocial.activerecord.backend.expression.types import (
-            DecimalType, FloatType, TextType, TimestampType, TimeType,
-            DateTimeType, VarCharType, CharType, BlobType, JsonType,
-            DataType as CoreDataType,
+            BlobType,
+            CharType,
         )
+        from rhosocial.activerecord.backend.expression.types import DataType as CoreDataType
+        from rhosocial.activerecord.backend.expression.types import (
+            DateTimeType,
+            DecimalType,
+            FloatType,
+            JsonType,
+            TextType,
+            TimestampType,
+            TimeType,
+            VarCharType,
+        )
+
         #: ``(declared, the class the round trip must come back as)``
         writable = [
             (MariaDBTinyIntType(dialect), MariaDBTinyIntType),

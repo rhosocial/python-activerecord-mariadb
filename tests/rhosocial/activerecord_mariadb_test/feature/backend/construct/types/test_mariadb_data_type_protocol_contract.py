@@ -7,8 +7,8 @@ concept added to core later cannot slip past a stale list.
 """
 
 import pytest
-
 from rhosocial.activerecord.backend.expression.types import DataType
+
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
 
 #: Versions spanning the gates this backend declares.
@@ -27,7 +27,7 @@ def _supported(dialect):
     rendered exactly when its probe answers True.
     """
     return {
-        member[len("supports_data_type_"):]
+        member[len("supports_data_type_") :]
         for member in dir(dialect)
         if member.startswith("supports_data_type_") and getattr(dialect, member)()
     }
@@ -88,7 +88,8 @@ def test_substitutes_are_disjoint_and_renderable(version):
     substitutes = dialect.suggest_substitute_types().mapping
     assert not supported & set(substitutes)
 
-    for key, klass in substitutes.items():
+    for key, entry in substitutes.items():
+        klass = entry.value
         assert isinstance(klass, type) and issubclass(klass, DataType), key
         sql, _ = dialect.format_data_type(_renderable_substitute(dialect, klass))
         assert sql, f"{version}: {key} -> {klass.__name__} renders nothing"

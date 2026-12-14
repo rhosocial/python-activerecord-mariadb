@@ -26,7 +26,6 @@ import enum
 import uuid
 
 import pytest
-
 from rhosocial.activerecord.backend.adapters import (
     AwareDatetime,
     BitString,
@@ -36,9 +35,6 @@ from rhosocial.activerecord.backend.adapters import (
     Multirange,
     Range,
     Vector,
-)
-from rhosocial.activerecord.backend.impl.mariadb.expression.types import (
-    MariaDBBinaryType,
 )
 from rhosocial.activerecord.backend.expression.column_types import (
     ArrayColumn,
@@ -61,7 +57,23 @@ from rhosocial.activerecord.backend.expression.column_types import (
     VectorColumn,
 )
 from rhosocial.activerecord.backend.impl.dummy.column_type import DUMMY_COLUMN_TYPES
+from rhosocial.activerecord.backend.suggestion.definitions import (
+    ColumnTypeEntry,
+    SuggestionAnswerStatus,
+    SuggestionValueState,
+)
+from rhosocial.activerecord.base.field_proxy import (
+    ColumnTypeResolutionError,
+    FieldAccessor,
+)
+from rhosocial.activerecord.testsuite.feature.query.typed_column.column_helpers import (
+    COMMON_TYPES,
+)
+
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
+from rhosocial.activerecord.backend.impl.mariadb.expression.types import (
+    MariaDBBinaryType,
+)
 from rhosocial.activerecord.backend.impl.mariadb.mixins import (
     MariaDBColumnTypeMixin,
 )
@@ -70,13 +82,6 @@ from rhosocial.activerecord.backend.impl.mariadb.mixins.backend import (
 )
 from rhosocial.activerecord.backend.impl.mariadb.mixins.column_type import (
     MARIADB_COLUMN_TYPES,
-)
-from rhosocial.activerecord.base.field_proxy import (
-    ColumnTypeResolutionError,
-    FieldAccessor,
-)
-from rhosocial.activerecord.testsuite.feature.query.typed_column.column_helpers import (
-    COMMON_TYPES,
 )
 
 # Bracketing versions, matching the ones the pairing reports measured on:
@@ -93,6 +98,11 @@ RC_131 = (13, 1, 1)
 
 def _dialect(version):
     return MariaDBDialect(version=version)
+
+
+def _entry(dialect, annotation):
+    """The typed entry MariaDB answers for one annotation."""
+    return dialect.suggest_column_types().table[annotation]
 
 
 def resolve(dialect, annotation, declared=None):
@@ -161,12 +171,14 @@ class TestCompleteness:
     def test_no_entry_is_none_on_a_modern_server(self):
         """``None`` is the last resort, and MariaDB is past arriving at one.
 
-        Every measurement below found a working pairing, so answering ``None``
+        Every measurement below found a working pairing, so a refused entry
         on 13.1 would read as "not filled in yet" rather than as a decision.
         """
         table = _dialect(RC_131).suggest_column_types().table
         for entry in COMMON_TYPES:
-            assert table[entry] is not None, entry
+            assert table[entry].value is not None, entry
+            assert table[entry].status is SuggestionAnswerStatus.SATISFIED, entry
+            assert table[entry].state is SuggestionValueState.VALUED, entry
 
     def test_every_answer_is_a_column_class(self):
         """The two allowed states, asserted together: a class, or a refusal.
@@ -178,21 +190,31 @@ class TestCompleteness:
         table = _dialect(PRE_JSON).suggest_column_types().table
         for entry in COMMON_TYPES:
             answer = table[entry]
-            assert answer is None or issubclass(answer, ColumnBase), entry
+            if answer.value is None:
+                assert answer.status is SuggestionAnswerStatus.REFUSED, entry
+                assert answer.state is SuggestionValueState.ABSENT, entry
+                assert answer.alternatives, entry
+                assert answer.reason, entry
+            else:
+                assert issubclass(answer.value, ColumnBase), entry
 
     def test_a_none_answer_is_deliberate_and_scoped(self):
         """The only refusal this backend makes, and where it is allowed to be.
 
-        A ``None`` anywhere else would be an unexamined hole: it must be
+        A refused entry anywhere else would be an unexamined hole: it must be
         ``dict`` (the entry the JSON gate refuses) and it must be reachable
         only on the below-10.2 side of that gate.
         """
         old = _dialect(PRE_JSON).suggest_column_types().table
-        refused = {e for e, answer in old.items() if answer is None}
+        refused = {
+            e for e, answer in old.items() if answer.status is SuggestionAnswerStatus.REFUSED
+        }
         assert refused == {dict}, f"unexpected refusals: {refused}"
 
         new = _dialect(RC_131).suggest_column_types().table
-        assert not [e for e, answer in new.items() if answer is None]
+        assert not [
+            e for e, answer in new.items() if answer.status is SuggestionAnswerStatus.REFUSED
+        ]
 
     def test_list_is_not_an_array_column(self):
         """MariaDB implements no array type, so ``ArrayColumn`` would be a false promise.
@@ -219,8 +241,8 @@ class TestCompleteness:
         """A per-version answer must not leak into the next dialect built."""
         dialect = _dialect(PRE_JSON)
         first = dialect.suggest_column_types().table
-        first[dict] = StringColumn
-        assert _dialect(RC_131).suggest_column_types().table[dict] is JSONColumn
+        first[dict] = ColumnTypeEntry.valued(StringColumn)
+        assert _dialect(RC_131).suggest_column_types().table[dict].value is JSONColumn
 
     @pytest.mark.parametrize("annotation, expected", _MARIADB_ANSWERS, ids=_ENTRY_IDS)
     def test_each_entry_answers_capability(self, annotation, expected):
@@ -257,18 +279,24 @@ class TestDictVersionGate:
 
     def test_dict_is_refused_below_the_json_gate(self):
         table = _dialect(PRE_JSON).suggest_column_types().table
-        assert table[dict] is None
+        assert table[dict].value is None
+        assert table[dict].status is SuggestionAnswerStatus.REFUSED
 
     def test_dict_is_json_column_from_the_gate_up(self):
         for version in (JSON_NO_TABLE, JSON_WITH_TABLE, LTS_114, RC_131):
             table = _dialect(version).suggest_column_types().table
-            assert table[dict] is JSONColumn, version
+            assert table[dict].value is JSONColumn, version
 
     def test_the_gate_is_the_boundary_the_json_mixin_uses(self):
         """Not a number written twice: the gate and the JSON mixin share one table."""
-        assert _dialect((10, 2, 2)).suggest_column_types().table[dict] is None
-        assert _dialect(MARIADB_VERSION_BOUNDARIES["JSON_FUNCTIONS"]) \
-            .suggest_column_types().table[dict] is JSONColumn
+        assert _dialect((10, 2, 2)).suggest_column_types().table[dict].value is None
+        assert (
+            _dialect(MARIADB_VERSION_BOUNDARIES["JSON_FUNCTIONS"])
+            .suggest_column_types()
+            .table[dict]
+            .value
+            is JSONColumn
+        )
 
     def test_the_gate_agrees_with_supports_json_type(self):
         """Two gates for one fact must not disagree.
@@ -279,7 +307,7 @@ class TestDictVersionGate:
         """
         for version in (PRE_JSON, JSON_WITH_TABLE, LTS_114, RC_131):
             dialect = _dialect(version)
-            assert (dialect.suggest_column_types().table[dict] is None) is (
+            assert (dialect.suggest_column_types().table[dict].value is None) is (
                 not dialect.supports_json_type()
             ), version
 
@@ -298,7 +326,7 @@ class TestDictVersionGate:
         """
         table = _dialect(PRE_JSON).suggest_column_types().table
         for annotation in (list, tuple, set, frozenset):
-            assert table[annotation] is JSONColumn, annotation
+            assert table[annotation].value is JSONColumn, annotation
 
     def test_a_none_answer_is_refused_by_the_escape_hatch(self):
         """The declaration is the only route past a refusal, and it wins.
@@ -307,8 +335,8 @@ class TestDictVersionGate:
         decision rather than a dead end: an author on an old server declares
         ``UseColumnType`` and gets the column they asked for.
         """
-        from rhosocial.activerecord.base.fields import UseColumnType
         from rhosocial.activerecord.backend.expression.column_types.column import Column
+        from rhosocial.activerecord.base.fields import UseColumnType
 
         resolved = resolve(_dialect(PRE_JSON), dict, UseColumnType(Column))
         assert resolved is Column
@@ -340,7 +368,7 @@ class TestUuidIsNotGatedOnStorage:
         substitutes = dialect.suggest_substitute_types().mapping
         assert ("uuid" in substitutes) is not native
         if not native:
-            assert substitutes["uuid"] is MariaDBBinaryType
+            assert substitutes["uuid"].value is MariaDBBinaryType
 
 
 def test_every_gate_the_mixin_reads_exists():

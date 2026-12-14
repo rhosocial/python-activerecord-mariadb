@@ -1,5 +1,5 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/suggestion/_change_plan_common.py
-"""Shared readers for MariaDB's four change-plan suggestion protocols.
+"""Shared readers for MariaDB's four change-point suggestion protocols.
 
 Core freezes a change point's old/new declarations with ``migration._freeze``:
 an expression becomes ``("params", ((field, value), ...))``, while a plain
@@ -14,13 +14,20 @@ rendered later by the dialect, in the usual expression -> formatter direction.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
-from typing import Any, Dict, Optional, Sequence
+from dataclasses import dataclass
+from typing import Any, Dict, Mapping, Optional, Sequence
 
 from ....expression.bases.bases import BaseExpression
 from ....expression.objects import SchemaObject, Table
 from ....expression.statements import AlterTableStatement, TableConstraint
-from ....suggestion.definitions import suggestion_property_reports
+from ....suggestion.definitions.change_plan import (
+    ChangePointFallback,
+    change_point_reports,
+)
+from ....suggestion.definitions.state import (
+    SuggestionAnswerStatus,
+    SuggestionValueState,
+)
 
 
 def params_of(value: Any) -> Optional[Dict[str, Any]]:
@@ -106,28 +113,96 @@ def one_statement(dialect: Any, table: Table, action: Any) -> AlterTableStatemen
     return AlterTableStatement(dialect, table, action)
 
 
-def refused(
-    point: Any,
-    *,
-    requested: Sequence[str],
-    reason: str,
-    alternatives: Sequence[str] = (),
-) -> Any:
-    """Return ``point`` with an explicit refusal and its evidence.
+def _fallbacks(
+    alternatives: Sequence[ChangePointFallback],
+) -> tuple:
+    """Coerce the fallback kinds and reject a bare string."""
+    result = tuple(
+        ChangePointFallback(item) if isinstance(item, str) else item for item in alternatives
+    )
+    for item in result:
+        if not isinstance(item, ChangePointFallback):
+            raise TypeError(f"alternatives must be ChangePointFallback members, got {item!r}")
+    return result
 
-    ``operations=False`` says the backend cannot address the change, while
-    ``reason`` says why and ``alternatives`` names the paths a caller still
-    has. ``property_reports`` records every requested point property as not
-    honoured: on an explicit refusal none of them produced an action, and each
-    entry carries the same reason so a report cannot be read as a silent hole.
+
+def _reports(request: Any, honoured: Sequence[Any], reasons: Optional[Mapping[Any, str]]):
+    return change_point_reports(request.requested, honoured, reasons)
+
+
+#: Why a requested property that did not decide the answer has no honoured report.
+UNUSED_PROPERTY_REASON = (
+    "the answer is decided from the other request facts; this one was not needed"
+)
+
+
+def _consumed_reports(request: Any, consumed: Optional[Sequence[Any]]):
+    """Split a request's properties into consumed and merely-requested ones."""
+    if consumed is None:
+        return request.requested, None
+    honoured = tuple(item for item in request.requested if item in consumed)
+    reasons = {item: UNUSED_PROPERTY_REASON for item in request.requested if item not in consumed}
+    return honoured, reasons
+
+
+def refused(
+    answer_class: Any,
+    request: Any,
+    *,
+    reason: str,
+    alternatives: Sequence[ChangePointFallback],
+    reasons: Optional[Mapping[Any, str]] = None,
+) -> Any:
+    """Build a family's typed refusal with its evidence.
+
+    ``reason`` explains the refusal; ``alternatives`` names the mechanisms a
+    caller still has, in the closed ``ChangePointFallback`` vocabulary. Every
+    requested property is reported as not honoured, each with a reason so a
+    report cannot be read as a silent hole.
     """
-    reports = suggestion_property_reports(requested, (), {name: reason for name in requested})
-    return replace(
-        point,
-        operations=False,
-        alternatives=tuple(alternatives),
+    report_reasons = (
+        dict(reasons) if reasons is not None else {item: reason for item in request.requested}
+    )
+    return answer_class(
+        status=SuggestionAnswerStatus.REFUSED,
+        state=SuggestionValueState.ABSENT,
+        alternatives=_fallbacks(alternatives),
         reason=reason,
-        property_reports=reports,
+        property_reports=_reports(request, (), report_reasons),
+    )
+
+
+def valued(
+    answer_class: Any,
+    request: Any,
+    operations: Sequence[Any],
+    *,
+    consumed: Optional[Sequence[Any]] = None,
+) -> Any:
+    """Build a family's satisfied answer that carries an operation chain."""
+    honoured, reasons = _consumed_reports(request, consumed)
+    return answer_class(
+        status=SuggestionAnswerStatus.SATISFIED,
+        state=SuggestionValueState.VALUED,
+        operations=tuple(operations),
+        property_reports=_reports(request, honoured, reasons),
+    )
+
+
+def absent(
+    answer_class: Any,
+    request: Any,
+    *,
+    reason: str = "",
+    consumed: Optional[Sequence[Any]] = None,
+) -> Any:
+    """Build a family's satisfied answer with no action to take."""
+    honoured, reasons = _consumed_reports(request, consumed)
+    return answer_class(
+        status=SuggestionAnswerStatus.SATISFIED,
+        state=SuggestionValueState.ABSENT,
+        reason=reason,
+        property_reports=_reports(request, honoured, reasons),
     )
 
 

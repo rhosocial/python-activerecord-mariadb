@@ -10,7 +10,12 @@ without a server: the expression layer builds the statement text.
 import pytest
 from rhosocial.activerecord.backend.expression.objects import Index, Table
 from rhosocial.activerecord.backend.expression.statements import CreateIndexStatement
-from rhosocial.activerecord.backend.suggestion.definitions import IndexTypeSuggestion
+from rhosocial.activerecord.backend.suggestion.definitions import (
+    IndexTypeSuggestion,
+    IndexTypeVerdict,
+    SuggestionAnswerStatus,
+    SuggestionValueState,
+)
 from rhosocial.activerecord.backend.suggestion.protocols import IndexTypeSuggestionSupport
 
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
@@ -21,34 +26,39 @@ def test_suggestion_lists_the_two_using_types(mariadb_dialect):
 
     assert isinstance(mariadb_dialect, IndexTypeSuggestionSupport)
     assert isinstance(suggestion, IndexTypeSuggestion)
-    assert suggestion.published is True
+    assert suggestion.status is SuggestionAnswerStatus.SATISFIED
     assert suggestion.types == ("BTREE", "HASH")
 
 
 @pytest.mark.parametrize(
     "name, verdict",
     [
-        ("BTREE", "listed"),
-        ("btree", "listed"),
-        ("HASH", "listed"),
-        ("hash", "listed"),
-        ("FULLTEXT", "unlisted"),
-        ("SPATIAL", "unlisted"),
-        ("RTREE", "unlisted"),
+        ("BTREE", IndexTypeVerdict.LISTED),
+        ("btree", IndexTypeVerdict.LISTED),
+        ("HASH", IndexTypeVerdict.LISTED),
+        ("hash", IndexTypeVerdict.LISTED),
+        ("FULLTEXT", IndexTypeVerdict.UNLISTED),
+        ("SPATIAL", IndexTypeVerdict.UNLISTED),
+        ("RTREE", IndexTypeVerdict.UNLISTED),
     ],
 )
 def test_verdicts_match_the_using_clause(name, verdict):
     suggestion = MariaDBDialect(version=(11, 4, 0)).suggest_index_types()
 
-    assert suggestion.listed(name) is (verdict == "listed")
-    assert suggestion.verdict(name) == verdict
+    assert suggestion.listed(name) is (verdict is IndexTypeVerdict.LISTED)
+    assert suggestion.verdict(name) is verdict
 
 
-def test_an_unpublished_set_is_not_an_empty_set():
-    """Core keeps "no set" distinct from "the member is absent"."""
-    suggestion = IndexTypeSuggestion(types=(), published=False)
+def test_an_empty_catalogue_is_absent_not_unpublished():
+    """No catalogue is a structural fact with a reason, not a third verdict word."""
+    suggestion = IndexTypeSuggestion(
+        SuggestionAnswerStatus.SATISFIED,
+        SuggestionValueState.ABSENT,
+        types=(),
+        reason="this dialect publishes no index types",
+    )
 
-    assert suggestion.verdict("BTREE") == "unpublished"
+    assert suggestion.verdict("BTREE") is IndexTypeVerdict.ABSENT
 
 
 @pytest.mark.parametrize("index_type", ["BTREE", "HASH"])

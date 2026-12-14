@@ -25,18 +25,35 @@ from typing import Any, List, Optional, Tuple
 from ....expression import Column
 from ....expression.objects import Index
 from ....expression.statements import AddIndexAction, DropIndexAction, IndexDefinition
-from ....suggestion import ChangePointFallback, TableIndexChangeSuggestion
+from ....suggestion.definitions.change_plan import (
+    ChangePointFallback,
+    ChangePointProperty,
+    TableIndexChangeRequest,
+    TableIndexChangeSuggestion,
+)
 from ._change_plan_common import (
+    absent,
     canonical,
     name_of,
     one_statement,
     params_of,
     refused,
     table_for,
+    valued,
 )
 
-#: The point properties this answer actually consumes.
-_REQUESTED = ("table_name", "old_index_declarations", "new_index_declarations")
+#: One immutable default: the request is frozen, so sharing it as a parameter
+#: default is safe and the signature stays free of a call.
+_DEFAULT_TABLE_INDEX_CHANGE_REQUEST = TableIndexChangeRequest()
+
+#: The request facts this answer decides from. The live index declarations are
+#: accepted by the request but do not change the diff, which reads the frozen
+#: index projections.
+_CONSUMED = (
+    ChangePointProperty.TABLE_NAME,
+    ChangePointProperty.OLD_INDEXES,
+    ChangePointProperty.NEW_INDEXES,
+)
 
 #: Why a dialect without ALTER TABLE index actions cannot answer.
 NO_INDEX_ACTIONS_REASON = (
@@ -130,10 +147,7 @@ def _drop_action(dialect: Any, value: Any) -> Optional[DropIndexAction]:
     params = params_of(value)
     if params is None:
         return None
-    if (
-        params.get("if_exists")
-        and not dialect.supports_index_if_exists()
-    ):
+    if params.get("if_exists") and not dialect.supports_index_if_exists():
         return None
     name = name_of(value)
     if not name:
@@ -153,35 +167,41 @@ class MariaDBTableIndexChangeSuggestionMixin:
     """Answer an index change with real ADD/DROP INDEX action chains."""
 
     def suggest_table_index_change(
-        self, point: TableIndexChangeSuggestion
+        self,
+        request: TableIndexChangeRequest = _DEFAULT_TABLE_INDEX_CHANGE_REQUEST,
     ) -> TableIndexChangeSuggestion:
         """Return one ALTER TABLE statement per dropped then added index."""
         if not self.supports_alter_table_index_actions():
             return refused(
-                point,
-                requested=_REQUESTED,
+                TableIndexChangeSuggestion,
+                request,
                 reason=NO_INDEX_ACTIONS_REASON,
                 alternatives=(ChangePointFallback.SEPARATE_STATEMENT,),
             )
-        table = table_for(self, point.table_name)
+        table = table_for(self, request.table_name)
         if table is None:
             return refused(
-                point,
-                requested=_REQUESTED,
+                TableIndexChangeSuggestion,
+                request,
                 reason=NO_TABLE_REASON,
                 alternatives=(ChangePointFallback.SUPPLY_FIELD,),
             )
-        dropped, added = _diff(tuple(point.old_indexes or ()), tuple(point.new_indexes or ()))
+        dropped, added = _diff(tuple(request.old_indexes or ()), tuple(request.new_indexes or ()))
         if not dropped and not added:
-            return TableIndexChangeSuggestion(operations=None)
+            return absent(
+                TableIndexChangeSuggestion,
+                request,
+                reason="the index set is unchanged",
+                consumed=_CONSUMED,
+            )
 
         operations = []
         for value in dropped:
             action = _drop_action(self, value)
             if action is None:
                 return refused(
-                    point,
-                    requested=_REQUESTED,
+                    TableIndexChangeSuggestion,
+                    request,
                     reason=UNSUPPORTED_INDEX_REASON,
                     alternatives=(
                         ChangePointFallback.MIGRATION,
@@ -193,8 +213,8 @@ class MariaDBTableIndexChangeSuggestionMixin:
             action = _add_action(self, value)
             if action is None:
                 return refused(
-                    point,
-                    requested=_REQUESTED,
+                    TableIndexChangeSuggestion,
+                    request,
                     reason=UNSUPPORTED_INDEX_REASON,
                     alternatives=(
                         ChangePointFallback.SEPARATE_STATEMENT,
@@ -202,7 +222,7 @@ class MariaDBTableIndexChangeSuggestionMixin:
                     ),
                 )
             operations.append(one_statement(self, table, action))
-        return TableIndexChangeSuggestion(operations=tuple(operations))
+        return valued(TableIndexChangeSuggestion, request, operations, consumed=_CONSUMED)
 
 
 __all__ = ["MariaDBTableIndexChangeSuggestionMixin"]

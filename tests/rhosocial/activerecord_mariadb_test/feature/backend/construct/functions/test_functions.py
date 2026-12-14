@@ -6,10 +6,11 @@ Tests suggest_functions() and the function factories.
 """
 
 import pytest
+from rhosocial.activerecord.backend.suggestion.definitions import FunctionSuggestion
+from rhosocial.activerecord.backend.suggestion.definitions.state import SuggestionValueState
 
 from rhosocial.activerecord.backend.impl.mariadb import functions
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
-from rhosocial.activerecord.backend.suggestion.definitions import FunctionSuggestion
 
 
 class TestFunctionsModule:
@@ -81,7 +82,7 @@ class TestSupportsFunctions:
         suggestion = dialect.suggest_functions()
         assert isinstance(suggestion, FunctionSuggestion)
         assert isinstance(suggestion.functions, frozenset)
-        assert suggestion.state == "actions"
+        assert suggestion.state is SuggestionValueState.VALUED
         assert len(suggestion.functions) > 0
 
     def test_suggest_functions_all_names_are_strings(self):
@@ -230,7 +231,7 @@ class TestFunctionFactories:
         """Test match_against factory returns expression object."""
         result = functions.match_against(dialect, "content", "search")
         assert result is not None
-        assert hasattr(result, '__class__')
+        assert hasattr(result, "__class__")
 
 
 class TestCharLengthSpelling:
@@ -248,9 +249,7 @@ class TestCharLengthSpelling:
             CharLengthFunction,
         )
 
-        sql, params = CharLengthFunction(
-            mariadb_dialect, Column(mariadb_dialect, "name")
-        ).to_sql()
+        sql, params = CharLengthFunction(mariadb_dialect, Column(mariadb_dialect, "name")).to_sql()
         assert sql == "CHAR_LENGTH(`name`)"
         assert params == ()
 

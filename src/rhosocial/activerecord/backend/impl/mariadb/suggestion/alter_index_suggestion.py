@@ -16,8 +16,11 @@ from ....expression.statements import (
     DropIndexAction,
 )
 from ....suggestion import (
+    AlterAddIndexRequest,
     AlterAddIndexSuggestion,
+    AlterDropIndexRequest,
     AlterDropIndexSuggestion,
+    AlterRenameIndexRequest,
     AlterRenameIndexSuggestion,
     AlterStep,
     AlterStepRole,
@@ -33,7 +36,7 @@ __all__ = ["MariaDBAlterIndexSuggestionMixin"]
 class MariaDBAlterIndexSuggestionMixin(_MariaDBAlterSuggestionBase):
     """Answer the three index ALTER operations for MariaDB."""
 
-    def suggest_alter_add_index(self, request) -> AlterAddIndexSuggestion:
+    def suggest_alter_add_index(self, request: AlterAddIndexRequest) -> AlterAddIndexSuggestion:
         """Add one index from its declaration."""
         table = self._table(request)
         if table is None:
@@ -70,7 +73,7 @@ class MariaDBAlterIndexSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_drop_index(self, request) -> AlterDropIndexSuggestion:
+    def suggest_alter_drop_index(self, request: AlterDropIndexRequest) -> AlterDropIndexSuggestion:
         """Drop one index by name, with ``IF EXISTS`` where asked."""
         table = self._table(request)
         if table is None:
@@ -97,7 +100,9 @@ class MariaDBAlterIndexSuggestionMixin(_MariaDBAlterSuggestionBase):
             ),
         )
 
-    def suggest_alter_rename_index(self, request) -> AlterRenameIndexSuggestion:
+    def suggest_alter_rename_index(
+        self, request: AlterRenameIndexRequest
+    ) -> AlterRenameIndexSuggestion:
         """Rename one index natively; the form exists from MariaDB 10.5.3."""
         table = self._table(request)
         if table is None:

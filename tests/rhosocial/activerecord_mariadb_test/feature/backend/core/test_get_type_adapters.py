@@ -51,6 +51,12 @@ class TestGetTypeAdapters:
         assert first is not second
 
     def test_data_adapter_suggestions_are_still_provided(self, backend):
+        from rhosocial.activerecord.backend.suggestion import SuggestionAnswerStatus
+
         suggestions = backend.suggest_data_adapters().table
         assert suggestions
-        assert all(isinstance(value, tuple) and len(value) == 2 for value in suggestions.values())
+        for entry in suggestions.values():
+            if entry.value is None:
+                assert entry.status is SuggestionAnswerStatus.REFUSED
+            else:
+                assert isinstance(entry.value, tuple) and len(entry.value) == 2

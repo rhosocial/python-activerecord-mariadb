@@ -21,8 +21,8 @@ from rhosocial.activerecord.backend.impl.mariadb.expression import (
 
 def _options_from_suggestions(dialect):
     """Build the MariaDB table options from the two suggestions, as a user would."""
-    engine = dialect.suggest_storage_engine()
-    encoding = dialect.suggest_text_encoding()
+    engine = dialect.suggest_storage_engine().selected
+    encoding = dialect.suggest_text_encoding().selected
     return MariaDBCreateTableOptions(
         dialect,
         engine=engine.engine,
@@ -34,8 +34,8 @@ def _options_from_suggestions(dialect):
 def test_suggested_values_pass_the_dialect_validators():
     """The suggestions already validate; re-validate to pin the round trip."""
     dialect = MariaDBDialect(version=(10, 6, 0))
-    engine = dialect.suggest_storage_engine()
-    encoding = dialect.suggest_text_encoding()
+    engine = dialect.suggest_storage_engine().selected
+    encoding = dialect.suggest_text_encoding().selected
 
     assert dialect.validate_storage_engine_name(engine.engine) == engine.engine
     assert dialect.validate_charset_name(encoding.charset) == encoding.charset
@@ -46,8 +46,8 @@ def test_suggested_values_populate_the_typed_options():
     dialect = MariaDBDialect(version=(10, 6, 0))
     options = _options_from_suggestions(dialect)
 
-    assert options.engine == dialect.suggest_storage_engine().engine == "InnoDB"
-    assert options.charset == dialect.suggest_text_encoding().charset == "utf8mb4"
+    assert options.engine == dialect.suggest_storage_engine().selected.engine == "InnoDB"
+    assert options.charset == dialect.suggest_text_encoding().selected.charset == "utf8mb4"
     assert options.collate == "utf8mb4_general_ci"
 
 

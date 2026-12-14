@@ -1,7 +1,25 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/suggestion/text_encoding_suggestion.py
 """MariaDB's text-encoding suggestion."""
 
-from rhosocial.activerecord.backend.suggestion.definitions import TextEncodingSuggestion
+from __future__ import annotations
+
+from rhosocial.activerecord.backend.suggestion.definitions.property import (
+    suggestion_property_reports,
+)
+from rhosocial.activerecord.backend.suggestion.definitions.state import (
+    SuggestionAnswerStatus,
+    SuggestionValueState,
+)
+from rhosocial.activerecord.backend.suggestion.definitions.table_options import (
+    TextEncodingProfile,
+    TextEncodingProperty,
+    TextEncodingRequest,
+    TextEncodingSuggestion,
+)
+
+#: One immutable default: the request is frozen, so sharing it as a parameter
+#: default is safe and the signature stays free of a call.
+_DEFAULT_TEXT_ENCODING_REQUEST = TextEncodingRequest()
 
 
 class MariaDBTextEncodingSuggestionMixin:
@@ -23,13 +41,47 @@ class MariaDBTextEncodingSuggestionMixin:
     ``SQLDialectBase`` and swallow ``super().__init__()``.
     """
 
-    def suggest_text_encoding(self) -> TextEncodingSuggestion:
+    def suggest_text_encoding(
+        self, request: TextEncodingRequest = _DEFAULT_TEXT_ENCODING_REQUEST
+    ) -> TextEncodingSuggestion:
         """Return the charset/collation MariaDB recommends."""
-        return TextEncodingSuggestion(
+        profile = TextEncodingProfile(
             charset=self.validate_charset_name("utf8mb4"),
             collation=self.validate_collation_by_name("utf8mb4_general_ci"),
-            reason=(
-                "utf8mb4 stores all Unicode including 4-byte characters; "
-                "utf8mb4_general_ci is MariaDB's default collation for it."
+            supplementary_planes=True,
+        )
+        if request.requires_supplementary_planes and not profile.supplementary_planes:
+            # No charset this dialect recommends can carry the request, so
+            # there is nothing to refuse *towards*: an absent answer with the
+            # reason is honest, while a refusal would need an alternative that
+            # does not exist.
+            return TextEncodingSuggestion(
+                status=SuggestionAnswerStatus.SATISFIED,
+                state=SuggestionValueState.ABSENT,
+                reason="this dialect has no charset that stores supplementary planes",
+                property_reports=suggestion_property_reports(
+                    [property_.value for property_ in request.requested], []
+                ),
+            )
+        honoured = []
+        for property_ in request.requested:
+            if property_ is TextEncodingProperty.CHARSET:
+                honoured.append(property_.value)
+            elif property_ is TextEncodingProperty.COLLATION and profile.collation is not None:
+                honoured.append(property_.value)
+            elif (
+                property_ is TextEncodingProperty.SUPPLEMENTARY_PLANES
+                and profile.supplementary_planes
+            ):
+                honoured.append(property_.value)
+        return TextEncodingSuggestion(
+            status=SuggestionAnswerStatus.SATISFIED,
+            state=SuggestionValueState.VALUED,
+            selected=profile,
+            property_reports=suggestion_property_reports(
+                [property_.value for property_ in request.requested], honoured
             ),
         )
+
+
+__all__ = ["MariaDBTextEncodingSuggestionMixin"]
