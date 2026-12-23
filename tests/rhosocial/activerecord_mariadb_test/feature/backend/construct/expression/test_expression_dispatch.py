@@ -10,14 +10,15 @@ alignment is no longer the dialect's to answer.
 These tests state the consequence directly:
 
 * no expression class in this backend overrides the rendering entry point;
-* a class built with ``dialect=None`` renders through ``to_sql(dialect)``,
-  which was impossible while the class rendered itself.
+* a class built with ``dialect=None`` renders under a render-time dialect
+  binding, which was impossible while the class rendered itself.
 """
 
 import inspect
 
 import pytest
 
+from rhosocial.activerecord.backend.expression.bases.bases import RenderDialect
 from rhosocial.activerecord.backend.expression.objects import Function
 from rhosocial.activerecord.backend.expression.sources.query_sources import (
     JSONTableColumn as CoreJSONTableColumn,
@@ -69,7 +70,7 @@ def _dialect() -> MariaDBDialect:
     ],
 )
 def test_an_unbound_node_renders_through_the_dialect_argument(factory, format_method):
-    """``to_sql(dialect)`` renders a node built without one, identically.
+    """A node built without a dialect renders under a render-time binding.
 
     The bound form is the reference: it renders the same node through the
     dialect it was constructed with. The unbound form must produce the same
@@ -85,11 +86,12 @@ def test_an_unbound_node_renders_through_the_dialect_argument(factory, format_me
     assert hasattr(dialect, format_method), (
         f"{type(unbound).__name__} names {format_method}, which the dialect " f"does not provide"
     )
-    assert unbound.to_sql(dialect) == bound.to_sql()
+    with RenderDialect(dialect):
+        assert unbound.to_sql() == bound.to_sql()
 
 
 def test_an_unbound_node_still_refuses_to_render_without_a_dialect():
-    """The argument is the only thing ``to_sql(dialect)`` adds; none means no render."""
+    """A render-time binding is the only thing that lets an unbound node render."""
     expr = MariaDBFlushStatement(None, [FlushOption.TABLES])
 
     with pytest.raises(ValueError) as caught:
