@@ -46,11 +46,14 @@ hot query, is the usual signal to revisit an index (see
 
 ## Index usage analysis
 
-`MariaDBExplainResult.analyze_index_usage()` classifies the plan as
-`"full_scan"`, `"index_with_lookup"`, `"covering_index"`, or `"unknown"`, with
-the convenience properties `is_full_scan`, `is_index_used`, and
-`is_covering_index`. Each row can also be classified on its own with
-`MariaDBExplainResult.analyze_row_index_usage(row)`.
+`MariaDBExplainResult.analyze_index_usage()` classifies the plan as a member of
+the shared `IndexUsage` enum — `IndexUsage.FULL_SCAN`,
+`IndexUsage.INDEX_WITH_LOOKUP`, `IndexUsage.COVERING_INDEX`, or
+`IndexUsage.UNKNOWN` — with the convenience properties `is_full_scan`,
+`is_index_used`, and `is_covering_index`. Each row can also be classified on its
+own with `MariaDBExplainResult.analyze_row_index_usage(row)`. The enum inherits
+from `str`, so the historical literals (`"full_scan"` etc.) still compare equal
+and `print(usage)` prints the lowercase word.
 
 `Extra` is split on `;` into trimmed, case-insensitive tokens and matched
 exactly, never as substrings:

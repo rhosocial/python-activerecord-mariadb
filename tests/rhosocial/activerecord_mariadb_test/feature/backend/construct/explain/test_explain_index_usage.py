@@ -8,6 +8,7 @@ EXPLAIN Extra token spelling and multi-row aggregation rule can be pinned.
 import pytest
 
 from rhosocial.activerecord.backend.impl.mariadb.explain import (
+    IndexUsage,
     MariaDBExplainResult,
     MariaDBExplainRow,
 )
@@ -245,3 +246,23 @@ class TestMultiRowAggregation:
         assert full_scan.is_full_scan is True
         assert full_scan.is_index_used is False
         assert full_scan.is_covering_index is False
+
+
+class TestSharedIndexUsageVocabulary:
+    """The verdicts are members of the shared cross-backend enum."""
+
+    def test_row_classifier_returns_an_enum_member(self):
+        row = MariaDBExplainRow(type="index", key="PRIMARY", extra=None)
+        assert (
+            MariaDBExplainResult.analyze_row_index_usage(row)
+            is IndexUsage.COVERING_INDEX
+        )
+
+    def test_aggregated_result_returns_an_enum_member(self):
+        result = _result(MariaDBExplainRow(type="ALL", key=None))
+        assert result.analyze_index_usage() is IndexUsage.FULL_SCAN
+        assert isinstance(result.analyze_index_usage(), IndexUsage)
+
+    def test_covering_index_speaks_the_legacy_string(self):
+        assert IndexUsage.COVERING_INDEX == "covering_index"
+        assert str(IndexUsage.COVERING_INDEX) == "covering_index"

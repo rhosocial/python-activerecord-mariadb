@@ -15,16 +15,7 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 from rhosocial.activerecord.backend.explain.types import BaseExplainResult
-
-try:
-    from typing import Literal
-except ImportError:  # Python 3.8
-    from typing_extensions import Literal  # type: ignore[assignment]
-
-# ---------------------------------------------------------------------------
-# Index-usage label (mirrors SQLite's IndexUsage for API consistency)
-# ---------------------------------------------------------------------------
-IndexUsage = Literal["full_scan", "index_with_lookup", "covering_index", "unknown"]
+from rhosocial.activerecord.backend.explain.usage import IndexUsage
 
 
 class MariaDBExplainRow(BaseModel):
@@ -64,8 +55,9 @@ class MariaDBExplainRow(BaseModel):
 class MariaDBExplainResult(BaseExplainResult):
     """MariaDB EXPLAIN result (default tabular format).
 
-    Contains index-usage analysis helpers that mirror the SQLite equivalents
-    for a consistent cross-backend API.
+    Contains index-usage analysis helpers that share the SQLite vocabulary
+    (:class:`~rhosocial.activerecord.backend.explain.usage.IndexUsage`) for a
+    consistent cross-backend API.
     """
 
     rows: List[MariaDBExplainRow] = Field(default_factory=list)
@@ -80,8 +72,8 @@ class MariaDBExplainResult(BaseExplainResult):
 
         Rules (``type`` and ``key`` are compared case-insensitively):
 
-        * missing or blank ``type`` → ``"unknown"``
-        * ``type == "ALL"`` → ``"full_scan"``
+        * missing or blank ``type`` → ``IndexUsage.UNKNOWN``
+        * ``type == "ALL"`` → ``IndexUsage.FULL_SCAN``
         * ``extra`` is split on ``;`` into trimmed, case-insensitive tokens:
           ``Using index`` and ``Using index for group-by`` are covering
           tokens.  ``Using index for group-by`` is a loose index scan that
@@ -102,19 +94,20 @@ class MariaDBExplainResult(BaseExplainResult):
           index, which contains all table columns.  Non-InnoDB tables are
           not clustered and can still need a row lookup with this access
           type.
-        * otherwise a row without a chosen ``key`` → ``"full_scan"`` and a
-          row with a ``key`` → ``"index_with_lookup"``.
+        * otherwise a row without a chosen ``key`` → ``IndexUsage.FULL_SCAN``
+          and a row with a ``key`` → ``IndexUsage.INDEX_WITH_LOOKUP``.
 
-        Returns one of: ``"full_scan"``, ``"index_with_lookup"``,
-        ``"covering_index"``, or ``"unknown"``.
+        Returns the shared :class:`IndexUsage` member that matches:
+        ``IndexUsage.FULL_SCAN``, ``IndexUsage.INDEX_WITH_LOOKUP``,
+        ``IndexUsage.COVERING_INDEX``, or ``IndexUsage.UNKNOWN``.
         """
         if row.type is None or not row.type.strip():
-            return "unknown"
+            return IndexUsage.UNKNOWN
 
         access_type = row.type.strip().upper()
 
         if access_type == "ALL":
-            return "full_scan"
+            return IndexUsage.FULL_SCAN
 
         extra_tokens = {
             token.strip().lower()
@@ -135,17 +128,17 @@ class MariaDBExplainResult(BaseExplainResult):
         key = row.key.strip() if row.key else None
 
         if has_covering_token and (key or is_index_merge):
-            return "covering_index"
+            return IndexUsage.COVERING_INDEX
 
         if not key:
             if is_index_merge:
-                return "index_with_lookup"
-            return "full_scan"
+                return IndexUsage.INDEX_WITH_LOOKUP
+            return IndexUsage.FULL_SCAN
 
         if access_type == "INDEX" and key.upper() == "PRIMARY":
-            return "covering_index"
+            return IndexUsage.COVERING_INDEX
 
-        return "index_with_lookup"
+        return IndexUsage.INDEX_WITH_LOOKUP
 
     def analyze_index_usage(self) -> IndexUsage:
         """Analyse index usage from the tabular EXPLAIN output.
@@ -155,47 +148,49 @@ class MariaDBExplainResult(BaseExplainResult):
         Joins and subqueries produce multiple rows, so the result is
         aggregated deterministically over all meaningful rows:
 
-        * no meaningful rows → ``"unknown"``
-        * any row is a full table scan → ``"full_scan"``
-        * else any row needs a table lookup → ``"index_with_lookup"``
+        * no meaningful rows → ``IndexUsage.UNKNOWN``
+        * any row is a full table scan → ``IndexUsage.FULL_SCAN``
+        * else any row needs a table lookup → ``IndexUsage.INDEX_WITH_LOOKUP``
         * else every meaningful row is covered by an index →
-          ``"covering_index"``
+          ``IndexUsage.COVERING_INDEX``
 
-        The aggregation is worst-case-first: ``"full_scan"`` describes the
-        plan when any joined table is fully scanned, and ``"covering_index"``
-        requires every meaningful row to be covered.
+        The aggregation is worst-case-first: ``IndexUsage.FULL_SCAN``
+        describes the plan when any joined table is fully scanned, and
+        ``IndexUsage.COVERING_INDEX`` requires every meaningful row to be
+        covered.
 
-        Returns one of: ``"full_scan"``, ``"index_with_lookup"``,
-        ``"covering_index"``, or ``"unknown"``.
+        Returns the shared :class:`IndexUsage` member that matches:
+        ``IndexUsage.FULL_SCAN``, ``IndexUsage.INDEX_WITH_LOOKUP``,
+        ``IndexUsage.COVERING_INDEX``, or ``IndexUsage.UNKNOWN``.
         """
         usages = {
             self.analyze_row_index_usage(row)
             for row in self.rows
         }
-        usages.discard("unknown")
+        usages.discard(IndexUsage.UNKNOWN)
 
         if not usages:
-            return "unknown"
-        if "full_scan" in usages:
-            return "full_scan"
-        if "index_with_lookup" in usages:
-            return "index_with_lookup"
-        return "covering_index"
+            return IndexUsage.UNKNOWN
+        if IndexUsage.FULL_SCAN in usages:
+            return IndexUsage.FULL_SCAN
+        if IndexUsage.INDEX_WITH_LOOKUP in usages:
+            return IndexUsage.INDEX_WITH_LOOKUP
+        return IndexUsage.COVERING_INDEX
 
     @property
     def is_full_scan(self) -> bool:
         """``True`` when any meaningful row is a full table scan."""
-        return self.analyze_index_usage() == "full_scan"
+        return self.analyze_index_usage().is_full_scan
 
     @property
     def is_index_used(self) -> bool:
         """``True`` when the plan uses an index without any full scan."""
-        return self.analyze_index_usage() in ("index_with_lookup", "covering_index")
+        return self.analyze_index_usage().is_index_used
 
     @property
     def is_covering_index(self) -> bool:
         """``True`` when every meaningful row is covered by an index."""
-        return self.analyze_index_usage() == "covering_index"
+        return self.analyze_index_usage().is_covering_index
 
 
 class MariaDBExplainJsonResult(BaseExplainResult):
