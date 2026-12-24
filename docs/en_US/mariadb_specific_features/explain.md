@@ -44,6 +44,42 @@ A `type` of `ALL` on a large table, or `Using filesort` / `Using temporary` on a
 hot query, is the usual signal to revisit an index (see
 [Indexing](indexing.md)).
 
+## Index usage analysis
+
+`MariaDBExplainResult.analyze_index_usage()` classifies the plan as
+`"full_scan"`, `"index_with_lookup"`, `"covering_index"`, or `"unknown"`, with
+the convenience properties `is_full_scan`, `is_index_used`, and
+`is_covering_index`. Each row can also be classified on its own with
+`MariaDBExplainResult.analyze_row_index_usage(row)`.
+
+`Extra` is split on `;` into trimmed, case-insensitive tokens and matched
+exactly, never as substrings:
+
+| Condition | Row result |
+|-----------|------------|
+| `type` is missing or blank | `"unknown"` |
+| `type == "ALL"` | `"full_scan"` |
+| `type == "index_merge"` (normally `key` is `NULL`; Extra has `Using union(...)`, `Using intersect(...)`, or `Using sort_union(...)`) | `"index_with_lookup"` unless a covering token is present |
+| `key` is `None` (non-`ALL`, non-`index_merge`) | `"full_scan"` |
+| Extra has exact token `Using index` or `Using index for group-by` (and `key` is set) | `"covering_index"` |
+| `type == "index"` and `key == "PRIMARY"` (InnoDB user-defined clustered index, even without `Using index`) | `"covering_index"` |
+| `key` is set, no covering condition above | `"index_with_lookup"` |
+
+`Using index for group-by` is a loose index scan that retrieves all columns of a
+`GROUP BY` or `DISTINCT` query without extra table disk access, so it counts as
+covering. `Using index condition` (Index Condition Pushdown) and `Using index
+for skip scan` still read full rows and are lookups unless a covering token is
+also present. `Using where`, `Using filesort`, `Using temporary`, and `Using MRR`
+do not change covering-ness. The `type == "index"` + `key == "PRIMARY"` rule
+assumes InnoDB, MariaDB's default storage engine, where `PRIMARY` is the
+clustered index; non-InnoDB engines may still need a row lookup there.
+
+Joins and subqueries produce multiple rows; aggregation over rows that carry a
+`type` is deterministic and worst-case-first: no meaningful rows → `"unknown"`;
+any row `"full_scan"` → `"full_scan"`; else any row `"index_with_lookup"` →
+`"index_with_lookup"`; else every meaningful row is covered →
+`"covering_index"`.
+
 ## FORMAT=JSON and ANALYZE
 
 `EXPLAIN FORMAT=JSON` is available from MariaDB 10.6 (gate

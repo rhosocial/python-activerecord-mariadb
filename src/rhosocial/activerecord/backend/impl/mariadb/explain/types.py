@@ -74,56 +74,127 @@ class MariaDBExplainResult(BaseExplainResult):
     # Index-usage analysis
     # ------------------------------------------------------------------
 
-    def analyze_index_usage(self) -> IndexUsage:
-        """Analyse index usage from the tabular EXPLAIN output.
+    @staticmethod
+    def analyze_row_index_usage(row: MariaDBExplainRow) -> IndexUsage:
+        """Classify the index usage of one EXPLAIN row.
 
-        Heuristic (applied to the first data row with a ``type`` value):
+        Rules (``type`` and ``key`` are compared case-insensitively):
 
-        * ``type == "ALL"`` → full_scan
-        * ``key IS NULL`` (and type is not "ALL") → full_scan
-          (e.g. possible_keys present but optimizer chose none)
-        * ``extra`` contains ``"Using index"`` and key is set → covering_index
-        * ``key IS NOT NULL`` and type not "ALL" → index_with_lookup
+        * missing or blank ``type`` → ``"unknown"``
+        * ``type == "ALL"`` → ``"full_scan"``
+        * ``extra`` is split on ``;`` into trimmed, case-insensitive tokens:
+          ``Using index`` and ``Using index for group-by`` are covering
+          tokens.  ``Using index for group-by`` is a loose index scan that
+          retrieves all columns of a ``GROUP BY`` or ``DISTINCT`` query
+          without extra table disk access, so it counts as covering.
+          ``Using index condition`` (Index Condition Pushdown, still reads
+          full rows) and ``Using index for skip scan`` are lookups unless a
+          covering token is also present.  ``Using where``, ``Using
+          filesort``, ``Using temporary`` and ``Using MRR`` do not affect
+          coverage.
+        * ``type == "index_merge"`` normally reports ``key`` as ``NULL``; it
+          is an index access (``Using union(...)``, ``Using intersect(...)``,
+          ``Using sort_union(...)``) and is a lookup unless a covering token
+          is present.
+        * for InnoDB tables (MariaDB's default storage engine), ``type ==
+          "index"`` with ``key == "PRIMARY"`` is covering even when ``Using
+          index`` is absent: a user-defined primary key is the clustered
+          index, which contains all table columns.  Non-InnoDB tables are
+          not clustered and can still need a row lookup with this access
+          type.
+        * otherwise a row without a chosen ``key`` → ``"full_scan"`` and a
+          row with a ``key`` → ``"index_with_lookup"``.
 
         Returns one of: ``"full_scan"``, ``"index_with_lookup"``,
         ``"covering_index"``, or ``"unknown"``.
         """
-        if not self.rows:
+        if row.type is None or not row.type.strip():
             return "unknown"
 
-        for row in self.rows:
-            if row.type is None:
-                continue
+        access_type = row.type.strip().upper()
 
-            access_type = row.type.upper()
+        if access_type == "ALL":
+            return "full_scan"
 
-            if access_type == "ALL":
-                return "full_scan"
+        extra_tokens = {
+            token.strip().lower()
+            for token in (row.extra or "").split(";")
+            if token.strip()
+        }
+        covering_tokens = {"using index", "using index for group-by"}
+        has_covering_token = bool(extra_tokens & covering_tokens)
 
-            if not row.key:
-                return "full_scan"
+        index_merge_prefixes = ("using union", "using intersect", "using sort_union")
+        has_index_merge_token = any(
+            token == prefix or token.startswith(prefix + "(")
+            for token in extra_tokens
+            for prefix in index_merge_prefixes
+        )
+        is_index_merge = access_type == "INDEX_MERGE" or has_index_merge_token
 
-            extra = (row.extra or "").upper()
-            if "USING INDEX" in extra:
-                return "covering_index"
+        key = row.key.strip() if row.key else None
 
+        if has_covering_token and (key or is_index_merge):
+            return "covering_index"
+
+        if not key:
+            if is_index_merge:
+                return "index_with_lookup"
+            return "full_scan"
+
+        if access_type == "INDEX" and key.upper() == "PRIMARY":
+            return "covering_index"
+
+        return "index_with_lookup"
+
+    def analyze_index_usage(self) -> IndexUsage:
+        """Analyse index usage from the tabular EXPLAIN output.
+
+        Each row carrying a ``type`` is classified independently with
+        :meth:`analyze_row_index_usage`; rows without a ``type`` are ignored.
+        Joins and subqueries produce multiple rows, so the result is
+        aggregated deterministically over all meaningful rows:
+
+        * no meaningful rows → ``"unknown"``
+        * any row is a full table scan → ``"full_scan"``
+        * else any row needs a table lookup → ``"index_with_lookup"``
+        * else every meaningful row is covered by an index →
+          ``"covering_index"``
+
+        The aggregation is worst-case-first: ``"full_scan"`` describes the
+        plan when any joined table is fully scanned, and ``"covering_index"``
+        requires every meaningful row to be covered.
+
+        Returns one of: ``"full_scan"``, ``"index_with_lookup"``,
+        ``"covering_index"``, or ``"unknown"``.
+        """
+        usages = {
+            self.analyze_row_index_usage(row)
+            for row in self.rows
+        }
+        usages.discard("unknown")
+
+        if not usages:
+            return "unknown"
+        if "full_scan" in usages:
+            return "full_scan"
+        if "index_with_lookup" in usages:
             return "index_with_lookup"
-
-        return "unknown"
+        return "covering_index"
 
     @property
     def is_full_scan(self) -> bool:
-        """``True`` when no index is used (full table scan)."""
+        """``True`` when any meaningful row is a full table scan."""
         return self.analyze_index_usage() == "full_scan"
 
     @property
     def is_index_used(self) -> bool:
-        """``True`` when any index is used."""
+        """``True`` when the plan uses an index without any full scan."""
         return self.analyze_index_usage() in ("index_with_lookup", "covering_index")
 
     @property
     def is_covering_index(self) -> bool:
-        """``True`` when a covering index eliminates table access."""
+        """``True`` when every meaningful row is covered by an index."""
         return self.analyze_index_usage() == "covering_index"
 
 
