@@ -300,6 +300,10 @@ class TestProtocolConformance:
 # satisfies one by accident, the negative test fails and forces a conscious
 # decision (move to MYSQL_PROTOCOLS or revert).
 MARIADB_NOT_IMPLEMENTED = [
+    # The core node's ``INSERT OR IGNORE`` spelling is not what this backend
+    # renders: MariaDB spells the same intent with its own derived node's
+    # flags, and the core node refuses the modifier.
+    dialect_protocols.InsertOrClauseSupport,
     # --- Backend-specific protocols with a member nothing implements ---
     # These three were listed as supported only because they were bases of
     # MariaDBDialect: inheriting a runtime-checkable Protocol copies its
