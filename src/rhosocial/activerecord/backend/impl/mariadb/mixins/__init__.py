@@ -14,6 +14,7 @@ Mixin Organization:
 - dml.py: DML operations (INSERT IGNORE, REPLACE, LOAD DATA)
 - spatial.py: Spatial data types and functions
 - locking.py: Row-level locking (FOR UPDATE, LOCK IN SHARE MODE, SKIP LOCKED)
+- index_hint.py: Old-style index hints after a table reference
 - trigger.py: Trigger DDL with INSTEAD OF support (MariaDB 10.4+)
 - json.py: JSON functions and arrow operators
 - set_type.py: SET type support
@@ -56,6 +57,7 @@ from .system_versioning import MariaDBSystemVersioningMixin
 from .dml import MariaDBDMLOperationMixin
 from .spatial import MariaDBSpatialMixin
 from .locking import MariaDBLockingMixin
+from .index_hint import MariaDBIndexHintMixin
 from .trigger import MariaDBTriggerMixin
 from .json import MariaDBJSONMixin
 from .fulltext_search import MariaDBFullTextSearchMixin
@@ -121,6 +123,7 @@ __all__ = [
     'MariaDBDMLOperationMixin',
     'MariaDBSpatialMixin',
     'MariaDBLockingMixin',
+    'MariaDBIndexHintMixin',
     'MariaDBTriggerMixin',
     'MariaDBJSONMixin',
     'MariaDBFullTextSearchMixin',

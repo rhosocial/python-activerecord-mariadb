@@ -9,7 +9,7 @@ functions, MATCH...AGAINST expressions, and row-level locking expressions.
 Directory structure (canonical top-level names):
 - functions/      - JSON, MATCH...AGAINST and spatial function expressions
 - objects/        - schema-object expression nodes
-- sources/        - JSON_TABLE query source
+- sources/        - JSON_TABLE query source and old-style index hints
 - statements/     - DDL/DML/LOAD DATA/SHOW/routine/admin statements
 - types/          - MariaDB data types
 - predicates/     - MATCH...AGAINST predicate vocabulary
@@ -37,6 +37,10 @@ from .predicates import MatchAgainstMode
 from .sources import (
     MariaDBJSONTableExpression,
     JSONTableColumn,
+    MariaDBIndexHint,
+    MariaDBIndexHintAction,
+    MariaDBIndexHintScope,
+    MariaDBIndexHintedRelationRef,
     NestedPath,
 )
 
@@ -153,6 +157,10 @@ __all__ = [
     "LoadDataOptions",
     "MariaDBJSONTableExpression",
     "JSONTableColumn",
+    "MariaDBIndexHint",
+    "MariaDBIndexHintAction",
+    "MariaDBIndexHintScope",
+    "MariaDBIndexHintedRelationRef",
     "NestedPath",
     "MariaDBJSONExtractExpression",
     "MariaDBJSONObjectExpression",

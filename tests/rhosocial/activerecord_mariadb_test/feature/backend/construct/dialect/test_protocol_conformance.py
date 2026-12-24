@@ -240,6 +240,7 @@ MYSQL_PROTOCOLS = [
     mysql_protocols.MariaDBFullTextSearchSupport,
     mysql_protocols.MariaDBJSONFunctionSupport,
     mysql_protocols.MariaDBLockingSupport,
+    mysql_protocols.MariaDBIndexHintSupport,
     mysql_protocols.MariaDBMaintenanceSupport,
     mysql_protocols.MariaDBModifyColumnSupport,
     mysql_protocols.MariaDBPartitionSupport,
@@ -607,6 +608,7 @@ class TestMySQLExpressionDialectSeparation:
         ("MariaDBSTWithinExpression", "format_st_within_expression"),
         ("MariaDBSTContainsExpression", "format_st_contains_expression"),
         ("MariaDBMatchAgainstExpression", "format_match_against_expression"),
+        ("MariaDBIndexHintedRelationRef", "format_mariadb_index_hinted_relation"),
     ]
 
     @pytest.mark.parametrize("expr_name,format_method", EXPRESSION_DIALECT_PAIRS)
@@ -650,6 +652,7 @@ MYSQL_PROTOCOL_MIXIN_PAIRS = [
     (mysql_protocols.MariaDBSpatialSupport, mysql_mixins.MariaDBSpatialMixin),
     (mysql_protocols.MariaDBFullTextSearchSupport, mysql_mixins.MariaDBFullTextSearchMixin),
     (mysql_protocols.MariaDBLockingSupport, mysql_mixins.MariaDBLockingMixin),
+    (mysql_protocols.MariaDBIndexHintSupport, mysql_mixins.MariaDBIndexHintMixin),
     (mysql_protocols.MariaDBModifyColumnSupport, mysql_mixins.MariaDBModifyColumnMixin),
     (mysql_protocols.MariaDBSequenceSupport, mysql_mixins.MariaDBSequenceMixin),
 ]

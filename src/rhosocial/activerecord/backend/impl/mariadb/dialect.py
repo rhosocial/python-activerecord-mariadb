@@ -159,6 +159,7 @@ from .mixins import (
     MariaDBNamespaceMixin,
     MariaDBColumnTypeMixin,
     MariaDBLiteralValueMixin,
+    MariaDBIndexHintMixin,
 )
 # Import MariaDB-specific backend suggestions (separate namespace: no core
 # mixin may shadow these answers; their base positions are unchanged).
@@ -341,6 +342,10 @@ class MariaDBDialect(
     # inheritance, so the one that answers for MariaDB has to come first.
     MariaDBNamespaceMixin,
     NamespaceMixin,
+    # Old-style index hints are appended after the alias, so this mixin's
+    # super() call must resolve to RelationSourceMixin's format_named_relation:
+    # it is placed immediately before the mixin it extends.
+    MariaDBIndexHintMixin,
     RelationSourceMixin,
     MariaDBIntrospectionMixin,
     MariaDBStatusDialectMixin,

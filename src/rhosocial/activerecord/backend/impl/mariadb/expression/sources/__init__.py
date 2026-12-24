@@ -14,6 +14,10 @@ _EXPORTS = {
     'BaseExpression': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.json_table',
     'JSONTableColumn': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.json_table',
     'List': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.json_table',
+    'MariaDBIndexHint': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.index_hint',
+    'MariaDBIndexHintAction': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.index_hint',
+    'MariaDBIndexHintScope': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.index_hint',
+    'MariaDBIndexHintedRelationRef': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.index_hint',
     'MariaDBJSONTableExpression': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.json_table',
     'NestedPath': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.json_table',
     'Optional': 'rhosocial.activerecord.backend.impl.mariadb.expression.sources.json_table',
@@ -25,6 +29,10 @@ _EXPORTS = {
 __all__ = [
     'JSONTableColumn',
     'MariaDBJSONTableExpression',
+    'MariaDBIndexHint',
+    'MariaDBIndexHintAction',
+    'MariaDBIndexHintScope',
+    'MariaDBIndexHintedRelationRef',
     'NestedPath',
 ]
 

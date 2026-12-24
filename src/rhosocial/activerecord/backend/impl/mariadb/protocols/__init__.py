@@ -20,6 +20,7 @@ Protocol Organization:
 - spatial.py: Spatial data types and functions
 - fulltext_search.py: Full-text search support
 - locking.py: Row-level locking (FOR UPDATE, LOCK IN SHARE MODE, SKIP LOCKED)
+- index_hint.py: Old-style index hints on a table reference
 - ddl_column.py: MODIFY/CHANGE COLUMN support
 - sequence.py: SEQUENCE storage engine support (MariaDB 10.3+)
 - returning.py: RETURNING clause support (MariaDB 10.5+)
@@ -38,6 +39,7 @@ from .dml import MariaDBDMLOperationSupport
 from .fulltext_search import MariaDBFullTextSearchSupport
 from .json import MariaDBJSONFunctionSupport
 from .locking import MariaDBLockingSupport
+from .index_hint import MariaDBIndexHintSupport
 from .ddl_column import MariaDBModifyColumnSupport
 from .partition import MariaDBPartitionSupport
 from .returning import MariaDBReturningSupport
@@ -67,6 +69,7 @@ __all__ = [
     'MariaDBSpatialSupport',
     'MariaDBFullTextSearchSupport',
     'MariaDBLockingSupport',
+    'MariaDBIndexHintSupport',
     'MariaDBModifyColumnSupport',
     'MariaDBSequenceSupport',
     'MariaDBReturningSupport',
