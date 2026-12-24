@@ -25,6 +25,7 @@ from rhosocial.activerecord.backend.expression.sources import NamedRelationRef
 from rhosocial.activerecord.backend.expression.statements import ExplainOptions
 
 from rhosocial.activerecord.backend.impl.mariadb.explain import (
+    IndexUsage,
     MariaDBExplainResult,
     MariaDBExplainRow,
 )
@@ -321,7 +322,7 @@ class TestAsyncExplainBasic:
 
 class TestExplainFormat:
     def test_format_json_when_supported(self, indexed_backend):
-        """EXPLAIN FORMAT=JSON returns a result (may not be MariaDBExplainResult rows)."""
+        """EXPLAIN FORMAT=JSON keeps the plan text raw and reports it honestly."""
         dialect = indexed_backend.dialect
         if not dialect.supports_explain_format_json():
             pytest.skip("MariaDB version does not support FORMAT=JSON")
@@ -330,9 +331,17 @@ class TestExplainFormat:
         opts = ExplainOptions(format=ExplainFormat.JSON)
         expr = _select_all(dialect, "explain_orders")
         result = indexed_backend.explain(expr, opts)
-        # We get back a MariaDBExplainResult; raw_rows should be non-empty
         assert isinstance(result, MariaDBExplainResult)
-        assert len(result.raw_rows) > 0
+        # MariaDB's JSON property names are its own and undefined, so only the
+        # shape is asserted: one text cell, kept raw, no typed rows, and a
+        # verdict that admits the plan was not analysed.
+        assert result.plan_format == "json"
+        assert result.rows == []
+        assert len(result.raw_rows) == 1
+        cell = next(iter(result.raw_rows[0].values()))
+        assert isinstance(cell, str)
+        assert cell.strip().startswith("{")
+        assert result.analyze_index_usage() is IndexUsage.UNKNOWN
 
     def test_format_tree_when_supported(self, indexed_backend):
         """EXPLAIN FORMAT=TREE (MySQL 8.0.16+; MariaDB never accepts it)."""

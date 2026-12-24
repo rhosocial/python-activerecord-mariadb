@@ -26,9 +26,11 @@ for row in result.rows:
 
 `MariaDBExplainRow` carries the familiar columns (`id`, `select_type`, `table`,
 `type`, `possible_keys`, `key`, `key_len`, `ref`, `rows`, `filtered`, `Extra`).
-`MariaDBExplainResult` wraps the rows; the JSON shape is
-`MariaDBExplainJsonResult` and the `ANALYZE FORMAT=JSON` shape is
-`MariaDBExplainAnalyzeResult`.
+`MariaDBExplainResult` wraps the rows and names the shape the server answered
+with through `plan_format` (`"tabular"`, `"json"`, or `"tree"`); see
+[FORMAT=JSON and ANALYZE](#formatjson-and-analyze). The declared
+`MariaDBExplainJsonResult` and `MariaDBExplainAnalyzeResult` types are not
+produced by the current parser: no structural JSON parser exists yet.
 
 ## Reading the key columns
 
@@ -86,10 +88,40 @@ any row `"full_scan"` → `"full_scan"`; else any row `"index_with_lookup"` →
 ## FORMAT=JSON and ANALYZE
 
 `EXPLAIN FORMAT=JSON` is available from MariaDB 10.6 (gate
-`EXPLAIN_FORMAT`). It exposes cost estimates and plan details the tabular form
-does not. For measured rather than estimated figures, run
-`ANALYZE FORMAT=JSON <statement>` — it executes the statement, so use it on
-read-only or safely repeatable queries.
+`EXPLAIN_FORMAT`). `ANALYZE` executes the statement and reports measured
+rather than estimated figures, so use it on read-only or safely repeatable
+queries.
+
+MariaDB answers both `EXPLAIN FORMAT=JSON` and plain `ANALYZE` with the whole
+plan in **one text cell** named `EXPLAIN` or `ANALYZE`, not one row per plan
+row. The backend keeps that text verbatim in `raw_rows`, leaves `rows` empty,
+and reports the shape through `plan_format`:
+
+| Server answer | `plan_format` | `rows` |
+|---------------|---------------|--------|
+| default or `FORMAT=TRADITIONAL`: one dict per plan row | `"tabular"` | parsed `MariaDBExplainRow`s |
+| one text cell starting with `{` | `"json"` | none |
+| one text cell not starting with `{` (plain `ANALYZE`) | `"tree"` | none |
+
+A JSON plan is currently **not** structurally analysed. Its verdict is
+therefore deliberately `IndexUsage.UNKNOWN`: `analyze_index_usage()` answers
+`"unknown"`, and `is_full_scan`, `is_index_used` and `is_covering_index` all
+answer `False`. That is an explicit admission that this backend cannot classify
+the plan, not a guessed verdict about index usage. MariaDB documents its JSON
+output as different from MySQL's and not defined, so a parser has to be built
+against MariaDB's own shape; adapting a MySQL model would encode assumptions
+MariaDB never promised.
+
+If a `FORMAT=JSON` request comes back with a single text cell that is not
+JSON (its trimmed text does not start with `{`), the plan is refused with
+`OperationalError`: the server broke the output contract it was asked for,
+and inventing a plan from that answer would be worse than reporting it. The
+request is recognised in the executed SQL as a case-insensitive,
+whitespace-tolerant `FORMAT=JSON`.
+
+To use a JSON plan today, read the text from `raw_rows`, or ask for the tabular
+form (`FORMAT=TRADITIONAL` or the default `EXPLAIN`), which
+`analyze_index_usage()` does classify.
 
 ## Statement-level, not cached
 

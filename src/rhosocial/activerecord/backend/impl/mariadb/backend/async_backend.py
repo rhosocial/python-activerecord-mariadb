@@ -171,11 +171,16 @@ class AsyncMariaDBBackend(
             self._handle_error(e)
 
     def _parse_explain_result(self, raw_rows, sql, duration):
-        """Parse EXPLAIN result into MariaDB's typed result."""
-        from ..explain import MariaDBExplainResult, MariaDBExplainRow
+        """Parse EXPLAIN result into MariaDB's typed result.
 
-        rows = [MariaDBExplainRow(**r) for r in raw_rows]
-        return MariaDBExplainResult(raw_rows=raw_rows, sql=sql, duration=duration, rows=rows)
+        Same contract as the synchronous method, implemented independently:
+        a single ``EXPLAIN``/``ANALYZE`` text cell is preserved raw with the
+        plan's shape recorded in ``plan_format``, instead of being forced
+        through the tabular row type.
+        """
+        from ..explain import MariaDBExplainResult
+
+        return MariaDBExplainResult.from_raw_rows(raw_rows, sql, duration)
 
     def _create_introspector(self) -> Any:
         """Create an AsyncMariaDBIntrospector backed by an AsyncIntrospectorExecutor."""

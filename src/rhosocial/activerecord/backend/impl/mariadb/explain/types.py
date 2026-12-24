@@ -8,14 +8,28 @@ MariaDB's default tabular EXPLAIN output has 12 fixed columns:
 
 MariaDB 10.6+ supports EXPLAIN FORMAT=JSON/TRADITIONAL and
 ANALYZE FORMAT=JSON/TRADITIONAL; ANALYZE executes the statement.
+
+``FORMAT=JSON`` and the plain text form of ``ANALYZE`` answer the whole plan
+in one text cell rather than one row per plan row. Such a plan is kept
+verbatim in ``raw_rows`` and its shape is reported through ``plan_format``;
+it is not parsed (see :class:`MariaDBExplainResult`).
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from rhosocial.activerecord.backend.errors import OperationalError
 from rhosocial.activerecord.backend.explain.types import BaseExplainResult
 from rhosocial.activerecord.backend.explain.usage import IndexUsage
+
+#: The shape of the plan the server returned.
+#:
+#: ``"tabular"``: one dict per plan row, parsed into :class:`MariaDBExplainRow`.
+#: ``"json"``: one ``{``-shaped text cell, kept raw and **not** structurally
+#: analysed. ``"tree"``: one text cell that is not JSON (``ANALYZE`` without
+#: ``FORMAT=JSON``), also kept raw and not analysed.
+MariaDBExplainPlanFormat = Literal["tabular", "json", "tree"]
 
 
 class MariaDBExplainRow(BaseModel):
@@ -53,7 +67,23 @@ class MariaDBExplainRow(BaseModel):
 
 
 class MariaDBExplainResult(BaseExplainResult):
-    """MariaDB EXPLAIN result (default tabular format).
+    """MariaDB EXPLAIN result.
+
+    The default ``EXPLAIN`` and ``FORMAT=TRADITIONAL`` answer one dict per
+    plan row, which becomes ``rows`` (``plan_format = "tabular"``).
+
+    ``FORMAT=JSON`` and the plain text form of ``ANALYZE`` answer the whole
+    plan in **one** text cell named ``EXPLAIN`` or ``ANALYZE`` instead. That
+    text is preserved lossless in ``raw_rows``, its shape is reported through
+    ``plan_format`` (``"json"`` when it starts with ``{``, otherwise
+    ``"tree"``), and ``rows`` stays empty.
+
+    A JSON plan is currently **not** structurally analysed: MariaDB documents
+    its JSON output as different from MySQL's and not defined, so it needs its
+    own model rather than a borrowed one. ``rows`` being empty therefore makes
+    :meth:`analyze_index_usage` answer ``IndexUsage.UNKNOWN`` -- that ``unknown``
+    is the deliberate admission that the backend cannot classify this plan, not
+    a guessed verdict about index usage.
 
     Contains index-usage analysis helpers that share the SQLite vocabulary
     (:class:`~rhosocial.activerecord.backend.explain.usage.IndexUsage`) for a
@@ -61,6 +91,81 @@ class MariaDBExplainResult(BaseExplainResult):
     """
 
     rows: List[MariaDBExplainRow] = Field(default_factory=list)
+    plan_format: MariaDBExplainPlanFormat = Field(
+        default="tabular",
+        description=(
+            "Shape of the plan the server returned. 'tabular' rows are parsed "
+            "into ``rows``; 'json' and 'tree' plans are single text cells kept "
+            "raw in ``raw_rows`` with ``rows`` empty and no structural analysis."
+        ),
+    )
+
+    # ------------------------------------------------------------------
+    # Plan shape detection
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def from_raw_rows(
+        cls,
+        raw_rows: List[Dict[str, Any]],
+        sql: str,
+        duration: float,
+    ) -> "MariaDBExplainResult":
+        """Build the result from the rows the driver returned.
+
+        A text-shaped plan is recognised by its exact shape: exactly one row
+        holding exactly one key, named case-insensitively ``EXPLAIN`` or
+        ``ANALYZE``, whose value is a ``str``. Anything else is the tabular
+        output and is parsed into :class:`MariaDBExplainRow` as before --
+        note that this includes a JSON-formatted request the server answered
+        with ordinary tabular rows, which is reported as ``"tabular"``.
+
+        Recognition is necessary because feeding the text cell to
+        :class:`MariaDBExplainRow` silently discards the unknown key: ``rows``
+        would be empty and the result would claim there was no plan at all.
+
+        Raises:
+            OperationalError: when the SQL asked for ``FORMAT=JSON`` and the
+                text cell does not start with ``{``. The server promised a
+                JSON plan and answered with something else, so the plan is
+                refused instead of being guessed at.
+        """
+        plan_cell: Optional[str] = None
+        plan_text: Optional[str] = None
+        if len(raw_rows) == 1 and len(raw_rows[0]) == 1:
+            ((key, value),) = raw_rows[0].items()
+            if (
+                isinstance(key, str)
+                and key.upper() in ("EXPLAIN", "ANALYZE")
+                and isinstance(value, str)
+            ):
+                plan_cell = key.upper()
+                plan_text = value
+
+        if plan_text is None:
+            rows = [MariaDBExplainRow(**row) for row in raw_rows]
+            return cls(raw_rows=raw_rows, sql=sql, duration=duration, rows=rows)
+
+        trimmed = plan_text.strip()
+        asked_for_json = "FORMAT=JSON" in "".join(sql.split()).upper()
+        if asked_for_json and not trimmed.startswith("{"):
+            raise OperationalError(
+                "The server answered an EXPLAIN FORMAT=JSON request with a single "
+                f"{plan_cell} text cell that is not JSON: the trimmed text does not "
+                "start with '{'. FORMAT=JSON asked for a JSON plan, so this breaks the "
+                "server's output contract; the plan is refused rather than guessed."
+            )
+
+        plan_format: MariaDBExplainPlanFormat = (
+            "json" if trimmed.startswith("{") else "tree"
+        )
+        return cls(
+            raw_rows=raw_rows,
+            sql=sql,
+            duration=duration,
+            rows=[],
+            plan_format=plan_format,
+        )
 
     # ------------------------------------------------------------------
     # Index-usage analysis

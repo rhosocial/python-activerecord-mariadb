@@ -789,7 +789,13 @@ class MariaDBBackend(
         return result
 
     def _parse_explain_result(self, raw_rows, sql, duration):
-        """Parse EXPLAIN result for MariaDB."""
-        from ..explain import MariaDBExplainResult, MariaDBExplainRow
-        rows = [MariaDBExplainRow(**r) for r in raw_rows]
-        return MariaDBExplainResult(raw_rows=raw_rows, sql=sql, duration=duration, rows=rows)
+        """Parse EXPLAIN result into MariaDB's typed result.
+
+        The plan's shape comes from the rows themselves rather than being
+        assumed tabular: a single ``EXPLAIN``/``ANALYZE`` text cell is kept
+        raw and reported through ``plan_format`` (see
+        :meth:`MariaDBExplainResult.from_raw_rows`).
+        """
+        from ..explain import MariaDBExplainResult
+
+        return MariaDBExplainResult.from_raw_rows(raw_rows, sql, duration)
