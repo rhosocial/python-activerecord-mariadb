@@ -10,7 +10,7 @@ The sync and async test sets each use their own pair of tables, and the only
 difference between the two pairs is the column naming the worker
 (``thread_id`` for threads, ``task_id`` for asyncio tasks).
 """
-from rhosocial.activerecord.base.derivation import _TableDeriver  # noqa: E402
+from rhosocial.activerecord.base.derivation import TableDeriver  # noqa: E402
 
 from rhosocial.activerecord.backend.expression import (
     ColumnConstraint as Constraint,
@@ -58,7 +58,7 @@ class Definition:
         return Column(self.dialect, name, sql_type, constraints=constraints or [])
 
     def auto_pk(self, name="id"):
-        data_type, attributes = _TableDeriver.integer_auto_increment_parts(
+        data_type, attributes = TableDeriver.integer_auto_increment_parts(
             self.dialect, Int(self.dialect)
         )
         return Column(

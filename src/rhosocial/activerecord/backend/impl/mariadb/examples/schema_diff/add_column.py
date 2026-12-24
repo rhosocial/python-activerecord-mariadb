@@ -7,7 +7,7 @@ table shifts the ordinal position of subsequent columns, which the
 
 Supported versions: MariaDB 10.2+
 """
-from rhosocial.activerecord.base.derivation import _TableDeriver  # noqa: E402
+from rhosocial.activerecord.base.derivation import TableDeriver  # noqa: E402
 
 # ============================================================
 # SECTION: Setup (necessary for execution, reference only)
@@ -54,11 +54,11 @@ if __name__ == "__main__":
     # Baseline table: id, name, email
     expr = CreateTableStatement(
         dialect=dialect, table=Table(dialect, 'users'), columns=[
-            ColumnDefinition(dialect, "id"[0], _TableDeriver.integer_auto_increment_parts(dialect, IntegerType(dialect))[0],
+            ColumnDefinition(dialect, "id"[0], TableDeriver.integer_auto_increment_parts(dialect, IntegerType(dialect))[0],
                 constraints=[
                     ColumnConstraint(dialect, branch=ColumnNotNullConstraint(dialect)),
                     ColumnConstraint(dialect, branch=ColumnPrimaryKeyConstraint(dialect)),
-                ], attributes=_TableDeriver.integer_auto_increment_parts(dialect, IntegerType(dialect))[1]),
+                ], attributes=TableDeriver.integer_auto_increment_parts(dialect, IntegerType(dialect))[1]),
             ColumnDefinition(dialect, "name", VarCharType(dialect, 100)),
             ColumnDefinition(dialect, "email", VarCharType(dialect, 255)),
         ]
