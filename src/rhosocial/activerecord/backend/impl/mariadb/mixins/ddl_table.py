@@ -1058,7 +1058,7 @@ class MariaDBAlterTableMixin:
                     raise TypeError(
                         f"ORDER BY direction must be a string, got {type(direction).__name__}"
                     )
-                normalized = " ".join(direction.strip().upper().split())
+                normalized = direction.strip().upper()
                 if normalized not in {"ASC", "DESC"}:
                     raise ValueError(
                         f"ORDER BY direction must be 'ASC' or 'DESC', got {direction!r}"

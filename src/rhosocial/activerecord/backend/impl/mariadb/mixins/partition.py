@@ -397,14 +397,22 @@ class MariaDBPartitionMixin:
                     value_sql_parts.append(f"({', '.join(inner_parts)})")
             parts.append(f"VALUES IN ({', '.join(value_sql_parts)})")
         else:
-            kind = getattr(expr, "kind", None)
-            if kind in {"HISTORY", "CURRENT"}:
-                parts.append(kind)
-            else:
+            from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
+                MariaDBSystemTimePartitionDefinition,
+            )
+
+            if not isinstance(expr, MariaDBSystemTimePartitionDefinition):
                 raise ValueError(
                     "partition definition requires less_than, in_values, "
                     "or a SYSTEM_TIME kind (HISTORY/CURRENT)"
                 )
+            kind = expr.kind
+            if kind not in {"HISTORY", "CURRENT"}:
+                raise ValueError(
+                    "partition definition requires less_than, in_values, "
+                    "or a SYSTEM_TIME kind (HISTORY/CURRENT)"
+                )
+            parts.append(kind)
 
         if partition_options is not None:
             options_sql, options_params = self.render_partition_definition_options(
