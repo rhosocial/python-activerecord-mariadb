@@ -294,3 +294,6 @@ for _module_info in _pkgutil.walk_packages(
         ):
             _value.KIND_RESERVED = _MARIADB_OWNED_KINDS
 del _MARIADB_OWNED_KINDS, _module_info, _module, _value, _importlib, _pkgutil, _BaseExpression
+
+from . import ddl  # migration-facing DDL surface
+
