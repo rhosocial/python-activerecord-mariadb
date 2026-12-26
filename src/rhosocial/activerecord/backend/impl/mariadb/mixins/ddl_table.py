@@ -980,6 +980,93 @@ class MariaDBAlterTableMixin:
             )
         return normalized
 
+    def format_mariadb_alter_table_order_by_statement(
+        self, expr: "MariaDBAlterTableOrderByStatement"
+    ) -> Tuple[str, tuple]:
+        """Render ``ALTER TABLE <t> ORDER BY <col> [ASC|DESC] [, ...]``."""
+        from rhosocial.activerecord.backend.expression.objects import Table
+        from rhosocial.activerecord.backend.impl.mariadb.expression.statements.alter_table_specs import (
+            MariaDBAlterTableOrderByStatement,
+        )
+
+        if not isinstance(expr, MariaDBAlterTableOrderByStatement):
+            raise TypeError(
+                "format_mariadb_alter_table_order_by_statement requires a "
+                f"MariaDBAlterTableOrderByStatement, got {type(expr).__name__}"
+            )
+        if not isinstance(expr.table, str) or not expr.table.strip():
+            raise ValueError("ALTER TABLE ORDER BY requires a non-empty table name")
+
+        head = "ALTER TABLE"
+        if expr.if_exists:
+            if not self.supports_alter_table_if_exists():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "ALTER TABLE IF EXISTS",
+                    "Statement-level IF EXISTS requires MariaDB 10.5 or later.",
+                )
+            head += " IF EXISTS"
+
+        table_sql, _ = self.format_table_object(Table(self, expr.table, catalog_name=expr.schema))
+        table_part = f"{head} {table_sql}"
+
+        if expr.nowait or expr.wait is not None:
+            if not self.supports_alter_table_wait():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "ALTER TABLE WAIT/NOWAIT",
+                    "WAIT/NOWAIT lock wait timeout requires MariaDB 10.3 or later.",
+                )
+            if expr.nowait and expr.wait is not None:
+                raise ValueError("ALTER TABLE WAIT/NOWAIT: specify only one of nowait or wait")
+            if expr.nowait:
+                table_part += " NOWAIT"
+            else:
+                if isinstance(expr.wait, bool) or not isinstance(expr.wait, int):
+                    raise TypeError(
+                        "ALTER TABLE WAIT expects a non-negative integer, got "
+                        f"{type(expr.wait).__name__}"
+                    )
+                if expr.wait < 0:
+                    raise ValueError(
+                        f"ALTER TABLE WAIT expects a non-negative integer, got {expr.wait!r}"
+                    )
+                table_part += f" WAIT {expr.wait}"
+
+        if not expr.columns:
+            raise ValueError("ALTER TABLE ORDER BY requires at least one column")
+
+        items = []
+        for item in expr.columns:
+            if isinstance(item, str):
+                name = item
+                direction = None
+            elif isinstance(item, (tuple, list)) and len(item) == 2:
+                name, direction = item
+            else:
+                raise TypeError(
+                    "ORDER BY item must be a column name string or a (name, direction) pair, "
+                    f"got {type(item).__name__}"
+                )
+            if not isinstance(name, str) or not name.strip():
+                raise TypeError("ORDER BY column name must be a non-empty string")
+            rendered = self.format_identifier(name)
+            if direction is None:
+                items.append(rendered)
+            else:
+                if not isinstance(direction, str):
+                    raise TypeError(
+                        f"ORDER BY direction must be a string, got {type(direction).__name__}"
+                    )
+                normalized = " ".join(direction.strip().upper().split())
+                if normalized not in {"ASC", "DESC"}:
+                    raise ValueError(
+                        f"ORDER BY direction must be 'ASC' or 'DESC', got {direction!r}"
+                    )
+                items.append(f"{rendered} {normalized}")
+
+        return f"{table_part} ORDER BY " + ", ".join(items), ()
+
     def format_rename_index_statement(
         self,
         expr: "MariaDBRenameIndexStatement",

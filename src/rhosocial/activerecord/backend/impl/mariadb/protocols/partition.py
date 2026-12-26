@@ -34,6 +34,10 @@ class MariaDBPartitionSupport(PartitionSupport, Protocol):
         """Whether MAXVALUE partition boundary token is supported."""
         ...
 
+    def supports_system_time_partitioning(self) -> bool:
+        """Whether SYSTEM_TIME partitioning is supported."""
+        ...
+
 
 
 

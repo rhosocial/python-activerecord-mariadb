@@ -20,11 +20,13 @@ _EXPORTS = {
     'MariaDBPartitionByListColumns': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'MariaDBPartitionByRange': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'MariaDBPartitionByRangeColumns': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
+    'MariaDBPartitionBySystemTime': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'MariaDBPartitionClause': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'MariaDBPartitionMaxValue': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'MariaDBPartitionValue': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'MariaDBSubpartitionClause': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'MariaDBSubpartitionStrategy': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
+    'MariaDBSystemTimePartitionDefinition': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'Optional': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'PartitionClause': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
     'PartitionDefinitionExpression': 'rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition',
@@ -45,11 +47,13 @@ __all__ = [
     'MariaDBPartitionByListColumns',
     'MariaDBPartitionByRange',
     'MariaDBPartitionByRangeColumns',
+    'MariaDBPartitionBySystemTime',
     'MariaDBPartitionClause',
     'MariaDBPartitionMaxValue',
     'MariaDBPartitionValue',
     'MariaDBSubpartitionClause',
     'MariaDBSubpartitionStrategy',
+    'MariaDBSystemTimePartitionDefinition',
 ]
 
 

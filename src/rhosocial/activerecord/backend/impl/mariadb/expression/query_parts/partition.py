@@ -33,6 +33,7 @@ _MARIADB_PARTITION_WORDS = frozenset(
         "LINEAR HASH",
         "KEY",
         "LINEAR KEY",
+        "SYSTEM_TIME",
     }
 )
 
@@ -368,6 +369,92 @@ class MariaDBPartitionByKey(MariaDBPartitionClause):
         self.linear = linear
 
 
+class MariaDBSystemTimePartitionDefinition(PartitionDefinitionExpression):
+    """A SYSTEM_TIME partition definition (``HISTORY`` or ``CURRENT``)."""
+
+    def __init__(
+        self,
+        dialect: "MariaDBDialect",
+        name: str,
+        *,
+        kind: str,
+        options: Optional["PartitionOptionsExpression"] = None,
+    ):
+        super().__init__(dialect, name, options=options)
+        normalized = " ".join(str(kind).strip().upper().split())
+        if normalized not in {"HISTORY", "CURRENT"}:
+            raise ValueError(
+                "SYSTEM_TIME partition kind must be 'HISTORY' or 'CURRENT', "
+                f"got {kind!r}"
+            )
+        self.kind = normalized
+
+
+class MariaDBPartitionBySystemTime(MariaDBPartitionClause):
+    """MariaDB ``PARTITION BY SYSTEM_TIME`` expression.
+
+    System-versioned tables may be partitioned by SYSTEM_TIME. The clause
+    takes no key list. Optional interval/start/auto/partitions controls
+    follow MariaDB syntax.
+    """
+
+    #: SYSTEM_TIME takes no key list.
+    ALLOWS_EMPTY_KEYS = True
+
+    def __init__(
+        self,
+        dialect: "MariaDBDialect",
+        *,
+        interval_quantity: Optional[int] = None,
+        interval_unit: Optional[str] = None,
+        starts: Any = None,
+        auto: bool = False,
+        partitions_count: Optional[int] = None,
+        partitions: Optional[Sequence[PartitionDefinitionExpression]] = None,
+    ):
+        BaseExpression.__init__(self, dialect)
+        self.word = "SYSTEM_TIME"
+        self.method = "SYSTEM_TIME"
+        self.keys = []
+        self.interval_quantity = interval_quantity
+        self.interval_unit = interval_unit
+        self.starts = starts
+        self.auto = auto
+        self.partitions_count = partitions_count
+        self.partitions = list(partitions or [])
+
+    def check_renderable(self) -> None:
+        """Validate SYSTEM_TIME clause fields."""
+        super().check_renderable()
+        has_quantity = self.interval_quantity is not None
+        has_unit = self.interval_unit is not None
+        if has_quantity != has_unit:
+            raise TypeError(
+                "interval_quantity and interval_unit must be provided together"
+            )
+        if has_quantity:
+            if not isinstance(self.interval_quantity, int) or self.interval_quantity <= 0:
+                raise TypeError(
+                    "interval_quantity must be a positive integer, "
+                    f"got {self.interval_quantity!r}"
+                )
+            if not isinstance(self.interval_unit, str) or not self.interval_unit.strip():
+                raise TypeError(
+                    "interval_unit must be a non-empty string, "
+                    f"got {self.interval_unit!r}"
+                )
+        if self.starts is not None and not has_quantity:
+            raise TypeError("starts requires interval_quantity and interval_unit")
+        if not isinstance(self.auto, bool):
+            raise TypeError(f"auto must be a bool, got {type(self.auto).__name__}")
+        if self.partitions_count is not None:
+            if not isinstance(self.partitions_count, int) or self.partitions_count <= 0:
+                raise TypeError(
+                    "partitions_count must be a positive integer, "
+                    f"got {self.partitions_count!r}"
+                )
+
+
 __all__ = [
     "MariaDBSubpartitionStrategy",
     "MariaDBPartitionMaxValue",
@@ -380,4 +467,6 @@ __all__ = [
     "MariaDBPartitionByListColumns",
     "MariaDBPartitionByHash",
     "MariaDBPartitionByKey",
+    "MariaDBSystemTimePartitionDefinition",
+    "MariaDBPartitionBySystemTime",
 ]

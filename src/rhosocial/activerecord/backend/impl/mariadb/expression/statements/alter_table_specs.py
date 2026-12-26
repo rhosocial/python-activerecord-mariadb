@@ -23,7 +23,10 @@ from rhosocial.activerecord.backend.expression.bases.bases import BaseExpression
 if TYPE_CHECKING:  # pragma: no cover
     from ...dialect import MariaDBDialect
 
-__all__ = ["MariaDBAlterTableAlgorithmLockStatement"]
+__all__ = [
+    "MariaDBAlterTableAlgorithmLockStatement",
+    "MariaDBAlterTableOrderByStatement",
+]
 
 
 class MariaDBAlterTableAlgorithmLockStatement(BaseExpression):
@@ -70,3 +73,43 @@ class MariaDBAlterTableAlgorithmLockStatement(BaseExpression):
     def format_method(self) -> str:
         """The dialect formatting method that renders this statement."""
         return "format_mariadb_alter_table_algorithm_lock_statement"
+
+
+class MariaDBAlterTableOrderByStatement(BaseExpression):
+    """``ALTER TABLE <table> ORDER BY <col> [ASC|DESC] [, ...]``.
+
+    Args:
+        dialect: The MariaDB dialect, or ``None`` for a later binding.
+        table: Target table name.
+        columns: Column ordering items. Each item is either a column name
+            string or a ``(column_name, direction)`` pair where direction is
+            ``"ASC"`` or ``"DESC"``.
+        if_exists: Render statement-level ``IF EXISTS`` (MariaDB 10.5+).
+        nowait: Render ``NOWAIT`` lock-wait modifier (MariaDB 10.3+).
+        wait: Render ``WAIT n`` lock-wait modifier (MariaDB 10.3+).
+        schema: Optional database name.
+    """
+
+    def __init__(
+        self,
+        dialect: Optional["MariaDBDialect"],
+        table: str,
+        *,
+        columns: Any,
+        if_exists: bool = False,
+        nowait: bool = False,
+        wait: Optional[int] = None,
+        schema: Optional[str] = None,
+    ):
+        super().__init__(dialect)
+        self.table = table
+        self.columns = list(columns) if columns is not None else []
+        self.if_exists = bool(if_exists)
+        self.nowait = bool(nowait)
+        self.wait = wait
+        self.schema = schema
+
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this statement."""
+        return "format_mariadb_alter_table_order_by_statement"

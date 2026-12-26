@@ -81,6 +81,9 @@ class MariaDBPartitionMixin:
     def supports_partition_value_maxvalue(self) -> bool:
         return True
 
+    def supports_system_time_partitioning(self) -> bool:
+        return True
+
 
 
 
@@ -117,6 +120,8 @@ class MariaDBPartitionMixin:
             return self.render_partition_by_hash(expr)
         if method in {"KEY", "LINEAR KEY"}:
             return self.render_partition_by_key(expr)
+        if method == "SYSTEM_TIME":
+            return self.render_partition_by_system_time(expr)
         raise ValueError(f"Invalid MariaDB partition method: {expr.method}")
 
     def _format_partition_key_list(self, keys: Sequence[Any]) -> Tuple[str, tuple]:
@@ -294,6 +299,69 @@ class MariaDBPartitionMixin:
             sql = f"{sql} PARTITIONS {partitions_count}"
         return sql, tuple(params)
 
+    def render_partition_by_system_time(self, expr: Any) -> Tuple[str, tuple]:
+        """Format ``PARTITION BY SYSTEM_TIME`` with optional controls."""
+        from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
+        from rhosocial.activerecord.backend.expression.bases import BaseExpression
+        from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts import (
+            MariaDBPartitionBySystemTime,
+            MariaDBPartitionValue,
+        )
+
+        if not self.supports_system_time_partitioning():
+            raise UnsupportedFeatureError(self.name, "SYSTEM_TIME partitioning")
+
+        params: list = []
+        sql = " PARTITION BY SYSTEM_TIME"
+
+        if isinstance(expr, MariaDBPartitionBySystemTime):
+            if expr.interval_quantity is not None and expr.interval_unit is not None:
+                if not isinstance(expr.interval_quantity, int) or expr.interval_quantity <= 0:
+                    raise TypeError(
+                        "interval_quantity must be a positive integer, "
+                        f"got {expr.interval_quantity!r}"
+                    )
+                if not isinstance(expr.interval_unit, str) or not expr.interval_unit.strip():
+                    raise TypeError(
+                        "interval_unit must be a non-empty string, "
+                        f"got {expr.interval_unit!r}"
+                    )
+                unit = " ".join(expr.interval_unit.strip().upper().split())
+                if not unit.replace("_", "").isalpha():
+                    raise TypeError(
+                        f"interval_unit must be an alphabetic token, got {expr.interval_unit!r}"
+                    )
+                sql = f"{sql} INTERVAL {expr.interval_quantity} {unit}"
+                if expr.starts is not None:
+                    starts = expr.starts
+                    if isinstance(starts, BaseExpression):
+                        starts_sql, starts_params = starts.to_sql()
+                    else:
+                        starts_sql, starts_params = self.format_partition_value(
+                            MariaDBPartitionValue(self, starts)
+                        )
+                    sql = f"{sql} STARTS {starts_sql}"
+                    params.extend(starts_params)
+            elif expr.starts is not None:
+                raise TypeError("starts requires interval_quantity and interval_unit")
+
+            if expr.auto:
+                sql = f"{sql} AUTO"
+
+            if expr.partitions_count is not None:
+                if not isinstance(expr.partitions_count, int) or expr.partitions_count <= 0:
+                    raise TypeError(
+                        "partitions_count must be a positive integer, "
+                        f"got {expr.partitions_count!r}"
+                    )
+                sql = f"{sql} PARTITIONS {expr.partitions_count}"
+
+            partitions = expr.partitions
+        else:
+            partitions = ()
+
+        return self._append_partition_definitions(sql, params, partitions)
+
     def render_partition_definition(self, expr: Any) -> Tuple[str, tuple]:
         """Format a MariaDB ``PARTITION ... VALUES ...`` definition."""
         from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
@@ -329,7 +397,14 @@ class MariaDBPartitionMixin:
                     value_sql_parts.append(f"({', '.join(inner_parts)})")
             parts.append(f"VALUES IN ({', '.join(value_sql_parts)})")
         else:
-            raise ValueError("partition definition requires less_than or in_values")
+            kind = getattr(expr, "kind", None)
+            if kind in {"HISTORY", "CURRENT"}:
+                parts.append(kind)
+            else:
+                raise ValueError(
+                    "partition definition requires less_than, in_values, "
+                    "or a SYSTEM_TIME kind (HISTORY/CURRENT)"
+                )
 
         if partition_options is not None:
             options_sql, options_params = self.render_partition_definition_options(

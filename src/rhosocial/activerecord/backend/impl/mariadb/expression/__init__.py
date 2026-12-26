@@ -55,6 +55,7 @@ from .statements import (
     MariaDBCreateTableOptions,
     MariaDBAlterTableOptionsStatement,
     MariaDBAlterTableAlgorithmLockStatement,
+    MariaDBAlterTableOrderByStatement,
     MariaDBAlterTableSystemVersioningStatement,
     MariaDBInsertExpression,
     MariaDBTruncateExpression,
@@ -90,6 +91,8 @@ from .query_parts import (
     MariaDBPartitionByListColumns,
     MariaDBPartitionByHash,
     MariaDBPartitionByKey,
+    MariaDBPartitionBySystemTime,
+    MariaDBSystemTimePartitionDefinition,
 )
 
 from .operators import (
@@ -182,6 +185,7 @@ __all__ = [
     "MariaDBCreateTableOptions",
     "MariaDBAlterTableOptionsStatement",
     "MariaDBAlterTableAlgorithmLockStatement",
+    "MariaDBAlterTableOrderByStatement",
     "MariaDBAlterTableSystemVersioningStatement",
     "MariaDBRowFormat",
     "MariaDBInsertExpression",
@@ -201,6 +205,8 @@ __all__ = [
     "MariaDBPartitionByListColumns",
     "MariaDBPartitionByHash",
     "MariaDBPartitionByKey",
+    "MariaDBPartitionBySystemTime",
+    "MariaDBSystemTimePartitionDefinition",
     "MariaDBPartitionTableExpression",
     "MariaDBAddPartitionExpression",
     "MariaDBDropPartitionExpression",

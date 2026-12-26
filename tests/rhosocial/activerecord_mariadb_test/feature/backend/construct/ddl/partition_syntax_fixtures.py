@@ -44,10 +44,12 @@ from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partitio
     MariaDBPartitionByListColumns,
     MariaDBPartitionByRange,
     MariaDBPartitionByRangeColumns,
+    MariaDBPartitionBySystemTime,
     MariaDBPartitionMaxValue,
     MariaDBPartitionValue,
     MariaDBSubpartitionClause,
     MariaDBSubpartitionStrategy,
+    MariaDBSystemTimePartitionDefinition,
 )
 
 #: A builder receives the dialect and returns one expression or a sequence.
@@ -325,6 +327,27 @@ def _build_get_partitions(dialect: MariaDBDialect):
     return MariaDBGetPartitionsExpression(dialect, "events")
 
 
+def _build_system_time_definitions(dialect: MariaDBDialect):
+    return MariaDBPartitionBySystemTime(
+        dialect,
+        partitions=[
+            MariaDBSystemTimePartitionDefinition(dialect, name="p_hist", kind="HISTORY"),
+            MariaDBSystemTimePartitionDefinition(dialect, name="p_cur", kind="CURRENT"),
+        ],
+    )
+
+
+def _build_system_time_interval(dialect: MariaDBDialect):
+    return MariaDBPartitionBySystemTime(
+        dialect,
+        interval_quantity=1,
+        interval_unit="YEAR",
+        starts="2024-01-01 00:00:00",
+        auto=True,
+        partitions_count=4,
+    )
+
+
 CASES: Tuple[PartitionSyntaxCase, ...] = (
     PartitionSyntaxCase(
         name="range",
@@ -394,6 +417,26 @@ CASES: Tuple[PartitionSyntaxCase, ...] = (
         builders=(_build_linear_key,),
         required_fragments=("PARTITION BY LINEAR KEY (`id`) PARTITIONS 2",),
         forbidden_fragments=("PARTITION BY KEY",),
+    ),
+    PartitionSyntaxCase(
+        name="system_time_definitions",
+        description="SYSTEM_TIME partitioning with HISTORY and CURRENT partitions",
+        builders=(_build_system_time_definitions,),
+        required_fragments=(
+            "PARTITION BY SYSTEM_TIME",
+            "PARTITION `p_hist` HISTORY",
+            "PARTITION `p_cur` CURRENT",
+        ),
+        forbidden_fragments=("VALUES LESS THAN", "VALUES IN", "PARTITIONS 4"),
+    ),
+    PartitionSyntaxCase(
+        name="system_time_interval",
+        description="SYSTEM_TIME partitioning with INTERVAL/STARTS/AUTO/PARTITIONS",
+        builders=(_build_system_time_interval,),
+        required_fragments=(
+            "PARTITION BY SYSTEM_TIME INTERVAL 1 YEAR STARTS '2024-01-01 00:00:00' AUTO PARTITIONS 4",
+        ),
+        forbidden_fragments=("VALUES LESS THAN", "VALUES IN", "HISTORY", "CURRENT"),
     ),
     PartitionSyntaxCase(
         name="range_maxvalue",

@@ -27,6 +27,8 @@ REQUIRED_CASE_NAMES = frozenset(
         "key",
         "linear_hash",
         "linear_key",
+        "system_time_definitions",
+        "system_time_interval",
         "range_maxvalue",
         "hash_subpartition",
         "key_subpartition",
