@@ -50,7 +50,7 @@ def test_subpartition_definition_is_expression_node(dialect):
 
 def test_partition_definition_requires_boundary(dialect):
     definition = PartitionDefinitionExpression(dialect, "p0")
-    with pytest.raises(ValueError, match="less_than or in_values"):
+    with pytest.raises(ValueError, match="requires less_than"):
         dialect.render_partition_definition(definition)
 
 
