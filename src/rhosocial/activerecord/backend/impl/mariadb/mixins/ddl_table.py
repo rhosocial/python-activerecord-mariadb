@@ -874,6 +874,112 @@ class MariaDBAlterTableMixin:
         parts.append(action_part)
         return " ".join(parts), tuple(all_params)
 
+    def format_mariadb_alter_table_algorithm_lock_statement(
+        self, expr: "MariaDBAlterTableAlgorithmLockStatement"
+    ) -> Tuple[str, tuple]:
+        """Render ``ALTER TABLE <t> [FORCE] [, ALGORITHM=...] [, LOCK=...]``.
+
+        ``ALGORITHM`` and ``LOCK`` are MariaDB alter specifications; ``FORCE``
+        is a table-rebuild alter specification. The statement-level ``IF EXISTS``
+        and ``WAIT``/``NOWAIT`` qualifiers are rendered with the same version
+        gates as ``ALTER TABLE ...`` actions.
+        """
+        from rhosocial.activerecord.backend.expression.objects import Table
+        from rhosocial.activerecord.backend.impl.mariadb.expression.statements.alter_table_specs import (
+            MariaDBAlterTableAlgorithmLockStatement,
+        )
+
+        if not isinstance(expr, MariaDBAlterTableAlgorithmLockStatement):
+            raise TypeError(
+                "format_mariadb_alter_table_algorithm_lock_statement requires a "
+                f"MariaDBAlterTableAlgorithmLockStatement, got {type(expr).__name__}"
+            )
+        if not isinstance(expr.table, str) or not expr.table.strip():
+            raise ValueError("ALTER TABLE algorithm/lock requires a non-empty table name")
+
+        head = "ALTER TABLE"
+        if expr.if_exists:
+            if not self.supports_alter_table_if_exists():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "ALTER TABLE IF EXISTS",
+                    "Statement-level IF EXISTS requires MariaDB 10.5 or later.",
+                )
+            head += " IF EXISTS"
+
+        table_sql, _ = self.format_table_object(Table(self, expr.table, catalog_name=expr.schema))
+        table_part = f"{head} {table_sql}"
+
+        if expr.nowait or expr.wait is not None:
+            if not self.supports_alter_table_wait():
+                raise UnsupportedFeatureError(
+                    self.name,
+                    "ALTER TABLE WAIT/NOWAIT",
+                    "WAIT/NOWAIT lock wait timeout requires MariaDB 10.3 or later.",
+                )
+            if expr.nowait and expr.wait is not None:
+                raise ValueError("ALTER TABLE WAIT/NOWAIT: specify only one of nowait or wait")
+            if expr.nowait:
+                table_part += " NOWAIT"
+            else:
+                if isinstance(expr.wait, bool) or not isinstance(expr.wait, int):
+                    raise TypeError(
+                        "ALTER TABLE WAIT expects a non-negative integer, got "
+                        f"{type(expr.wait).__name__}"
+                    )
+                if expr.wait < 0:
+                    raise ValueError(
+                        f"ALTER TABLE WAIT expects a non-negative integer, got {expr.wait!r}"
+                    )
+                table_part += f" WAIT {expr.wait}"
+
+        specs = []
+        if expr.force:
+            specs.append("FORCE")
+        if expr.algorithm is not None:
+            algorithm = self._normalize_mariadb_alter_algorithm(expr.algorithm)
+            specs.append(f"ALGORITHM={algorithm}")
+        if expr.lock is not None:
+            lock = self._normalize_mariadb_alter_lock(expr.lock)
+            specs.append(f"LOCK={lock}")
+
+        if not specs:
+            raise ValueError(
+                "ALTER TABLE algorithm/lock requires at least one of: FORCE, ALGORITHM, LOCK"
+            )
+
+        return f"{table_part} " + ", ".join(specs), ()
+
+    @staticmethod
+    def _normalize_mariadb_alter_algorithm(value: Any) -> str:
+        if not isinstance(value, str):
+            raise TypeError(
+                f"ALTER TABLE ALGORITHM must be a string, got {type(value).__name__}"
+            )
+        normalized = " ".join(value.strip().upper().split())
+        allowed = {"DEFAULT", "INPLACE", "COPY", "NOCOPY", "INSTANT"}
+        if normalized not in allowed:
+            raise ValueError(
+                f"Unsupported MariaDB ALTER TABLE ALGORITHM: {value!r}; "
+                f"expected one of {sorted(allowed)}"
+            )
+        return normalized
+
+    @staticmethod
+    def _normalize_mariadb_alter_lock(value: Any) -> str:
+        if not isinstance(value, str):
+            raise TypeError(
+                f"ALTER TABLE LOCK must be a string, got {type(value).__name__}"
+            )
+        normalized = " ".join(value.strip().upper().split())
+        allowed = {"DEFAULT", "NONE", "SHARED", "EXCLUSIVE"}
+        if normalized not in allowed:
+            raise ValueError(
+                f"Unsupported MariaDB ALTER TABLE LOCK: {value!r}; "
+                f"expected one of {sorted(allowed)}"
+            )
+        return normalized
+
     def format_rename_index_statement(
         self,
         expr: "MariaDBRenameIndexStatement",

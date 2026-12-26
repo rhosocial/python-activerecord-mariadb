@@ -64,11 +64,18 @@ from rhosocial.activerecord.backend.expression.statements.ddl_truncate import (
 
 from .statements.alter_table import MariaDBAlterTableExpression
 from .statements.alter_table_options import MariaDBAlterTableOptionsStatement
+from .statements.alter_table_specs import MariaDBAlterTableAlgorithmLockStatement
 from .statements.rename_table import MariaDBRenameTableStatement
 from .statements.rename_index import MariaDBRenameIndexStatement
 from .statements.truncate import MariaDBTruncateExpression
 from .statements.table_options import MariaDBCreateTableOptions
 from .statements.system_versioning_ddl import MariaDBAlterTableSystemVersioningStatement
+from .statements.routine import (
+    MariaDBCreateFunctionStatement,
+    MariaDBCreateProcedureStatement,
+    MariaDBDropFunctionStatement,
+    MariaDBDropProcedureStatement,
+)
 from .query_parts.partition import (
     MariaDBPartitionClause,
     MariaDBPartitionByRange,
@@ -127,11 +134,16 @@ __all__ = [
     "AlterDatabaseStatement",
     "MariaDBAlterTableExpression",
     "MariaDBAlterTableOptionsStatement",
+    "MariaDBAlterTableAlgorithmLockStatement",
     "MariaDBRenameTableStatement",
     "MariaDBRenameIndexStatement",
     "MariaDBTruncateExpression",
     "MariaDBCreateTableOptions",
     "MariaDBAlterTableSystemVersioningStatement",
+    "MariaDBCreateFunctionStatement",
+    "MariaDBCreateProcedureStatement",
+    "MariaDBDropFunctionStatement",
+    "MariaDBDropProcedureStatement",
     "MariaDBPartitionClause",
     "MariaDBPartitionByRange",
     "MariaDBPartitionByRangeColumns",
