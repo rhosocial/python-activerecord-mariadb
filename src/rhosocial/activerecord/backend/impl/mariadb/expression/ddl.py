@@ -1,4 +1,4 @@
-﻿# src/rhosocial/activerecord/backend/impl/mariadb/expression/ddl.py
+# src/rhosocial/activerecord/backend/impl/mariadb/expression/ddl.py
 """MariaDB migration-facing DDL surface.
 
 Re-exports base DDL statements/actions and MariaDB-specific DDL statements.

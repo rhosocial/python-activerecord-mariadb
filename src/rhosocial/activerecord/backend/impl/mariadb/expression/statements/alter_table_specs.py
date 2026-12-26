@@ -1,4 +1,4 @@
-﻿# src/rhosocial/activerecord/backend/impl/mariadb/expression/statements/alter_table_specs.py
+# src/rhosocial/activerecord/backend/impl/mariadb/expression/statements/alter_table_specs.py
 """MariaDB ``ALTER TABLE`` algorithm / lock / force specifications.
 
 MariaDB accepts ``ALGORITHM`` and ``LOCK`` as alter specifications, and

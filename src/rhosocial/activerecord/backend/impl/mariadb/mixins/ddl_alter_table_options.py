@@ -1,4 +1,4 @@
-﻿# src/rhosocial/activerecord/backend/impl/mariadb/mixins/ddl_alter_table_options.py
+# src/rhosocial/activerecord/backend/impl/mariadb/mixins/ddl_alter_table_options.py
 """MariaDB ``ALTER TABLE ... <table options>`` support and formatter.
 
 The option vocabulary is MariaDB's own ``table_options`` production, the same

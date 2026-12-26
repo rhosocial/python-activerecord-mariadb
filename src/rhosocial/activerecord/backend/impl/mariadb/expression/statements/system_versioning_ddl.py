@@ -1,4 +1,4 @@
-﻿# src/rhosocial/activerecord/backend/impl/mariadb/expression/statements/system_versioning_ddl.py
+# src/rhosocial/activerecord/backend/impl/mariadb/expression/statements/system_versioning_ddl.py
 """MariaDB ALTER TABLE system-versioning toggle statement.
 
 MariaDB can add or drop system versioning on an existing table:
