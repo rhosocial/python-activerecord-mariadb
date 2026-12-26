@@ -68,6 +68,7 @@ from .statements.rename_table import MariaDBRenameTableStatement
 from .statements.rename_index import MariaDBRenameIndexStatement
 from .statements.truncate import MariaDBTruncateExpression
 from .statements.table_options import MariaDBCreateTableOptions
+from .statements.system_versioning_ddl import MariaDBAlterTableSystemVersioningStatement
 from .query_parts.partition import (
     MariaDBPartitionClause,
     MariaDBPartitionByRange,
@@ -130,6 +131,7 @@ __all__ = [
     "MariaDBRenameIndexStatement",
     "MariaDBTruncateExpression",
     "MariaDBCreateTableOptions",
+    "MariaDBAlterTableSystemVersioningStatement",
     "MariaDBPartitionClause",
     "MariaDBPartitionByRange",
     "MariaDBPartitionByRangeColumns",
@@ -146,3 +148,4 @@ __all__ = [
     "MariaDBCoalescePartitionExpression",
     "MariaDBExchangePartitionStatement",
 ]
+

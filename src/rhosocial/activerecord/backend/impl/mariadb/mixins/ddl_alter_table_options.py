@@ -1,4 +1,4 @@
-# src/rhosocial/activerecord/backend/impl/mariadb/mixins/ddl_alter_table_options.py
+﻿# src/rhosocial/activerecord/backend/impl/mariadb/mixins/ddl_alter_table_options.py
 """MariaDB ``ALTER TABLE ... <table options>`` support and formatter.
 
 The option vocabulary is MariaDB's own ``table_options`` production, the same
@@ -12,6 +12,7 @@ comment is a DDL literal, so it is quoted inline rather than bound.
 from typing import Tuple, TYPE_CHECKING
 
 from ..expression.statements.alter_table_options import MariaDBAlterTableOptionsStatement
+from ..expression.statements.system_versioning_ddl import MariaDBAlterTableSystemVersioningStatement
 from ..expression.statements.table_options import MariaDBCreateTableOptions
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -91,3 +92,24 @@ class MariaDBAlterTableOptionsMixin:
             Table(self, expr.table, catalog_name=expr.schema)
         )
         return f"ALTER TABLE {table_sql} " + ", ".join(parts), ()
+
+    def format_mariadb_alter_table_system_versioning_statement(
+        self, expr: "MariaDBAlterTableSystemVersioningStatement"
+    ) -> Tuple[str, tuple]:
+        """Render ALTER TABLE <t> ADD|DROP SYSTEM VERSIONING."""
+        if not isinstance(expr, MariaDBAlterTableSystemVersioningStatement):
+            raise TypeError(
+                "format_mariadb_alter_table_system_versioning_statement requires a "
+                f"MariaDBAlterTableSystemVersioningStatement, got {type(expr).__name__}"
+            )
+        if not isinstance(expr.table, str) or not expr.table.strip():
+            raise ValueError("ALTER TABLE SYSTEM VERSIONING requires a non-empty table name")
+
+        from rhosocial.activerecord.backend.expression.objects import Table
+
+        table_sql, _ = self.format_table_object(
+            Table(self, expr.table, catalog_name=expr.schema)
+        )
+        verb = "ADD" if expr.enable else "DROP"
+        return f"ALTER TABLE {table_sql} {verb} SYSTEM VERSIONING", ()
+
