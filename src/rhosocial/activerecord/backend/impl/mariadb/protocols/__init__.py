@@ -1,4 +1,4 @@
-# src/rhosocial/activerecord/backend/impl/mariadb/protocols/__init__.py
+﻿# src/rhosocial/activerecord/backend/impl/mariadb/protocols/__init__.py
 """MariaDB dialect-specific protocol definitions.
 
 This module provides modular protocol classes for features specific to MariaDB,
@@ -24,7 +24,6 @@ Protocol Organization:
 - ddl_column.py: MODIFY/CHANGE COLUMN support
 - sequence.py: SEQUENCE storage engine support (MariaDB 10.3+)
 - returning.py: RETURNING clause support (MariaDB 10.5+)
-- set_operation.py: INTERSECT/EXCEPT set operations
 - system_versioning.py: System-versioned tables (MariaDB 10.3+)
 - window.py: Window functions support
 - cte.py: Common Table Expressions support
@@ -44,7 +43,6 @@ from .ddl_column import MariaDBModifyColumnSupport
 from .partition import MariaDBPartitionSupport
 from .returning import MariaDBReturningSupport
 from .sequence import MariaDBSequenceSupport
-from .set_operation import MariaDBIntersectExceptSupport
 from .set_type import MariaDBSetTypeSupport
 from .spatial import MariaDBSpatialSupport
 from .system_versioning import MariaDBSystemVersioningSupport
@@ -73,7 +71,6 @@ __all__ = [
     'MariaDBModifyColumnSupport',
     'MariaDBSequenceSupport',
     'MariaDBReturningSupport',
-    'MariaDBIntersectExceptSupport',
     'MariaDBSystemVersioningSupport',
     'MariaDBWindowFunctionSupport',
     'MariaDBCTESupport',

@@ -1,4 +1,4 @@
-# src/rhosocial/activerecord/backend/impl/mariadb/cli/info.py
+﻿# src/rhosocial/activerecord/backend/impl/mariadb/cli/info.py
 """MariaDB's adapter for the shared backend ``info`` command.
 
 The vocabulary, section selection, rendering and exit codes live in
@@ -53,7 +53,6 @@ from rhosocial.activerecord.backend.impl.mariadb.backend import MariaDBBackend
 from rhosocial.activerecord.backend.impl.mariadb.protocols import (
     MariaDBCTESupport,
     MariaDBFullTextSearchSupport,
-    MariaDBIntersectExceptSupport,
     MariaDBJSONFunctionSupport,
     MariaDBReturningSupport,
     MariaDBSequenceSupport,
@@ -119,7 +118,6 @@ PROTOCOL_FAMILY_GROUPS: Dict[str, List[type]] = {
 VENDOR_PROTOCOLS: Tuple[type, ...] = (
     MariaDBSequenceSupport,
     MariaDBReturningSupport,
-    MariaDBIntersectExceptSupport,
     MariaDBSystemVersioningSupport,
     MariaDBJSONFunctionSupport,
     MariaDBFullTextSearchSupport,

@@ -53,16 +53,28 @@ class MariaDBSetOperationMixin:
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['INTERSECT_EXCEPT'])
 
     def supports_set_operation_order_by(self) -> bool:
-        """Set operations support ORDER BY."""
+        """``ORDER BY`` follows the whole compound result.
+
+        MariaDB applies ``ORDER BY`` written after the last branch to the
+        combined result (see ``supports_set_operation_limit_offset`` for the
+        per-branch caveat).
+        """
         return True
 
     def supports_set_operation_limit_offset(self) -> bool:
-        """Set operations support LIMIT and OFFSET."""
+        """``LIMIT`` / ``OFFSET`` follow the whole compound result."""
         return True
 
     def supports_set_operation_for_update(self) -> bool:
-        """Set operations support FOR UPDATE."""
-        return True
+        """A locking clause is not a compound-query clause here.
+
+        MySQL/MariaDB refuse ``FOR UPDATE`` (and the shared-lock spelling) when
+        the query takes part in a ``UNION``: the clause belongs to a single
+        ``SELECT``, not to the combined result. Advertising True would let the
+        compound formatter render a clause the server rejects, so it answers
+        False and a locked arm is refused by name.
+        """
+        return False
 
 
 __all__ = ['MariaDBSetOperationMixin']

@@ -1,4 +1,4 @@
-# tests/rhosocial/activerecord_mariadb_test/feature/backend/construct/dialect/test_protocol_conformance.py
+﻿# tests/rhosocial/activerecord_mariadb_test/feature/backend/construct/dialect/test_protocol_conformance.py
 """
 Tests to verify MariaDBDialect protocol conformance and protocol non-overlap.
 
@@ -306,20 +306,22 @@ MARIADB_NOT_IMPLEMENTED = [
     # flags, and the core node refuses the modifier.
     dialect_protocols.InsertOrClauseSupport,
     # --- Backend-specific protocols with a member nothing implements ---
-    # These three were listed as supported only because they were bases of
+    # These two were listed as supported only because they were bases of
     # MariaDBDialect: inheriting a runtime-checkable Protocol copies its
     # ellipsis-bodied members onto the class, so isinstance() answered True
     # without any implementation behind it. With the protocol bases gone,
     # structural matching asks the real question and finds the gap:
     # * ``MariaDBCTESupport.supports_cte`` (the mixin answers
     #   ``supports_basic_cte`` instead),
-    # * ``MariaDBIntersectExceptSupport.supports_intersect_all`` /
-    #   ``supports_except_all``,
     # * ``MariaDBWindowFunctionSupport.supports_named_windows``.
     # Recorded here rather than papered over; move one back to
     # MYSQL_PROTOCOLS when its mixin actually implements every member.
+    #
+    # ``MariaDBIntersectExceptSupport`` is gone: after its two dead members
+    # (``supports_intersect_all`` / ``supports_except_all``) were removed, the
+    # protocol named exactly what core ``SetOperationSupport`` already declares,
+    # so the shared protocol is the one implemented and checked.
     mysql_protocols.MariaDBCTESupport,
-    mysql_protocols.MariaDBIntersectExceptSupport,
     mysql_protocols.MariaDBWindowFunctionSupport,
     # UUID value expressions (generation / nil-max constants / cast) are not
     # implemented yet on this dialect. Listed here so the omission is a
