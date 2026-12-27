@@ -1,4 +1,4 @@
-﻿# src/rhosocial/activerecord/backend/impl/mariadb/protocols/__init__.py
+# src/rhosocial/activerecord/backend/impl/mariadb/protocols/__init__.py
 """MariaDB dialect-specific protocol definitions.
 
 This module provides modular protocol classes for features specific to MariaDB,

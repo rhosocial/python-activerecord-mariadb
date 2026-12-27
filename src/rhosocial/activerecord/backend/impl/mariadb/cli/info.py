@@ -1,4 +1,4 @@
-﻿# src/rhosocial/activerecord/backend/impl/mariadb/cli/info.py
+# src/rhosocial/activerecord/backend/impl/mariadb/cli/info.py
 """MariaDB's adapter for the shared backend ``info`` command.
 
 The vocabulary, section selection, rendering and exit codes live in
