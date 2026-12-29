@@ -76,6 +76,10 @@ class MariaDBDMLOperationSupport(Protocol):
         """
         ...
 
+    def format_proposed_value(self, expr: Any) -> Tuple[str, tuple]:
+        """Spell the value the INSERT proposes for a column as ``VALUES(col)``."""
+        ...
+
     def supports_returning_for_insert(self) -> bool:
         """Whether RETURNING is supported for INSERT (MariaDB 10.5+)."""
         ...
