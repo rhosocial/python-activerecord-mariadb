@@ -295,6 +295,7 @@ class MariaDBDMLOperationMixin:
             Tuple of the ``VALUES(<quoted column>)`` spelling and an empty
             parameters tuple.
         """
+        self.validate_upsert_gate(expr)
         return f"VALUES({self.format_identifier(expr.column)})", ()
 
     def format_load_data_statement(self, expr: "MariaDBLoadDataStatement") -> Tuple[str, tuple]:
