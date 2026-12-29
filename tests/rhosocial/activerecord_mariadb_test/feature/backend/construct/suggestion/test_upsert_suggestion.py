@@ -73,6 +73,20 @@ class TestUpsertAnswer:
         assert answer.target_mode is None
         assert "cannot name" in answer.reason
 
+    def test_a_named_constraint_is_refused(self, dialect):
+        """There is no ON CONSTRAINT form; a constraint target is refused."""
+        answer = dialect.suggest_upsert(
+            _request(
+                action=ConflictAction.DO_UPDATE,
+                constraint="ux_users_email",
+                update_columns=("name",),
+            )
+        )
+
+        assert answer.status is SuggestionAnswerStatus.REFUSED
+        assert answer.mechanism is None
+        assert "constraint" in answer.reason
+
     def test_do_nothing_is_refused(self, dialect):
         """INSERT IGNORE also downgrades unrelated errors to warnings."""
         answer = dialect.suggest_upsert(_request(action=ConflictAction.DO_NOTHING))

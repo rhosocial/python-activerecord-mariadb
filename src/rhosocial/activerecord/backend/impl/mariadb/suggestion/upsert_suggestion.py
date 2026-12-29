@@ -41,6 +41,14 @@ _NAMED_TARGET_REFUSED = UpsertSuggestion(
     ),
 )
 
+_CONSTRAINT_TARGET_REFUSED = UpsertSuggestion(
+    status=SuggestionAnswerStatus.REFUSED,
+    reason=(
+        "ON DUPLICATE KEY UPDATE has no ON CONSTRAINT form and cannot name a "
+        "unique constraint"
+    ),
+)
+
 _DO_NOTHING_REFUSED = UpsertSuggestion(
     status=SuggestionAnswerStatus.REFUSED,
     reason=(
@@ -68,6 +76,8 @@ class MariaDBUpsertSuggestionMixin:
         """Answer with MariaDB's conflict-clause plan, or refuse it."""
         if request.object_kind is ObjectKind.VIEW:
             return _NOT_WRITABLE
+        if request.constraint is not None:
+            return _CONSTRAINT_TARGET_REFUSED
         if request.target:
             return _NAMED_TARGET_REFUSED
         if request.action is ConflictAction.DO_NOTHING:
