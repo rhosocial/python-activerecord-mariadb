@@ -280,6 +280,23 @@ class MariaDBDMLOperationMixin:
 
         return " ".join(parts), tuple(all_params)
 
+    def format_proposed_value(self, expr: Any) -> Tuple[str, tuple]:
+        """Spell the value the INSERT proposes for a column.
+
+        MariaDB names no ``excluded`` pseudo-relation: the incoming row's value
+        is read through ``VALUES(col)``, and the column is quoted by this
+        dialect like any other identifier. No parameter is bound -- the column
+        name is part of the text, not a value.
+
+        Args:
+            expr: ProposedValue instance naming ``column``.
+
+        Returns:
+            Tuple of the ``VALUES(<quoted column>)`` spelling and an empty
+            parameters tuple.
+        """
+        return f"VALUES({self.format_identifier(expr.column)})", ()
+
     def format_load_data_statement(self, expr: "MariaDBLoadDataStatement") -> Tuple[str, tuple]:
         """Format LOAD DATA INFILE statement.
 

@@ -60,6 +60,7 @@ from .table_constraint_change_suggestion import MariaDBTableConstraintChangeSugg
 from .table_index_change_suggestion import MariaDBTableIndexChangeSuggestionMixin
 from .table_reshape_suggestion import MariaDBTableReshapeSuggestionMixin
 from .text_encoding_suggestion import MariaDBTextEncodingSuggestionMixin
+from .upsert_suggestion import MariaDBUpsertSuggestionMixin
 
 __all__ = [
     "MARIADB_DATA_TYPE_SUGGESTIONS",
@@ -114,4 +115,5 @@ __all__ = [
     "MariaDBTableIndexChangeSuggestionMixin",
     "MariaDBTableReshapeSuggestionMixin",
     "MariaDBTextEncodingSuggestionMixin",
+    "MariaDBUpsertSuggestionMixin",
 ]

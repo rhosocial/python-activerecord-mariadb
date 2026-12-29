@@ -208,6 +208,7 @@ from .suggestion import (
     MariaDBTableIndexChangeSuggestionMixin,
     MariaDBTableReshapeSuggestionMixin,
     MariaDBTextEncodingSuggestionMixin,
+    MariaDBUpsertSuggestionMixin,
 )
 from .reserved_words import reserved_words_for_version
 from .show.dialect import MariaDBShowDialectMixin
@@ -296,6 +297,10 @@ class MariaDBDialect(
     MariaDBExplainFormatSuggestionMixin,
     MariaDBIndexSuggestionMixin,
     MariaDBSubstituteTypeSuggestionMixin,
+    # The upsert answer: MariaDB's clause is ON DUPLICATE KEY UPDATE, which
+    # cannot name a target, has no DO NOTHING form and no update-branch WHERE.
+    # It sits with the other plain value answers, ahead of SQLDialectBase.
+    MariaDBUpsertSuggestionMixin,
     # The bases below come in bundles: a backend mixin, then the core bundle
     # it stands in for. The backend's answer has to come first -- a mixin
     # placed after the class it overrides never wins -- so a new mixin goes
