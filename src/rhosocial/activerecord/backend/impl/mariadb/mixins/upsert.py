@@ -13,6 +13,25 @@ class MariaDBUpsertMixin:
         """UPSERT (ON DUPLICATE KEY UPDATE) is supported."""
         return True
 
+    def supports_on_conflict_clause(self) -> bool:
+        """MariaDB expresses upsert via ON DUPLICATE KEY UPDATE."""
+        return True
+
+    def supports_on_conflict_target(self) -> bool:
+        """False: ON DUPLICATE KEY fires on any unique violation."""
+        return False
+
+    def supports_on_conflict_do_nothing(self) -> bool:
+        """False: MariaDB has no DO NOTHING form (INSERT IGNORE is not it)."""
+        return False
+
+    def supports_on_conflict_do_update(self) -> bool:
+        return True
+
+    def supports_on_conflict_update_where(self) -> bool:
+        """False: ON DUPLICATE KEY UPDATE has no WHERE clause."""
+        return False
+
     def validate_upsert_gate(self, expr) -> bool:
         """One check: UPSERT is supported. Returns True or raises.
 
@@ -22,10 +41,6 @@ class MariaDBUpsertMixin:
         if not self.supports_upsert():
             raise UnsupportedFeatureError(self.name, "UPSERT")
         return True
-
-    def get_upsert_syntax_type(self) -> str:
-        """MariaDB uses ON DUPLICATE KEY UPDATE syntax."""
-        return "ON DUPLICATE KEY"
 
 
 __all__ = ['MariaDBUpsertMixin']

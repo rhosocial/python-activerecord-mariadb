@@ -36,6 +36,20 @@ class TestMariaDBOnConflictCapabilities:
     def test_supports_on_conflict_clause(self, dialect):
         assert dialect.supports_on_conflict_clause() is True
 
+    def test_the_clause_cannot_name_a_target(self, dialect):
+        """ON DUPLICATE KEY fires on any unique violation."""
+        assert dialect.supports_on_conflict_target() is False
+
+    def test_the_clause_has_no_do_nothing(self, dialect):
+        """INSERT IGNORE is not DO NOTHING: it also swallows unrelated errors."""
+        assert dialect.supports_on_conflict_do_nothing() is False
+
+    def test_the_clause_can_write_the_proposed_value(self, dialect):
+        assert dialect.supports_on_conflict_do_update() is True
+
+    def test_the_update_branch_has_no_where(self, dialect):
+        assert dialect.supports_on_conflict_update_where() is False
+
     def test_does_not_support_multiple_on_conflict_clauses(self, dialect):
         assert dialect.supports_multiple_on_conflict_clauses() is False
 
@@ -57,7 +71,7 @@ class TestMariaDBOnConflictRendering:
         source = ValuesSource(dialect, values_list=[[Parameter(dialect, 1), Parameter(dialect, "new")]])
         clause = OnConflictClause(
             dialect,
-            conflict_target=["id"],
+            None,
             update_assignments={"name": Column(dialect, "name", "excluded")},
         )
         expr = InsertStatement(
@@ -70,17 +84,27 @@ class TestMariaDBOnConflictRendering:
         )
         assert params == (1, "new")
 
-    def test_on_duplicate_key_do_nothing_noop(self, dialect):
-        """do_nothing renders the MariaDB no-op UPDATE id = id."""
+    def test_a_named_target_is_refused(self, dialect):
+        """The clause cannot honour the uniqueness the caller names."""
         source = ValuesSource(dialect, values_list=[[Parameter(dialect, 1)]])
-        clause = OnConflictClause(dialect, conflict_target=["id"], do_nothing=True)
-        expr = InsertStatement(dialect, into=Table(dialect, "users"), columns=["id"], source=source, on_conflict=clause)
-        sql, params = expr.to_sql()
-        assert sql == (
-            'INSERT INTO `users` (`id`) VALUES (%s) '
-            'ON DUPLICATE KEY UPDATE `id` = `id`'
+        clause = OnConflictClause(
+            dialect, ["id"], update_assignments={"name": Parameter(dialect, "x")}
         )
-        assert params == (1,)
+        expr = InsertStatement(
+            dialect, into=Table(dialect, "users"), columns=["id"], source=source, on_conflict=clause
+        )
+
+        with pytest.raises(UnsupportedFeatureError, match="cannot name the uniqueness"):
+            expr.to_sql()
+
+    def test_do_nothing_is_refused(self, dialect):
+        """There is no DO NOTHING form; the old no-op UPDATE is gone."""
+        source = ValuesSource(dialect, values_list=[[Parameter(dialect, 1)]])
+        clause = OnConflictClause(dialect, None, do_nothing=True)
+        expr = InsertStatement(dialect, into=Table(dialect, "users"), columns=["id"], source=source, on_conflict=clause)
+
+        with pytest.raises(UnsupportedFeatureError, match="no DO NOTHING clause"):
+            expr.to_sql()
 
     def test_insert_ignore_and_replace_still_work(self, dialect):
         """REPLACE INTO / INSERT IGNORE remain unaffected by the capability gate."""

@@ -6,6 +6,7 @@ LOAD DATA INFILE, and RETURNING clause support.
 """
 from typing import Any, List, Tuple, TYPE_CHECKING
 
+from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 from .backend import MARIADB_VERSION_BOUNDARIES
 
 if TYPE_CHECKING:
@@ -228,6 +229,11 @@ class MariaDBDMLOperationMixin:
     def format_on_conflict_clause(self, expr: Any) -> Tuple[str, tuple]:
         """Format ON DUPLICATE KEY UPDATE clause (MariaDB upsert).
 
+        Every part of the clause is validated before any spelling: this dialect
+        cannot name a conflict target, has no DO NOTHING form, and has no WHERE
+        on the update branch. A clause with no assignment is refused instead of
+        being rendered as the former ``id = id`` no-op UPDATE.
+
         Args:
             expr: OnConflictClause instance.
 
@@ -236,31 +242,41 @@ class MariaDBDMLOperationMixin:
         """
         from rhosocial.activerecord.backend.expression.bases import BaseExpression
 
+        self.validate_upsert_gate(expr)
+        self.validate_on_conflict_target(expr)
+        self.validate_on_conflict_do_nothing(expr)
+        self.validate_on_conflict_do_update(expr)
+        self.validate_on_conflict_update_where(expr)
+
+        if not expr.update_assignments:
+            raise UnsupportedFeatureError(
+                self.name,
+                "ON DUPLICATE KEY UPDATE without assignments",
+                "MariaDB has no DO NOTHING form; the clause must assign at least "
+                "one column with the proposed value.",
+            )
+
         all_params = []
         parts = ["ON DUPLICATE KEY UPDATE"]
 
         update_parts = []
-        if expr.update_assignments:
-            for col_name, value_expr in expr.update_assignments.items():
-                col_sql = self.format_identifier(col_name)
-                # The clause's contract declares ``BaseExpression`` values, so
-                # the kind is asserted rather than sniffed: a host value that
-                # used to be silently ``str()``-ed into the SQL text now
-                # fails here instead of rendering as SQL it was never
-                # checked against.
-                if not isinstance(value_expr, BaseExpression):
-                    raise TypeError(
-                        f"update_assignments[{col_name!r}] must be a "
-                        f"BaseExpression, got {type(value_expr).__name__}"
-                    )
-                val_sql, val_params = value_expr.to_sql()
-                all_params.extend(val_params)
-                update_parts.append(f"{col_sql} = {val_sql}")
+        for col_name, value_expr in expr.update_assignments.items():
+            col_sql = self.format_identifier(col_name)
+            # The clause's contract declares ``BaseExpression`` values, so
+            # the kind is asserted rather than sniffed: a host value that
+            # used to be silently ``str()``-ed into the SQL text now
+            # fails here instead of rendering as SQL it was never
+            # checked against.
+            if not isinstance(value_expr, BaseExpression):
+                raise TypeError(
+                    f"update_assignments[{col_name!r}] must be a "
+                    f"BaseExpression, got {type(value_expr).__name__}"
+                )
+            val_sql, val_params = value_expr.to_sql()
+            all_params.extend(val_params)
+            update_parts.append(f"{col_sql} = {val_sql}")
 
-        if update_parts:
-            parts.append(" ".join(update_parts))
-        else:
-            parts.append(f"{self.format_identifier('id')} = {self.format_identifier('id')}")
+        parts.append(" ".join(update_parts))
 
         return " ".join(parts), tuple(all_params)
 
