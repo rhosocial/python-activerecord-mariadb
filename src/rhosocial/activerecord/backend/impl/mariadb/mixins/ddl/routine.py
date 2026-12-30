@@ -53,7 +53,7 @@ class MariaDBRoutineMixin:
         return False
 
     def _require_routine_kind(self, label: str, value, kind: type) -> None:
-        """Refuse a routine object of the wrong kind before it renders.
+        """Refuse a routine object of the wrong kind before it formats.
 
         The two FUNCTION formatters accept either a MariaDB or a core routine
         expression and tell them apart by their declared class, so the
@@ -64,7 +64,7 @@ class MariaDBRoutineMixin:
 
         Args:
             label: The ``<Class>.<slot>`` the message should point at.
-            value: The object about to be rendered.
+            value: The object about to be formatted.
             kind: The class this call site requires.
 
         Raises:
@@ -82,7 +82,7 @@ class MariaDBRoutineMixin:
         ``(mode, name, type)``, or ``(name, type)``. A parameter name is
         an identifier but never a qualified one -- it lives inside the
         routine's own signature -- so it takes the identifier formatter
-        rather than the qualified-name renderer.
+        rather than the qualified-name formatter.
 
         This is a method rather than a module-level function because it
         formats an identifier, and only the dialect formats identifiers.
@@ -132,7 +132,7 @@ class MariaDBRoutineMixin:
 
         Raises:
             TypeError: ``expr.routine`` is not a Procedure. It carries its own
-                format_method, so a Function would render as a well-formed
+                format_method, so a Function would format as a well-formed
                 CREATE PROCEDURE over that function's name.
         """
         from rhosocial.activerecord.backend.expression.objects import Procedure
@@ -206,19 +206,19 @@ class MariaDBRoutineMixin:
 
         The core node names its routine through ``function`` and its
         parameters as ``{"name": ..., "type": ...}`` mappings. MariaDB's own
-        stored-function node is a distinct kind and renders through
+        stored-function node is a distinct kind and formats through
         ``format_mariadb_create_function_statement``.
 
         The node carries one optional modifier, ``OR REPLACE``; the MariaDB
         modifiers (``IF NOT EXISTS``, ``DETERMINISTIC``, ``AGGREGATE``) have
-        no field here, so this formatter never renders them.
+        no field here, so this formatter never formats them.
 
         Raises:
             UnsupportedFeatureError: ``or_replace`` is set below the 10.1.3
                 floor.
             TypeError: The node is not a core ``CreateFunctionStatement``, or
                 the named routine is not a Function. A Procedure carries its
-                own format_method and would render as a well-formed
+                own format_method and would format as a well-formed
                 CREATE FUNCTION over the procedure's name.
         """
         from rhosocial.activerecord.backend.expression.statements import (
@@ -275,7 +275,7 @@ class MariaDBRoutineMixin:
         The node names its routine through ``routine``, carries ``params``
         and the MariaDB-only modifiers (``OR REPLACE``, ``IF NOT EXISTS``,
         ``DETERMINISTIC``, ``AGGREGATE``). Core's portable SQL/PSM node is a
-        distinct kind and renders through ``format_create_function_statement``.
+        distinct kind and formats through ``format_create_function_statement``.
 
         Each modifier is appended in MariaDB's grammar order, and each
         version-gated one is refused here, before the SQL is assembled.
@@ -285,7 +285,7 @@ class MariaDBRoutineMixin:
                 below the 10.1.3 floor.
             TypeError: The node is not a MariaDB routine expression, or the
                 named routine is not a Function. A Procedure carries its own
-                format_method and would render as a well-formed
+                format_method and would format as a well-formed
                 CREATE FUNCTION over the procedure's name.
         """
         from rhosocial.activerecord.backend.expression.objects import Function
@@ -343,7 +343,7 @@ class MariaDBRoutineMixin:
 
         The core node names the routine through ``function`` and declares
         ``cascade`` / ``restrict``. MariaDB's own node is a distinct kind and
-        renders through ``format_mariadb_drop_function_statement``.
+        formats through ``format_mariadb_drop_function_statement``.
 
         Raises:
             UnsupportedFeatureError: ``cascade`` or ``restrict`` is set, which
@@ -404,7 +404,7 @@ class MariaDBRoutineMixin:
         The node names the routine through ``routine`` and carries no
         dependent-object flags: there is no ``cascade`` / ``restrict`` field
         to honour, and MariaDB rejects both spellings anyway. Core's portable
-        node is a distinct kind and renders through
+        node is a distinct kind and formats through
         ``format_drop_function_statement``.
 
         Raises:
@@ -470,7 +470,7 @@ class MariaDBRoutineMixin:
                 arg_parts.append(self.get_parameter_placeholder())
                 params.append(arg)
         # ``CALL`` names a procedure, which is a routine object: the database
-        # slot is part of the name, so it renders like any other qualified
+        # slot is part of the name, so it formats like any other qualified
         # name rather than being concatenated here.
         procedure_sql, _ = expr.procedure.to_sql()
         parts = ["CALL", procedure_sql, f"({', '.join(arg_parts)})"]

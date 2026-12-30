@@ -97,7 +97,7 @@ class MariaDBReplicationInfo:
     the current file here would be a second copy of one fact.
 
     Galera is not here, and the reason is a fact about the answer rather
-    than an omission: a Galera-enabled build reports its cluster state
+    than an omission: a Galera-enabled variant reports its cluster state
     through ``wsrep_*`` variables and ``SHOW STATUS LIKE 'wsrep%'``, which
     a stock primary/replica server does not produce at all, and a replica
     of a Galera cluster is a ``SHOW SLAVE STATUS`` row like any other. A

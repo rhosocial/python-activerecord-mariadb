@@ -1,7 +1,7 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/cli/info.py
 """MariaDB's adapter for the shared backend ``info`` command.
 
-The vocabulary, section selection, rendering and exit codes live in
+The vocabulary, section selection, formatting and exit codes live in
 :mod:`rhosocial.activerecord.backend.cli.info`; this module supplies the
 MariaDB answers: connection flags from :mod:`.connection`, a
 ``MariaDBBackend`` factory that connects only when the caller named a
@@ -147,7 +147,7 @@ class _OfflineMariaDBBackend(MariaDBBackend):
 
 
 def _offline_backend(args: argparse.Namespace) -> Any:
-    """Build an unconnected backend carrying *args*' connection identity."""
+    """Create an unconnected backend carrying *args*' connection identity."""
     version = info_cli._parse_version(
         args.version or ".".join(str(part) for part in DEFAULT_VERSION)
     )

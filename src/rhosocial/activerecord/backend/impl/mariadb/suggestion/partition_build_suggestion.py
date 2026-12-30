@@ -29,7 +29,7 @@ __all__ = ["MariaDBPartitionBuildSuggestionMixin"]
 
 
 def _subpartition_problem(dialect, parent_word, specification, keys):
-    """Return why a subpartition declaration cannot be rendered, if any."""
+    """Return why a subpartition declaration cannot be formatted, if any."""
     if specification is None:
         return None
     if not dialect.supports_subpartitioning():

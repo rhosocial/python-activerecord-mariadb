@@ -27,7 +27,7 @@ class MariaDBGroupingMixin:
         return False
 
     def format_grouping_clause(self, expr: "GroupingClause") -> Tuple[str, tuple]:
-        """Render the grouping clause through the shared formatter.
+        """Format the grouping clause through the shared formatter.
 
         Declared here so every member of the group resolves to this backend;
         the spelling is core's, which already refuses CUBE and GROUPING SETS

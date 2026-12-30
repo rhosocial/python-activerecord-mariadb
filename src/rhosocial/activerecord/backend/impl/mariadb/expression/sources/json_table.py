@@ -70,13 +70,13 @@ class MariaDBJSONTableExpression(BaseExpression):
         columns: List of column definitions
         nested_paths: Optional list of NESTED PATH definitions. MariaDB's
             grammar does not allow an alias on a NESTED PATH, so
-            ``NestedPath.alias`` is not rendered.
+            ``NestedPath.alias`` is not formatted.
         alias: Table alias. Required by MariaDB when the result is joined.
     """
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_json_table_expression"
 
     def __init__(

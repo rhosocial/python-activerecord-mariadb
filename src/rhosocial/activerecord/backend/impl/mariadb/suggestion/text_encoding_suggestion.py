@@ -34,7 +34,7 @@ class MariaDBTextEncodingSuggestionMixin:
 
     The pair is passed through this dialect's own validation, so a future
     version gate that removes either name makes this answer fail loudly here
-    rather than render an unsupported DDL elsewhere.
+    rather than format an unsupported DDL elsewhere.
 
     Deliberately a plain class, not a subclass of the runtime-checkable
     protocol: that would put a Protocol into the dialect MRO ahead of

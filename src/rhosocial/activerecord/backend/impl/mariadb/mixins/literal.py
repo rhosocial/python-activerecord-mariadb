@@ -12,7 +12,7 @@ scenario ``mariadb_131rc``):
   ``SELECT X'0102FF'`` returns those bytes and a ``VARBINARY(16)`` /
   ``TINYBLOB DEFAULT X'0102FF'`` fills the column with them on insert;
   lower-case hex is accepted too, and upper-case is what this dialect
-  renders. Quoting the bytes as text would read back as text -- the wrong
+  formats. Quoting the bytes as text would read back as text -- the wrong
   value in a binary column and the wrong length besides.
 * ``UUID`` becomes the bare quoted canonical text. ``CHAR(36) DEFAULT
   '...'`` and the native ``UUID`` column type (MariaDB 10.7+) accept it
@@ -52,7 +52,7 @@ class MariaDBLiteralValueMixin:
     __capability_kind__ = "container"
 
     def format_literal(self, expr: Any) -> str:
-        """Render *value* as inline SQL text, MariaDB's spelling where it has one.
+        """Format *value* as inline SQL text, MariaDB's spelling where it has one.
 
         Args:
             value: The host value to write into the statement.

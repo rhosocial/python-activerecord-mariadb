@@ -137,7 +137,7 @@ class MariaDBDMLOperationMixin:
 
         Raises:
             TypeError: ``expr.into`` is not a Table. It carries its own
-                format_method, so an Index would render as a well-formed
+                format_method, so an Index would format as a well-formed
                 INSERT over that index's name.
             ValueError: If both 'ignore' and 'replace' are specified,
                        or if 'replace' is used with 'on_conflict'.
@@ -227,7 +227,7 @@ class MariaDBDMLOperationMixin:
                     "RETURNING clause for INSERT requires MariaDB 10.5 or later."
                 )
             # RETURNING is spelled here: a clause to return is the INSERT's
-            # own, and an expression node renders itself.
+            # own, and an expression node formats itself.
             returning_parts: List[str] = []
             returning_params: List[Any] = []
             for item in expr.returning.expressions:
@@ -248,7 +248,7 @@ class MariaDBDMLOperationMixin:
         Every part of the clause is validated before any spelling: this dialect
         cannot name a conflict target, has no DO NOTHING form, and has no WHERE
         on the update branch. A clause with no assignment is refused instead of
-        being rendered as the former ``id = id`` no-op UPDATE.
+        being formatted as the former ``id = id`` no-op UPDATE.
 
         Args:
             expr: OnConflictClause instance.
@@ -283,7 +283,7 @@ class MariaDBDMLOperationMixin:
             # The clause's contract declares ``BaseExpression`` values, so
             # the kind is asserted rather than sniffed: a host value that
             # used to be silently ``str()``-ed into the SQL text now
-            # fails here instead of rendering as SQL it was never
+            # fails here instead of formatting as SQL it was never
             # checked against.
             if not isinstance(value_expr, BaseExpression):
                 raise TypeError(
@@ -327,7 +327,7 @@ class MariaDBDMLOperationMixin:
 
         Raises:
             TypeError: ``expr.table`` is not a Table. LOAD DATA writes rows
-                into a relation, so an Index here would render as a well-formed
+                into a relation, so an Index here would format as a well-formed
                 statement over that index's name.
         """
         from rhosocial.activerecord.backend.expression.objects import Table

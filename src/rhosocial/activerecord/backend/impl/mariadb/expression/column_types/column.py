@@ -11,7 +11,7 @@ have no generic equivalent:
 * ``INVISIBLE`` — column hidden from ``SELECT *``.
 
 These live on ``MariaDBColumnDefinition`` (deriving the generic
-``ColumnDefinition``) and are rendered by the MariaDB
+``ColumnDefinition``) and are formatted by the MariaDB
 ``format_column_definition`` override. They are declared through
 ``MariaDBColumnOptions`` (deriving the generic ``ColumnOptions``).
 
@@ -146,7 +146,7 @@ class MariaDBColumnOptions(ColumnOptions):
         self.invisible = invisible
 
     def column_definition_class(self):
-        """Build a ``MariaDBColumnDefinition`` for these options."""
+        """Create a ``MariaDBColumnDefinition`` for these options."""
         return MariaDBColumnDefinition
 
     def apply_to(self, column) -> None:

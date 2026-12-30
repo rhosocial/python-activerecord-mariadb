@@ -109,7 +109,7 @@ class MariaDBTransactionManager(MariaDBTransactionMixin, TransactionManager):
                 self.log(logging.DEBUG, f"Executing: {set_sql}")
                 cursor.execute(set_sql)
 
-        # Build START TRANSACTION with optional READ ONLY/READ WRITE
+        # Format START TRANSACTION with optional READ ONLY/READ WRITE
         if self._transaction_mode == TransactionMode.READ_ONLY:
             begin_sql = "START TRANSACTION READ ONLY"
         elif self._transaction_mode == TransactionMode.READ_WRITE:

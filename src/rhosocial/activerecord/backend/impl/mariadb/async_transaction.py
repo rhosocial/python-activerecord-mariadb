@@ -65,7 +65,7 @@ class AsyncMariaDBTransactionManager(MariaDBTransactionMixin, AsyncTransactionMa
                 self.log(logging.DEBUG, f"Executing: {set_sql}")
                 await cursor.execute(set_sql)
 
-        # Build START TRANSACTION with optional mode
+        # Format START TRANSACTION with optional mode
         if self._transaction_mode == TransactionMode.READ_ONLY:
             begin_sql = "START TRANSACTION READ ONLY"
         elif self._transaction_mode == TransactionMode.READ_WRITE:

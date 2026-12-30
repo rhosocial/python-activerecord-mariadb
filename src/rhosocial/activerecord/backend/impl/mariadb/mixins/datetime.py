@@ -75,7 +75,7 @@ class MariaDBDateTimeMixin:
         that ``TIMESTAMPDIFF(SECOND, ...)`` would drop, and the division is
         parenthesised so the node composes as an operand.
 
-        The operands are rendered in the order the SQL writes them -- ``start``
+        The operands are formatted in the order the SQL writes them -- ``start``
         then ``end`` -- so the bind parameters follow that order rather than the
         constructor's argument order.
         """

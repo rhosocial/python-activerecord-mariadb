@@ -257,7 +257,7 @@ class MariaDBIntrospectorMixin(IntrospectorMixin):
         sides carry a type it compares the objects with ``!=``, and only when
         one side is ``None`` does it fall back to comparing the ``data_type``
         string. Core's ``DataType.parse_data_type_str`` is now a fallback that
-        only builds a ``CustomType``; real parsing is this backend's
+        only creates a ``CustomType``; real parsing is this backend's
         introspection parser (``type_parser.MariaDBTypeParser``). MariaDB was
         the only backend that left the field at its ``None`` default, so on this
         backend the whole
@@ -1281,7 +1281,7 @@ class MariaDBIntrospectorMixin(IntrospectorMixin):
         ]
 
     # ------------------------------------------------------------------ #
-    # Statement factories — one node per question, rendered by the dialect
+    # Statement factories — one node per question, formatted by the dialect
     # ------------------------------------------------------------------ #
 
     def target_schema(self, schema: Optional[str]) -> str:

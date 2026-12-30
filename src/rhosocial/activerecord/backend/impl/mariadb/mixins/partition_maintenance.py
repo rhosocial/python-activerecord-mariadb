@@ -185,11 +185,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
         The validation clause is a two-spelling alternative; each requested
         spelling is consumed through its own probe: refused by name when the
         configured version's grammar does not accept it (measured boundary:
-        11.4), rendered when it does. Neither parameter set renders no clause.
+        11.4), formatted when it does. Neither parameter set formats no clause.
 
-        The objects are checked before they are rendered because a partition
+        The objects are checked before they are formatted because a partition
         statement names tables and only tables: a View or a Sequence in either
-        slot would render through its own formatter and produce a well-formed
+        slot would be formatted through its own formatter and produce a well-formed
         ALTER TABLE against the wrong kind of object.
         """
 

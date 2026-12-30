@@ -158,10 +158,10 @@ def _format_size(size_bytes: int) -> str:
 
 
 def _format_switch(value: Optional[bool]) -> str:
-    """Render one yes/no fact, keeping "not reported" out of the answers.
+    """Format one yes/no fact, keeping "not reported" out of the answers.
 
     MariaDB answers a switch ON or OFF and leaves a fact the question
-    could not reach unset, so ``None`` renders as ``N/A`` rather than being
+    could not reach unset, so ``None`` formats as ``N/A`` rather than being
     read as OFF.
     """
     if value is None:
@@ -479,7 +479,7 @@ def _display_status_rich(status: MariaDBServerOverview, verbose: int = 0):
         console.print()
 
     # Binary log section -- MariaDB's own family, typed in
-    # status_types.py. A fact the server did not report renders as N/A,
+    # status_types.py. A fact the server did not report formats as N/A,
     # never as off.
     binary_log = status.binary_log
     if binary_log is not None:

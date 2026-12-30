@@ -42,7 +42,7 @@ class MariaDBAdminMixin:
 
     An account is ``'user'@'host'`` and a privilege list may carry column
     lists. Neither is a qualified database name, so neither goes through
-    the qualified-name renderer -- but both *do* format identifiers, and
+    the qualified-name formatter -- but both *do* format identifiers, and
     only a dialect may do that. They are therefore methods here rather
     than module-level helpers taking a dialect argument: the behaviour is
     unchanged and the identifier formatting stays on the dialect.

@@ -3,7 +3,7 @@
 DDL named expression functions for MariaDB migration examples.
 
 Each function receives a *dialect* and returns a DDL expression object.
-These are the building blocks used by NamedMigration up()/down() methods.
+These are the pieces used by NamedMigration up()/down() methods.
 """
 from rhosocial.activerecord.base.derivation import TableDeriver  # noqa: E402
 

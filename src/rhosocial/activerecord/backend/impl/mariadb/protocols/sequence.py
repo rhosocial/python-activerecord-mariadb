@@ -14,7 +14,7 @@ declared in one place:
 
 The three statement formatters take the expression core dispatches with, so a
 core ``CreateSequenceStatement`` / ``DropSequenceStatement`` /
-``AlterSequenceStatement`` renders through this backend.
+``AlterSequenceStatement`` formats through this backend.
 """
 
 from typing import Protocol, Tuple, runtime_checkable, TYPE_CHECKING

@@ -1,7 +1,7 @@
 """
 MariaDB JSON_TABLE - Convert JSON data to relational format (MariaDB 8.0+).
 
-Demonstrates using MariaDBJSONTableExpression with QueryStatement to build
+Demonstrates using MariaDBJSONTableExpression with QueryStatement to format
 a SELECT query that flattens JSON array data into relational rows.
 """
 
@@ -116,7 +116,7 @@ if __name__ == "__main__":
     json_table_sql, json_table_params = json_table.to_sql()
     print(f"JSON_TABLE SQL: {json_table_sql}")
 
-    # Build the query using QueryStatement with a comma-separated FROM clause
+    # Create the query using QueryStatement with a comma-separated FROM clause
     # (equivalent to an implicit CROSS JOIN).
     # Note: MariaDBJSONTableExpression is not yet in the FromSourceType validation whitelist,
     # so we temporarily disable strict validation when generating SQL.

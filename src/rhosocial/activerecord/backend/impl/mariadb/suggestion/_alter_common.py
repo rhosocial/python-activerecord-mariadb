@@ -1,5 +1,5 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/suggestion/_alter_common.py
-"""Shared answer builders for MariaDB's per-operation ALTER suggestions.
+"""Shared answer creators for MariaDB's per-operation ALTER suggestions.
 
 One ALTER operation is one protocol, one method and one value class.  The
 mixins share only the construction of the answer -- property reports, failure
@@ -30,7 +30,7 @@ _REFUSED_REASON = "the operation was refused"
 
 
 class _MariaDBAlterSuggestionBase:
-    """Answer builders shared by MariaDB's per-operation ALTER mixins."""
+    """Answer creators shared by MariaDB's per-operation ALTER mixins."""
 
     def _table(self, request: Any) -> Optional[Table]:
         """The request's table when it is a real expression reference."""
@@ -57,7 +57,7 @@ class _MariaDBAlterSuggestionBase:
         reasons: Optional[Mapping[Any, str]] = None,
         requires_data: bool = False,
     ) -> Any:
-        """Build a satisfied answer carrying an executable step chain."""
+        """Create a satisfied answer carrying an executable step chain."""
         steps = tuple(steps)
         transactional = bool(self.supports_transactional_ddl())
         return value_class(
@@ -78,7 +78,7 @@ class _MariaDBAlterSuggestionBase:
         honoured: Sequence[Any] = (),
         reasons: Optional[Mapping[Any, str]] = None,
     ) -> Any:
-        """Build a satisfied no-action answer for the requested operation."""
+        """Create a satisfied no-action answer for the requested operation."""
         return value_class(
             status=SuggestionAnswerStatus.SATISFIED,
             state=SuggestionValueState.ABSENT,
@@ -96,7 +96,7 @@ class _MariaDBAlterSuggestionBase:
         honoured: Sequence[Any] = (),
         reasons: Optional[Mapping[Any, str]] = None,
     ) -> Any:
-        """Build an operation-specific refusal with a typed route and a reason."""
+        """Create an operation-specific refusal with a typed route and a reason."""
         merged = {item: _REFUSED_REASON for item in request.requested}
         merged.update(reasons or {})
         return value_class(

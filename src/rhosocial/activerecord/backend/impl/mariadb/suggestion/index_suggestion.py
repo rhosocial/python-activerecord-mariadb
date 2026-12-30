@@ -34,7 +34,7 @@ class MariaDBIndexSuggestionMixin:
 
     ``HASH`` is engine-dependent: the MEMORY and NDB engines implement hash
     indexes, while InnoDB -- the engine this dialect recommends for ordinary
-    tables -- accepts ``USING HASH`` in its grammar but builds a B-tree under
+    tables -- accepts ``USING HASH`` in its grammar but uses a B-tree under
     it, so the member describes the accepted spelling rather than a promise of
     a hash access path on every engine.
 

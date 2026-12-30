@@ -15,7 +15,7 @@ class MariaDBTypeSupport(Protocol):
     What this protocol is for
     -------------------------
     Core's :class:`~...dialect.protocols.DataTypeSupport` already covers
-    "can this dialect render the concept named X" through the
+    "can this dialect format the concept named X" through the
     ``format_data_type_<name>`` / ``supports_data_type_<name>`` naming family,
     and that family is deliberately **not** enumerated here: a type's generic
     ``name`` is the contract, so a backend that adds one needs no change to the
@@ -50,7 +50,7 @@ class MariaDBTypeSupport(Protocol):
     The two members that *are* version-dependent answer for the **server**, not
     for the type: :meth:`supports_mariadb_xml_type` is false below 12.3 because
     the column type does not exist there, which is a fact about MariaDB versions
-    and not about the type's shape. The per-type rendering gate that callers
+    and not about the type's shape. The per-type formatting gate that callers
     actually branch on is ``supports_data_type_mariadb_xml`` on the dialect,
     which is the same comparison read through the naming convention.
     """
@@ -161,7 +161,7 @@ class MariaDBTypeSupport(Protocol):
         ``POINT REF_SYSTEM_ID=4326`` names the coordinate reference system the
         column is declared for. MariaDB's spelling is ``REF_SYSTEM_ID=<n>`` --
         ``SRID <n>`` is MySQL's attribute and is rejected with errno 1064 by
-        every MariaDB server measured -- so only the former is rendered or
+        every MariaDB server measured -- so only the former is formatted or
         read back. It is a *declaration*, not a constraint: stored values keep
         their own SRID and MariaDB does not enforce the attribute against them.
         Two spatial columns declaring different systems are still not
@@ -211,6 +211,6 @@ class MariaDBTypeSupport(Protocol):
         Below 10.7 there is no UUID type and the idiom is
         :class:`~...expression.types.MariaDBBinaryType` with ``length=16``,
         which is a 16-byte binary column and nothing more — so on such a server
-        a caller wanting a UUID should build that, not this class.
+        a caller wanting a UUID should create that, not this class.
         """
         ...

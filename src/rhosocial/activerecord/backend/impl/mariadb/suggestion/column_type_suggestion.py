@@ -59,7 +59,7 @@ class MariaDBColumnTypeSuggestionMixin(MariaDBSpecificColumnTypeSuggestionMixin)
 
         * **10.2 and above** :class:`~...column_types.JSONColumn`. Note what
           is *not* gated here: neither the ``->`` / ``->>`` operators (native
-          only from 13.1, and this backend renders ``JSON_EXTRACT`` instead,
+          only from 13.1, and this backend formats ``JSON_EXTRACT`` instead,
           which works on every version) nor ``JSON_EQUALS`` (13.1+). Those are
           *operation* facts, owned by the JSON mixin's own capability probes,
           where a caller can ask about one operation instead of losing the
@@ -89,7 +89,7 @@ class MariaDBColumnTypeSuggestionMixin(MariaDBSpecificColumnTypeSuggestionMixin)
                 entries[python_type] = ColumnTypeEntry.valued(column_class)
 
         # ``version_at_least``, not a bare ``self.version``: this map is read
-        # while a model class is being built, which happens before any
+        # while a model class is being created, which happens before any
         # connection, and the strict form raises when the dialect has not been
         # adapted. An unadapted dialect answers "not at least 10.2", which is
         # the conservative answer -- a refusal for ``dict`` -- and adaptation

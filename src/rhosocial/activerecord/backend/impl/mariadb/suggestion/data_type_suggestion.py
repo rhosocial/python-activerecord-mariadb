@@ -35,7 +35,7 @@ class MariaDBDataTypeSuggestionMixin:
         type, so the suggestion falls back to ``VARCHAR(36)``: the text form is
         the storage every version accepts. The table is copied per call rather
         than mutated, so the per-version answer cannot leak into the next
-        dialect built at a different version.
+        dialect created at a different version.
         """
         from rhosocial.activerecord.backend.expression.types import VarCharType
 

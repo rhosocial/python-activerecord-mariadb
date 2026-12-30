@@ -64,7 +64,7 @@ class MariaDBMaintenanceMixin:
 
         operation = expr.operation.value
         # Maintenance targets are relations and arrive as objects, so each one
-        # is rendered by `format_table_object`. That is what makes
+        # is formatted by `format_table_object`. That is what makes
         # ``ANALYZE TABLE app`.`users`` expressible: the database is a slot on
         # the object, not a string this method would have to assemble.
         tables = ", ".join(table.to_sql()[0] for table in expr.tables)
@@ -106,7 +106,7 @@ class MariaDBMaintenanceMixin:
         return UnsupportedFeatureError(self.name, feature, suggestion)
 
     def _persistent_target(self, persistent) -> str:
-        """Render the PERSISTENT FOR target clause."""
+        """Format the PERSISTENT FOR target clause."""
         if persistent is True or persistent == "all":
             return "ALL"
         if isinstance(persistent, dict):

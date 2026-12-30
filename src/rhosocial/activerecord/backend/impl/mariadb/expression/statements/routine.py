@@ -80,7 +80,7 @@ class MariaDBCreateProcedureStatement(MariaDBRoutineExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_create_procedure_statement"
 
 
@@ -89,7 +89,7 @@ class MariaDBDropProcedureStatement(MariaDBRoutineExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_drop_procedure_statement"
 
     def __init__(
@@ -108,7 +108,7 @@ class MariaDBCreateFunctionStatement(MariaDBRoutineExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_create_function_statement"
 
     routine_kind = Function
@@ -144,7 +144,7 @@ class MariaDBDropFunctionStatement(MariaDBRoutineExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_drop_function_statement"
 
     routine_kind = Function
@@ -173,7 +173,7 @@ class MariaDBCallStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_call_statement"
 
     def __init__(

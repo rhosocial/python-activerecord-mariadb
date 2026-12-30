@@ -61,7 +61,7 @@ class MariaDBTableSupport(TableObjectSupport, Protocol):
     """
 
     def format_references_clause(self, expr: "ReferencesClause") -> Tuple[str, tuple]:
-        """Render ``REFERENCES`` with MariaDB's spaced column list.
+        """Format ``REFERENCES`` with MariaDB's spaced column list.
 
         Core spells the column list unspaced; this override is the one place
         the backend's ``SHOW CREATE TABLE``-compatible spelling is produced.

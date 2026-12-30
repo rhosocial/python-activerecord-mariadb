@@ -94,14 +94,14 @@ class MariaDBAlterConstraintModifierMixin:
     between them -- a primary key symbol is not in the name space. A
     declaration-only action is therefore refused by feature name
     (``UnsupportedFeatureError`` naming ``DROP CONSTRAINT by kind``). An
-    action carrying both addresses renders by the **name** only when the
+    action carrying both addresses formats by the **name** only when the
     declaration carries that same name -- an unequal or unnamed declaration is
     an **ambiguous address** and is refused, never resolved by preference.
 
     The addressing rule is core's, not restated here: this formatter calls
     ``ConstraintMixin._resolve_drop_constraint_address`` first and spells
     only the answer ``"name"``. A kind answer (a subclass that advertises
-    ``supports_drop_constraint_by_kind()``) has no name to render here, so it
+    ``supports_drop_constraint_by_kind()``) has no name to format here, so it
     raises ``NotImplementedError`` naming the override requirement instead of
     inventing a spelling.
     """
@@ -149,7 +149,7 @@ class MariaDBAlterConstraintModifierMixin:
         if address != "name":
             # Reachable only when a subclass advertises
             # ``supports_drop_constraint_by_kind()``; the resolver returned a
-            # kind address, and this formatter has no kind spelling to render.
+            # kind address, and this formatter has no kind spelling to format.
             raise NotImplementedError(
                 f"{self.name} advertises supports_drop_constraint_by_kind() "
                 f"but does not override format_drop_table_constraint_action; "

@@ -268,8 +268,8 @@ class MariaDBRoutineInfo:
         security_type: ``DEFINER`` or ``INVOKER``.
         comment: The routine's ``COMMENT``.
         definer: The definer as ``user@host``.
-        created: Creation timestamp, as the server rendered it.
-        last_altered: Last-alteration timestamp, as the server rendered it.
+        created: Creation timestamp, as the server formatted it.
+        last_altered: Last-alteration timestamp, as the server formatted it.
     """
 
     schema: str

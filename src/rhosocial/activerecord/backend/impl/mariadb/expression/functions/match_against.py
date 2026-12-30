@@ -67,7 +67,7 @@ class MariaDBMatchAgainstExpression(
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_match_against_expression"
 
 

@@ -103,7 +103,7 @@ def power(
 
     Returns the value of base raised to the power of exponent. The same
     standard node as :func:`pow`; MariaDB spells the synonym ``POW`` and
-    this backend renders the class's ``POWER``.
+    this backend formats the class's ``POWER``.
 
     Usage:
         - power(dialect, Parameter(dialect, 2), Parameter(dialect, 3)) -> POWER(2, 3)

@@ -53,7 +53,7 @@ class MariaDBSequenceQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_sequence_query"
 
 
@@ -79,7 +79,7 @@ class MariaDBTableOptionsQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_table_options_query"
 
 
@@ -115,7 +115,7 @@ class MariaDBPartitionQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_query"
 
 
@@ -143,7 +143,7 @@ class MariaDBRoutineQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_routine_query"
 
 
@@ -169,5 +169,5 @@ class MariaDBConstraintQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_constraint_query"

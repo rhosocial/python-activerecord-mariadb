@@ -75,7 +75,7 @@ class MariaDBFlushStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_flush_statement"
 
     def __init__(
@@ -101,7 +101,7 @@ class MariaDBKillStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_kill_statement"
 
     def __init__(
@@ -120,7 +120,7 @@ class MariaDBShutdownStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_shutdown_statement"
 
     def __init__(
@@ -146,7 +146,7 @@ class MariaDBCreateUserStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_create_user_statement"
 
     def __init__(
@@ -168,7 +168,7 @@ class MariaDBAlterUserStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_alter_user_statement"
 
     def __init__(
@@ -190,7 +190,7 @@ class MariaDBDropUserStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_drop_user_statement"
 
     def __init__(
@@ -210,7 +210,7 @@ class MariaDBCreateRoleStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_create_role_statement"
 
     def __init__(
@@ -230,7 +230,7 @@ class MariaDBDropRoleStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_drop_role_statement"
 
     def __init__(
@@ -269,7 +269,7 @@ class MariaDBGrantStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_grant_statement"
 
     def __init__(
@@ -297,7 +297,7 @@ class MariaDBRevokeStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_revoke_statement"
 
     def __init__(
@@ -321,7 +321,7 @@ class MariaDBDenyStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_deny_statement"
 
     def __init__(

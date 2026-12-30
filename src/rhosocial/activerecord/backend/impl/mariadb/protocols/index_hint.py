@@ -37,11 +37,11 @@ class MariaDBIndexHintSupport(Protocol):
     """
 
     def format_mariadb_index_hinted_relation(self, expr: "MariaDBIndexHintedRelationRef") -> Tuple[str, tuple]:
-        """Render a table reference followed by its old-style index hints.
+        """Format a table reference followed by its old-style index hints.
 
         Args:
             expr: A ``MariaDBIndexHintedRelationRef``, the reference whose
-                hints are being rendered.
+                hints are being formatted.
 
         Returns:
             Tuple of (SQL string, parameters tuple).

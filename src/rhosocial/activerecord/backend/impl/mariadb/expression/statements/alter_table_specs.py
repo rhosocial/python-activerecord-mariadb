@@ -13,7 +13,7 @@ model, which carries a single typed action). The node is owned by this backend
 and is never re-exported from core.
 
 The constructor collects parameters and validates nothing; the dialect
-formatter owns the value checks, the literal rendering and every refusal.
+formatter owns the value checks, the literal formatting and every refusal.
 """
 
 from typing import Any, Optional, TYPE_CHECKING
@@ -38,9 +38,9 @@ class MariaDBAlterTableAlgorithmLockStatement(BaseExpression):
         algorithm: Algorithm name, e.g. ``"INPLACE"`` or ``"COPY"``.
         lock: Lock mode, e.g. ``"NONE"`` or ``"SHARED"``.
         force: When ``True``, emit the ``FORCE`` rebuild specification.
-        if_exists: Render statement-level ``IF EXISTS`` (MariaDB 10.5+).
-        nowait: Render ``NOWAIT`` lock-wait modifier (MariaDB 10.3+).
-        wait: Render ``WAIT n`` lock-wait modifier (MariaDB 10.3+).
+        if_exists: Format statement-level ``IF EXISTS`` (MariaDB 10.5+).
+        nowait: Format ``NOWAIT`` lock-wait modifier (MariaDB 10.3+).
+        wait: Format ``WAIT n`` lock-wait modifier (MariaDB 10.3+).
         schema: Optional database name.
 
     At least one of ``force``, ``algorithm`` or ``lock`` must be supplied.
@@ -71,7 +71,7 @@ class MariaDBAlterTableAlgorithmLockStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this statement."""
+        """The dialect method that formats this statement."""
         return "format_mariadb_alter_table_algorithm_lock_statement"
 
 
@@ -84,9 +84,9 @@ class MariaDBAlterTableOrderByStatement(BaseExpression):
         columns: Column ordering items. Each item is either a column name
             string or a ``(column_name, direction)`` pair where direction is
             ``"ASC"`` or ``"DESC"``.
-        if_exists: Render statement-level ``IF EXISTS`` (MariaDB 10.5+).
-        nowait: Render ``NOWAIT`` lock-wait modifier (MariaDB 10.3+).
-        wait: Render ``WAIT n`` lock-wait modifier (MariaDB 10.3+).
+        if_exists: Format statement-level ``IF EXISTS`` (MariaDB 10.5+).
+        nowait: Format ``NOWAIT`` lock-wait modifier (MariaDB 10.3+).
+        wait: Format ``WAIT n`` lock-wait modifier (MariaDB 10.3+).
         schema: Optional database name.
     """
 
@@ -111,5 +111,5 @@ class MariaDBAlterTableOrderByStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this statement."""
+        """The dialect method that formats this statement."""
         return "format_mariadb_alter_table_order_by_statement"

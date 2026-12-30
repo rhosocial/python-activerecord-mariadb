@@ -28,11 +28,11 @@ class MariaDBFunctionSuggestionMixin:
     def suggest_functions(
         self, request: FunctionRequest = _DEFAULT_FUNCTION_REQUEST
     ) -> FunctionSuggestion:
-        """Return the SQL function catalogue this dialect renders.
+        """Return the SQL function catalogue this dialect formats.
 
         The answer is a catalogue, not a support switch, so it is a
         suggestion value rather than a ``supports_*`` flag. Only the names
-        this dialect can render on this version appear in the set. This method
+        this dialect can format on this version appear in the set. This method
         combines:
         1. Core functions from rhosocial.activerecord.backend.expression.functions
         2. MariaDB-specific functions from rhosocial.activerecord.backend.impl.mariadb.functions

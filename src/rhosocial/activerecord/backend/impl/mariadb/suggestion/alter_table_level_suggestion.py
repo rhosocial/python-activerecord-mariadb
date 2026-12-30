@@ -1,7 +1,7 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/suggestion/alter_table_level_suggestion.py
 """MariaDB's table-level ALTER suggestions: partition, options and rename.
 
-Table options are MariaDB's own ``ALTER TABLE ... <option>`` grammar, rendered
+Table options are MariaDB's own ``ALTER TABLE ... <option>`` grammar, formatted
 from the typed options declaration.  A partition change is answered by the
 partition suggestion family, not here, so this operation refuses and points at
 a migration until the request carries a per-operation partition request.
@@ -52,7 +52,7 @@ class MariaDBAlterTableLevelSuggestionMixin(_MariaDBAlterSuggestionBase):
     def suggest_alter_table_options(
         self, request: AlterTableOptionsRequest
     ) -> AlterTableOptionsSuggestion:
-        """Render the typed options declaration as MariaDB's ALTER grammar."""
+        """Format the typed options declaration as MariaDB's ALTER grammar."""
         table = self._table(request)
         if table is None:
             return self._no_table(AlterTableOptionsSuggestion, request)

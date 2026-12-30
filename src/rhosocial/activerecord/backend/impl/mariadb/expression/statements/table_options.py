@@ -8,7 +8,7 @@ MariaDB adds table-level options that have no generic equivalent:
 * ``COLLATE=<name>`` — table collation.
 
 These live on ``MariaDBCreateTableOptions`` (deriving the generic
-``CreateTableOptions``) and are rendered by the MariaDB
+``CreateTableOptions``) and are formatted by the MariaDB
 ``format_create_table_statement`` override. MariaDB implements this
 independently of MySQL; the two backends never share table-option classes.
 """
@@ -62,7 +62,7 @@ class MariaDBCreateTableOptions(CreateTableOptions):
 
     @classmethod
     def recommended(cls, dialect: "SQLDialectBase", **kwargs: Any) -> "MariaDBCreateTableOptions":
-        """Build options seeded with the dialect's own engine/charset answers.
+        """Create options seeded with the dialect's own engine/charset answers.
 
         ``engine`` comes from ``suggest_storage_engine()`` and
         ``charset``/``collate`` from ``suggest_text_encoding()``, read through

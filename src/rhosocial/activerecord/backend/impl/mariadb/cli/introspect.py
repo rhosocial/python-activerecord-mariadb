@@ -16,7 +16,7 @@ which dialect capability decides whether the connected server can answer
 it. Three of them MariaDB does not answer at all -- its performance schema
 registers no table I/O summary, so it keeps no per-index or per-table use
 counter -- so those probes answer ``False`` and the capability check
-refuses them with exit 2 after connecting rather than letting a rendered
+refuses them with exit 2 after connecting rather than letting a formatted
 statement fail at execution. The runtime family reads
 ``setup_instruments`` and is gated on 10.5, the performance schema's
 release.
@@ -243,7 +243,7 @@ def create_parser(subparsers):
     # introspect-specific arguments
     # `INTROSPECT_TYPES` is the whole candidate list: it says what MariaDB can
     # be asked about, which is a fact about the engine and not about the server
-    # this run will reach. The parser is built before the run connects, so it
+    # this run will reach. The parser is created before the run connects, so it
     # has no version to consult; a family the connected server cannot answer is
     # refused by `_require_capability` instead of being hidden here, because
     # hiding it would also hide it from a server that has it.

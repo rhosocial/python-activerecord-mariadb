@@ -7,7 +7,7 @@ Source: MariaDB 11.0 Documentation (https://mariadb.com/kb/en/reserved-words/)
 MariaDB adds reserved words in otherwise-minor releases, so a single frozen
 set goes stale. :data:`MARIADB_RESERVED_WORDS_ADDED_BY_VERSION` carries the
 later additions and :func:`reserved_words_for_version` folds them in according
-to the server version the dialect was built for.
+to the server version the dialect was created for.
 
 Note that this list is advisory: identifiers are quoted by default, and the
 check only fires on the unquoted path. Always prefer an explicitly quoted

@@ -17,7 +17,7 @@ class MariaDBInsertExpression(InsertStatement):
 
     MariaDB supports ``REPLACE INTO`` and ``INSERT IGNORE`` which have no
     direct generic equivalent and different semantics from other backends. The
-    flags live here as typed fields and are rendered by the MariaDB
+    flags live here as typed fields and are formatted by the MariaDB
     ``format_insert_statement`` override.
     """
 

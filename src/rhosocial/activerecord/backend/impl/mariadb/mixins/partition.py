@@ -544,7 +544,7 @@ class MariaDBPartitionMixin:
     def format_partition_max_value(self, expr: "MariaDBPartitionMaxValue") -> Tuple[str, tuple]:
         """Format the ``MAXVALUE`` partition boundary token.
 
-        A boundary token is not a value: it carries no literal and renders as
+        A boundary token is not a value: it carries no literal and formats as
         the bare word, and it is the piece the server's RANGE grammar gates.
         The capability probe is asked here, before the word is emitted, so a
         server that cannot take it refuses the request rather than receiving
@@ -616,7 +616,7 @@ class MariaDBPartitionMixin:
 
         # `information_schema` is a database, so it belongs in the catalog
         # slot: that is the one namespace MariaDB has, and saying so is what
-        # makes ``information_schema`.`PARTITIONS`` render from the shared
+        # makes ``information_schema`.`PARTITIONS`` format from the shared
         # object path rather than from a hardcoded prefix. `from_` takes the
         # object itself, so no row-source adapter is needed.
         partitions = Table(expr.dialect, "PARTITIONS", catalog_name="information_schema")

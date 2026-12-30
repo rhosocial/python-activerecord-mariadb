@@ -8,8 +8,8 @@ shape: they ask for a field by name, compare two projections by a canonical
 key, and turn a projection back into a *real* expression node only where the
 projection carries enough information to do so honestly.
 
-Nothing here renders SQL. Nodes are built from existing expression classes and
-rendered later by the dialect, in the usual expression -> formatter direction.
+Nothing here formats SQL. Nodes are created from existing expression classes and
+formatted later by the dialect, in the usual expression -> formatter direction.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def canonical(value: Any) -> Any:
 
     Two projections with the same fields and values get the same key, which is
     what a change point needs in order to tell "added" from "dropped" without
-    asking a dialect to render either one.
+    asking a dialect to format either one.
     """
     params = params_of(value)
     if params is not None:
@@ -153,7 +153,7 @@ def refused(
     alternatives: Sequence[ChangePointFallback],
     reasons: Optional[Mapping[Any, str]] = None,
 ) -> Any:
-    """Build a family's typed refusal with its evidence.
+    """Create a family's typed refusal with its evidence.
 
     ``reason`` explains the refusal; ``alternatives`` names the mechanisms a
     caller still has, in the closed ``ChangePointFallback`` vocabulary. Every
@@ -179,7 +179,7 @@ def valued(
     *,
     consumed: Optional[Sequence[Any]] = None,
 ) -> Any:
-    """Build a family's satisfied answer that carries an operation chain."""
+    """Create a family's satisfied answer that carries an operation chain."""
     honoured, reasons = _consumed_reports(request, consumed)
     return answer_class(
         status=SuggestionAnswerStatus.SATISFIED,
@@ -196,7 +196,7 @@ def absent(
     reason: str = "",
     consumed: Optional[Sequence[Any]] = None,
 ) -> Any:
-    """Build a family's satisfied answer with no action to take."""
+    """Create a family's satisfied answer with no action to take."""
     honoured, reasons = _consumed_reports(request, consumed)
     return answer_class(
         status=SuggestionAnswerStatus.SATISFIED,

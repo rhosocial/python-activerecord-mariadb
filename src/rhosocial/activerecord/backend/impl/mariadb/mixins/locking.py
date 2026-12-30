@@ -134,7 +134,7 @@ class MariaDBLockingMixin:
         wait modifier (see :meth:`supports_for_share`).
 
         Nor is there an ``OF tbl_name`` suffix here -- a clause carrying
-        ``of_columns`` is refused rather than rendered or silently narrowed,
+        ``of_columns`` is refused rather than formatted or silently narrowed,
         naming the bare form MariaDB accepts.
 
         Raises:
@@ -168,7 +168,7 @@ class MariaDBLockingMixin:
             # NOWAIT nor SKIP LOCKED: both are errno 1064 on all 15 measured
             # versions, so translating the strength would move the refusal to
             # execution time on exactly the requests that carry a modifier --
-            # and a formatter that renders a strength its own probe answered
+            # and a formatter that formats a strength its own probe answered
             # False for makes the probe decorative. Core's answer for a
             # dialect whose FOR SHARE probe is False is this same error, so
             # the spelling stays one answer across both layers; what this
@@ -196,7 +196,7 @@ class MariaDBLockingMixin:
             # suffix MySQL and PostgreSQL accept is a parse error here (errno
             # 1064 on every measured version, 10.2.44 through 13.1.1, under
             # FOR UPDATE and LOCK IN SHARE MODE alike, and aliased,
-            # backquoted, joined or carrying a wait modifier). Rendering it
+            # backquoted, joined or carrying a wait modifier). Formatting it
             # would hand the caller SQL the server rejects while the backend
             # said it was fine, which is the shape rule 8 rules out; and
             # silently dropping the columns would change what the caller

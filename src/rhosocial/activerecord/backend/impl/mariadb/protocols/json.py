@@ -84,7 +84,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
 
         Declared apart from supports_json_type because they are separate
         questions: the functions and the column type arrived together in
-        10.2.3, but only one of them has to be true for a path to render.
+        10.2.3, but only one of them has to be true for a path to format.
         """
         ...
 
@@ -103,7 +103,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
     def supports_json_arrow_operators(self) -> bool:
         """Whether arrows are emitted natively as ``->`` / ``->>``.
 
-        False for MariaDB on every version: arrows are rendered as the
+        False for MariaDB on every version: arrows are formatted as the
         equivalent ``JSON_EXTRACT`` calls, which behave identically
         everywhere. See :meth:`supports_json_arrow_operators_native` for the
         13.1 column-only form.

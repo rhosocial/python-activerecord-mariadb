@@ -4,12 +4,12 @@
 MariaDB reorders a column in place with ``ALTER TABLE ... MODIFY COLUMN
 <name> <full definition> FIRST|AFTER <other>``. The existing
 ``ModifyColumnAction`` node carries exactly that clause, including its
-``first`` / ``after_column`` positioning, and this dialect renders the
+``first`` / ``after_column`` positioning, and this dialect formats the
 ``FIRST`` / ``AFTER`` tail.
 
 The request carries the model's full ``ColumnDefinition`` objects in
 ``new_fields`` (keyed by database column name). Those are the very definitions
-of the columns being reordered, so a non-destructive chain can be built from
+of the columns being reordered, so a non-destructive chain can be created from
 them: no type is invented and no column is dropped or re-added. Columns that
 keep their relative position (a longest common subsequence of the old and new
 order) are left untouched; every column that actually moves gets one

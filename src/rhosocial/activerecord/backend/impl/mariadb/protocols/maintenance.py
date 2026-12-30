@@ -58,7 +58,7 @@ class MariaDBMaintenanceSupport(Protocol):
         """Format a MariaDB table maintenance statement.
 
         Options are typed fields on ``MariaDBTableMaintenanceStatement``:
-            - ``no_write_to_binlog`` / ``local``: render NO_WRITE_TO_BINLOG
+            - ``no_write_to_binlog`` / ``local``: format NO_WRITE_TO_BINLOG
             - ``persistent``: 'all' or {'columns': [...], 'indexes': [...]}
               (ANALYZE only, MariaDB 10.5+)
             - ``check_mode``: e.g. ['QUICK', 'EXTENDED'] (CHECK)

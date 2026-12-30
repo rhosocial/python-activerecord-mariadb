@@ -34,7 +34,7 @@ class MariaDBAlterTableOptionsStatement(BaseExpression):
         dialect: The MariaDB dialect, or ``None`` for a later binding.
         table: Target table name.
         engine: Storage engine, e.g. ``"InnoDB"``.
-        charset: Character set, e.g. ``"utf8mb4"``; rendered as
+        charset: Character set, e.g. ``"utf8mb4"``; formatted as
             ``DEFAULT CHARSET=...``.
         collate: Collation name, e.g. ``"utf8mb4_general_ci"``.
         row_format: Row format word, e.g. ``"COMPACT"``.
@@ -71,5 +71,5 @@ class MariaDBAlterTableOptionsStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this statement."""
+        """The dialect method that formats this statement."""
         return "format_mariadb_alter_table_options_statement"

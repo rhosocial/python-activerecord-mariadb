@@ -365,11 +365,11 @@ class MariaDBCharsetCollationMixin:
     # refuses to emit.
 
     def supports_storage_engine_innodb(self) -> bool:
-        """InnoDB is built into every MariaDB release this backend targets."""
+        """InnoDB ships with every MariaDB release this backend targets."""
         return self._supports_storage_engine("InnoDB")
 
     def supports_storage_engine_myisam(self) -> bool:
-        """MyISAM is built into every MariaDB release this backend targets."""
+        """MyISAM ships with every MariaDB release this backend targets."""
         return self._supports_storage_engine("MyISAM")
 
     def supports_storage_engine_aria(self) -> bool:
@@ -377,23 +377,23 @@ class MariaDBCharsetCollationMixin:
         return self._supports_storage_engine("Aria")
 
     def supports_storage_engine_memory(self) -> bool:
-        """MEMORY is built into every MariaDB release this backend targets."""
+        """MEMORY ships with every MariaDB release this backend targets."""
         return self._supports_storage_engine("MEMORY")
 
     def supports_storage_engine_csv(self) -> bool:
-        """CSV is built into every MariaDB release this backend targets."""
+        """CSV ships with every MariaDB release this backend targets."""
         return self._supports_storage_engine("CSV")
 
     def supports_storage_engine_archive(self) -> bool:
-        """ARCHIVE is built into every MariaDB release this backend targets."""
+        """ARCHIVE ships with every MariaDB release this backend targets."""
         return self._supports_storage_engine("ARCHIVE")
 
     def supports_storage_engine_blackhole(self) -> bool:
-        """BLACKHOLE is built into every MariaDB release this backend targets."""
+        """BLACKHOLE ships with every MariaDB release this backend targets."""
         return self._supports_storage_engine("BLACKHOLE")
 
     def supports_storage_engine_mrg_myisam(self) -> bool:
-        """MRG_MyISAM is built into every MariaDB release this backend targets."""
+        """MRG_MyISAM ships with every MariaDB release this backend targets."""
         return self._supports_storage_engine("MRG_MyISAM")
 
     def supports_storage_engine_sequence(self) -> bool:

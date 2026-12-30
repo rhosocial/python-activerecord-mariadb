@@ -29,13 +29,13 @@ requires ``scope`` explicitly and has no scope-less ("all scopes") form at all.
 
 **Why ``PRIMARY`` is a flag.** ``PRIMARY`` is a keyword inside ``index_list``,
 not an index name, so it is never quoted and never travels as a string: a name
-spelled ``PRIMARY`` would render as a quoted identifier naming some index
+spelled ``PRIMARY`` would format as a quoted identifier naming some index
 literally called that, which is not the primary key. The dataclass refuses such
 a name and points at :attr:`MariaDBIndexHint.primary_key` instead.
 
 **Why an empty index list is refused.** ``USE INDEX ()`` (and ``FORCE`` /
 ``IGNORE`` spelled the same way) is MySQL's way of telling the optimiser to use
-no index at all. The empty list is the payload of that trick, and a node built
+no index at all. The empty list is the payload of that trick, and a node created
 from it would read as "no hints collected yet" rather than "use no index". This
 phase does not express that trick, so the construction is refused by name.
 """
@@ -105,7 +105,7 @@ class MariaDBIndexHint:
             scope, so the node never leaves the choice to the server.
         indexes: The named indexes, as a sequence of non-empty names. Stored
             as a tuple. ``PRIMARY`` is not a name here -- see ``primary_key``.
-        primary_key: Whether the list names the primary key. Rendered as the
+        primary_key: Whether the list names the primary key. Formatted as the
             bare ``PRIMARY`` keyword and never quoted. May be combined with
             named indexes: both are entries of the same ``index_list``.
     """
@@ -222,7 +222,7 @@ class MariaDBIndexHint:
 
         MariaDB's omitted ``FOR`` means ``JOIN`` only, so applying one action
         to ``JOIN``, ``ORDER BY`` and ``GROUP BY`` takes three hints rather
-        than one scope-less hint. This builds them from the same payload so the
+        than one scope-less hint. This creates them from the same payload so the
         three cannot drift apart.
 
         Args:
@@ -250,7 +250,7 @@ class MariaDBIndexHintedRelationRef(NamedRelationRef):
     ``NamedRelationRef`` says which relation a query reads; this class adds the
     ``index_hint_list`` that follows the alias in MariaDB's grammar. It is a
     derived node rather than a flag on the core class: the hints change the
-    rendered SQL and travel as their own artifact field, so the class identity
+    formatted SQL and travel as their own artifact field, so the class identity
     narrows with the signature (org rules §4.2).
 
     Attributes:
@@ -263,7 +263,7 @@ class MariaDBIndexHintedRelationRef(NamedRelationRef):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this reference."""
+        """The dialect method that formats this reference."""
         return "format_mariadb_index_hinted_relation"
 
     def __init__(
@@ -280,13 +280,13 @@ class MariaDBIndexHintedRelationRef(NamedRelationRef):
         """Point this reference at a relation and attach its index hints.
 
         Args:
-            dialect: The dialect that will render this reference.
+            dialect: The dialect that will format this reference.
             relation: The relation being read, as a schema object.
             temporal_options: Engine-specific time-travel clauses, or ``None``.
             alias: Name this source is known by inside the query. MariaDB
-                renders the hints after the alias, so a hinted reference
+                formats the hints after the alias, so a hinted reference
                 without one is still valid SQL.
-            alias_need_quote: Whether the alias is quoted when rendered.
+            alias_need_quote: Whether the alias is quoted when formatted.
             partition: Explicit partition selection, or ``None``.
             index_hints: The hints MariaDB writes after the table reference.
 

@@ -87,7 +87,7 @@ from rhosocial.activerecord.backend.dialect.mixins import (
     RepeatMixin,
     RpadMixin,
     TrimMixin,
-    # Naming. Each of these is core's default renderer for one kind of
+    # Naming. Each of these is core's default formatter for one kind of
     # object, placed ahead of NamespaceMixin so that C3 keeps the per-kind
     # formatter in front of the shared namespace prefix. MariaDB's spelling
     # differs from none of them, so none of them is overridden here.
@@ -291,7 +291,7 @@ class MariaDBDialect(
     MariaDBGeneratedKeySuggestionMixin,
     # MariaDB's concatenation spelling. Core's format_concatenation_operation
     # consults suggest_string_concatenation(); without this mixin the dialect
-    # raises AttributeError instead of rendering CONCAT(a, b).
+    # raises AttributeError instead of formatting CONCAT(a, b).
     MariaDBStringConcatenationSuggestionMixin,
     # Charset/collation and storage engine answers. Both are plain value
     # answers read through core's suggestion protocols, and both validate the
@@ -328,7 +328,7 @@ class MariaDBDialect(
     SQLDialectBase,
     # Namespaces: MariaDB qualifies by database (the catalog) and has no
     # inner schema, so `MariaDBNamespaceMixin` is the one declaration of which
-    # levels a name may carry, and the `*NameMixin` group above it renders
+    # levels a name may carry, and the `*NameMixin` group above it formats
     # each kind through core's default spelling. The inner schema is
     # deliberately absent from the *naming* side:
     # `supports_schema_qualification` stays False because no name here is ever
@@ -669,13 +669,13 @@ class MariaDBDialect(
         """Whether PRIMARY KEY constraints are supported.
 
         True. Measured on **13.1.1**: ``ALTER TABLE t ADD CONSTRAINT pk PRIMARY
-        KEY (v)`` is accepted and rendered back by ``SHOW CREATE TABLE`` as
+        KEY (v)`` is accepted and formatted back by ``SHOW CREATE TABLE`` as
         ``PRIMARY KEY (`v`)``.
 
         Two measured details belong to the **name space**, not to this switch,
         and they are recorded on :meth:`supports_drop_constraint` because that
         is where they bite: MariaDB discards the ``CONSTRAINT pk`` symbol for a
-        primary key (the rendered DDL contains no ``pk``), and a second primary
+        primary key (the formatted DDL contains no ``pk``), and a second primary
         key is refused with ``1068 (42000): Multiple primary key defined``.
         """
         return True
@@ -694,7 +694,7 @@ class MariaDBDialect(
         """Whether NOT NULL column constraints are supported.
 
         True. Measured on **13.1.1**: ``CREATE TABLE t (x INT NOT NULL)`` is
-        accepted and renders ``x int(11) NOT NULL``. Trivial for the server;
+        accepted and formats ``x int(11) NOT NULL``. Trivial for the server;
         declared here so the verdict is this backend's rather than an
         inherited default that could move under it.
         """
@@ -705,7 +705,7 @@ class MariaDBDialect(
 
         Version-gated at **10.2.1** (``MARIADB_VERSION_BOUNDARIES
         ['CHECK_CONSTRAINT']``). Measured on **13.1.1**: ``ALTER TABLE t ADD
-        CONSTRAINT ck CHECK (c > 0)`` is accepted, rendered back by
+        CONSTRAINT ck CHECK (c > 0)`` is accepted, formatted back by
         ``SHOW CREATE TABLE`` as ``CONSTRAINT `ck` CHECK (`c` > 0)``, and
         enforced -- a violating insert is refused with ``4025 (23000):
         CONSTRAINT `ck` failed for `test_db`.`t` ``. Adding it over an
@@ -756,7 +756,7 @@ class MariaDBDialect(
         ============  =========================================================
         version        ``c INT REFERENCES r(id)``
         ============  =========================================================
-        10.2.44 -      **nothing built.** No FK in ``SHOW CREATE TABLE``, no
+        10.2.44 -      **nothing created.** No FK in ``SHOW CREATE TABLE``, no
         10.4.34        entry in ``TABLE_CONSTRAINTS``, no index, and a violating
                        row inserts fine. The documentation is *right* here.
         10.5.29 -      A real, enforced foreign key: ``KEY `c` (`c`)`` and
@@ -768,12 +768,12 @@ class MariaDBDialect(
                        ``<tbl>_ibfk_N``.
         ============  =========================================================
 
-        So "does nothing" was true and stopped being true, and the plan built on
+        So "does nothing" was true and stopped being true, and the plan based on
         it (answer False for the column-level form, refuse it by name) was
         withdrawn. What remains is the **name**: it is server-generated, and its
         *shape* moved at 12.1, so a caller must not depend on either spelling. A
         caller that needs a named foreign key uses the table-level form; the
-        shortcut cannot name one, and on 10.2-10.4 it does not build one at all.
+        shortcut cannot name one, and on 10.2-10.4 it does not create one at all.
         Either way MariaDB auto-creates an index named after the *column*
         (``KEY `c` (`c`)``), which is what has to be dropped alongside it.
 
@@ -842,7 +842,7 @@ class MariaDBDialect(
 
         ``ON DELETE CASCADE`` on the same column is accepted on every measured
         version, so it is ``ON UPDATE`` specifically that trips it. It is not a
-        rendering decision and no formatter refuses it: the clause is rendered
+        formatting decision and no formatter refuses it: the clause is formatted
         by core's ``format_table_foreign_key_constraint``, and the server is the
         one that refuses, so a caller must not put a CHECK over the same column
         as a cascading foreign key from 10.5 on.
@@ -854,8 +854,8 @@ class MariaDBDialect(
 
         True, and the same measurement as :meth:`supports_fk_on_delete` --
         both probes gate the same server behaviour, core just consults the
-        column one when rendering a column definition's REFERENCES clause and
-        the table one when rendering a table-level FOREIGN KEY.
+        column one when formatting a column definition's REFERENCES clause and
+        the table one when formatting a table-level FOREIGN KEY.
 
         Measured on **13.1.1**: ``CREATE TABLE c (id INT, d INT REFERENCES p
         (id) ON DELETE CASCADE)`` is accepted and
@@ -919,7 +919,7 @@ class MariaDBDialect(
         ``MATCH SIMPLE`` and ``MATCH PARTIAL`` are accepted on the same
         footing; neither leaves a trace either.
 
-        Rendering the clause would tell a caller MATCH is in force when nothing
+        Formatting the clause would tell a caller MATCH is in force when nothing
         enforces it, so the spelling is refused by name instead of being
         dropped -- the refusal is the point, not a conservative reading of
         "unsupported".
@@ -1041,9 +1041,9 @@ class MariaDBDialect(
           (v)`` is accepted and the symbol survives as ``UNIQUE KEY `uq```;
           ``ADD CONSTRAINT ck CHECK (c > 0)`` and ``ADD CONSTRAINT fk FOREIGN
           KEY (c) REFERENCES p (id)`` likewise. ``CREATE TABLE t (u INT,
-          CONSTRAINT uq_u UNIQUE (u))`` renders ``UNIQUE KEY `uq_u```.
+          CONSTRAINT uq_u UNIQUE (u))`` formats ``UNIQUE KEY `uq_u```.
         * **Column level: the foreign key only.** ``p INT CONSTRAINT fk_p
-          REFERENCES parent (id)`` is accepted and renders ``CONSTRAINT `fk_p`
+          REFERENCES parent (id)`` is accepted and formats ``CONSTRAINT `fk_p`
           FOREIGN KEY (`p`) REFERENCES `parent` (`id`)``. Every other
           column-level kind answers **errno 1064 / SQLSTATE 42000**, in either
           position: ``CONSTRAINT`` before or after ``UNIQUE``,
@@ -1091,7 +1091,7 @@ class MariaDBDialect(
 
         This was a **wrong** inherited value, not merely an inherited one:
         core's ``DDLColumnMixin`` answers ``False``, while this backend's own
-        :meth:`MariaDBTableMixin.format_column_definition` renders the
+        :meth:`MariaDBTableMixin.format_column_definition` formats the
         attribute (``CHARACTER SET `utf8mb4```), so the switch had been
         answering the opposite of what this dialect's own formatter does.
         """
@@ -1110,7 +1110,7 @@ class MariaDBDialect(
         naming a collation of the wrong character set is refused with
         **errno 1253 / SQLSTATE 42000**, ``COLLATION 'utf8mb4_bin' is not
         valid for CHARACTER SET 'utf8mb3' ``. Declaring both switches True
-        therefore does not mean any pairing renders.
+        therefore does not mean any pairing formats.
         """
         return True
 
@@ -1118,7 +1118,7 @@ class MariaDBDialect(
         """Whether ``ALTER TABLE ADD CONSTRAINT`` is supported.
 
         True for all four kinds MariaDB has. Measured on **13.1.1**, each of
-        these is accepted and rendered back by ``SHOW CREATE TABLE``:
+        these is accepted and formatted back by ``SHOW CREATE TABLE``:
         ``ADD CONSTRAINT uq UNIQUE (v)``, ``ADD CONSTRAINT ck CHECK (c > 0)``,
         ``ADD CONSTRAINT fk FOREIGN KEY (c) REFERENCES p (id) ON DELETE
         CASCADE``, and ``ADD CONSTRAINT pk PRIMARY KEY (v)`` on a table that
@@ -1154,7 +1154,7 @@ class MariaDBDialect(
         10.1.4 grammar comparison shows the same four rules and no
         ``DROP CONSTRAINT``). CHECK constraints do not exist before 10.2.1
         either, so those older spellings reach every constraint kind the
-        release has. This backend renders ``DROP INDEX`` through
+        release has. This backend formats ``DROP INDEX`` through
         :class:`~...expression.statements.ddl_alter.DropIndexAction` and
         ``DROP PRIMARY KEY`` through ``DropTableConstraintAction``'s
         ``PRIMARY`` branch; it has no expression class for ``DROP FOREIGN
@@ -1176,7 +1176,7 @@ class MariaDBDialect(
           :class:`rhosocial.activerecord.backend.impl.mariadb.mixins.ddl.constraint.MariaDBAlterConstraintModifierMixin`.
         * A **primary key symbol is not in the name space.** ``ADD CONSTRAINT
           pk_x PRIMARY KEY (v)`` succeeds but the symbol is discarded -- the
-          rendered DDL says only ``PRIMARY KEY (`v`)`` -- and ``DROP
+          formatted DDL says only ``PRIMARY KEY (`v`)`` -- and ``DROP
           CONSTRAINT pk_x`` then answers ``1091``. The working spelling is
           ``ALTER TABLE t DROP PRIMARY KEY`` (measured: it removes the key).
           The literal name ``PRIMARY`` *is* accepted by ``DROP CONSTRAINT``
@@ -1242,7 +1242,7 @@ class MariaDBDialect(
         ``DEFERRABLE`` / ``NOT DEFERRABLE`` is consumed through the transaction
         probe: MariaDB answers ``supports_deferrable_transaction()`` False, so
         an explicit spelling is refused by name rather than dropped; a subclass
-        that declares the probe True renders the spelling it declared.
+        that declares the probe True formats the spelling it declared.
         """
         from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
         from rhosocial.activerecord.backend.transaction import IsolationLevel, TransactionMode
@@ -1347,7 +1347,7 @@ class MariaDBDialect(
     def format_explain_statement(self, expr: "ExplainStatement") -> Tuple[str, tuple]:
         """Format EXPLAIN statement for MariaDB.
 
-        MariaDB renders every option it was asked for, or refuses the request:
+        MariaDB formats every option it was asked for, or refuses the request:
         silently dropping one would return a plan for a question the caller did
         not ask. Each option's gate is its own ``supports_*`` switch, so the
         answer the capability report shows is the answer enforced here.

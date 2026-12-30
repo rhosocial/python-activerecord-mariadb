@@ -70,7 +70,7 @@ class ShowMixin:
         return object_cls(self.dialect, name)
 
     def _show_relation(self, expression_cls, relation, schema, **options):
-        """Build one of the relation-named SHOW expressions.
+        """Create one of the relation-named SHOW expressions.
 
         A table and a view are both relations and are named the same way,
         so the four relation-targeted SHOW commands share this rather than

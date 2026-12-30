@@ -26,7 +26,7 @@ class MariaDBDDLColumnMixin:
     dropped the generation mode and the start/increment options; MariaDB
     refuses the standard clause (see ``MariaDBGeneratedColumnMixin``), so the
     core formatter's fail-closed refusal is the correct answer, and
-    ``AutoIncrementClause`` is the node that renders `` AUTO_INCREMENT``.
+    ``AutoIncrementClause`` is the node that formats `` AUTO_INCREMENT``.
     """
     # Answers no single capability question; holds members of finer domains.
     __capability_kind__ = "container"
@@ -37,7 +37,7 @@ class MariaDBDDLColumnMixin:
         It does not: MariaDB spells a type change as ``MODIFY COLUMN`` with the
         complete column definition. The intent is answered True by
         ``supports_modify_column``; this probe names the standard spelling the
-        shared ``AlterColumnAction`` node renders, so it answers False here and
+        shared ``AlterColumnAction`` node formats, so it answers False here and
         the formatter refuses instead of emitting grammar MariaDB rejects.
         """
         return False
@@ -60,7 +60,7 @@ class MariaDBDDLColumnMixin:
 
         RENAME COLUMN entered MariaDB in 10.5.2. Older servers rename a
         column by restating its definition under the new name with ``CHANGE
-        COLUMN``, which this backend renders through ``ChangeColumnAction``.
+        COLUMN``, which this backend formats through ``ChangeColumnAction``.
 
         Gated rather than answered True, because the unconditional default
         would have a pre-10.5.2 server receive a statement its grammar does
@@ -167,7 +167,7 @@ class MariaDBAlterColumnModifierMixin:
     MariaDB supports the ``IF NOT EXISTS`` / ``IF EXISTS`` qualifiers on
     ``ADD COLUMN`` and ``DROP COLUMN`` since 10.0.2 (vendor extensions,
     not in ISO/IEC 9075-2 §11.10). Applications opt in via
-    ``if_not_exists`` / ``if_exists``; ``None`` (default) renders the plain
+    ``if_not_exists`` / ``if_exists``; ``None`` (default) formats the plain
     SQL-standard form.
     """
     # Answers no single capability question; holds members of finer domains.

@@ -61,7 +61,7 @@ class MariaDBStatusDialectMixin:
     def format_mariadb_system_variable_expression(
         self, expr: "MariaDBSystemVariableExpression"
     ) -> Tuple[str, tuple]:
-        """Render a server system variable reference: ``@@name``.
+        """Format a server system variable reference: ``@@name``.
 
         The ``@@`` sigil is MariaDB's spelling of "read a run-time parameter",
         and it belongs to the dialect rather than to the node. The name was
@@ -76,7 +76,7 @@ class MariaDBStatusDialectMixin:
     def format_mariadb_version_query(
         self, expr: "MariaDBVersionQuery"
     ) -> Tuple[str, tuple]:
-        """Render ``SELECT VERSION()``.
+        """Format ``SELECT VERSION()``.
 
         No ``FROM``: this query reads no relation, it asks the engine a
         question.
@@ -93,7 +93,7 @@ class MariaDBStatusDialectMixin:
     def format_mariadb_storage_size_query(
         self, expr: "MariaDBStorageSizeQuery"
     ) -> Tuple[str, tuple]:
-        """Render the summed data and index bytes of every user schema."""
+        """Format the summed data and index bytes of every user schema."""
         from rhosocial.activerecord.backend.expression import (
             Column,
             QueryStatement,
@@ -117,7 +117,7 @@ class MariaDBStatusDialectMixin:
     def format_mariadb_database_list_query(
         self, expr: "MariaDBDatabaseListQuery"
     ) -> Tuple[str, tuple]:
-        """Render every schema with its byte size and table/view counts.
+        """Format every schema with its byte size and table/view counts.
 
         The ``COUNT(CASE WHEN ... THEN 1 END)`` shape is how one grouped read
         counts rows of two kinds at once; the ``1`` is SQL text, not caller
@@ -208,7 +208,7 @@ class MariaDBStatusDialectMixin:
     def format_mariadb_user_list_query(
         self, expr: "MariaDBUserListQuery"
     ) -> Tuple[str, tuple]:
-        """Render the accounts MariaDB knows, with the superuser flag.
+        """Format the accounts MariaDB knows, with the superuser flag.
 
         ``mysql`` is a database like any other and is named through the catalog
         slot, not by spelling a dotted prefix into a projection.
@@ -234,10 +234,10 @@ class MariaDBStatusDialectMixin:
     def format_mariadb_session_info_query(
         self, expr: "MariaDBSessionInfoQuery"
     ) -> Tuple[str, tuple]:
-        """Render the facts about the current session.
+        """Format the facts about the current session.
 
         Four values of three shapes -- two function calls, two run-time
-        parameters -- each rendered by its own node.
+        parameters -- each formatted by its own node.
         """
         from rhosocial.activerecord.backend.expression import (
             FunctionCall,

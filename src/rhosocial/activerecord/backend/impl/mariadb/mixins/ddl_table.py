@@ -70,7 +70,7 @@ class MariaDBTableMixin:
         """
         return True
     def format_create_table_like_statement(self, expr: "CreateTableLikeStatement") -> Tuple[str, tuple]:
-        """Format CREATE TABLE ... LIKE by delegating to the generic renderer.
+        """Format CREATE TABLE ... LIKE by delegating to the generic formatter.
 
         MariaDB uses the generic vendor form
         ``CREATE [TEMPORARY] TABLE [IF NOT EXISTS] <t> LIKE <src>`` provided by
@@ -78,7 +78,7 @@ class MariaDBTableMixin:
         MariaDB-specific mixin satisfies the protocol it advertises.
 
         No object-kind check here, and that is deliberate rather than an
-        oversight: the check belongs to the renderer that reads the slots, and
+        oversight: the check belongs to the formatter that reads the slots, and
         this one is core's. Delegating keeps it.
         """
         return super().format_create_table_like_statement(expr)
@@ -90,15 +90,15 @@ class MariaDBTableMixin:
     def supports_table_comment(self) -> bool:
         """Whether inline ``COMMENT 'text'`` on ``CREATE TABLE`` is supported.
 
-        MariaDB renders the table comment as an inline table option (and the
+        MariaDB formats the table comment as an inline table option (and the
         column comment inside the column definition), so both capabilities
-        advertise True and the inline path is the rendering path.
+        advertise True and the inline path is the formatting path.
         """
         return True
 
     def supports_column_comment(self) -> bool:
         """Whether inline ``COMMENT 'text'`` in a column definition is
-        supported. MariaDB renders it natively."""
+        supported. MariaDB formats it natively."""
         return True
 
     def supports_storage_engine_option(self) -> bool:
@@ -130,7 +130,7 @@ class MariaDBTableMixin:
         - Partition clause
 
         Raises:
-            TypeError: ``expr.table`` is not a Table. A view would render as a
+            TypeError: ``expr.table`` is not a Table. A view would be formatted as a
                 well-formed CREATE TABLE over that view's name.
             UnsupportedFeatureError: If the dialect does not support a
                 MariaDB-refused option.
@@ -174,7 +174,7 @@ class MariaDBTableMixin:
         if expr.if_not_exists:
             parts.append("IF NOT EXISTS")
         # ``expr.table`` is the row-source reference the core statement
-        # already built; it renders through the dialect's qualified-name
+        # already created; it formats through the dialect's qualified-name
         # path, so a schema-qualified CREATE TABLE keeps its database
         # instead of being flattened to a bare name here.
         table_sql, table_params = expr.table.to_sql()
@@ -255,10 +255,10 @@ class MariaDBTableMixin:
         Accepts both the generic ``ColumnDefinition`` and the MariaDB
         ``MariaDBColumnDefinition``; the latter's MariaDB-only attributes
         (``character_set`` / ``column_format`` / ``storage`` / ``invisible``)
-        are rendered here.
+        are formatted here.
 
         The constraint clauses themselves are **not** spelled here any more.
-        Each one goes through :meth:`format_column_constraint`, which renders
+        Each one goes through :meth:`format_column_constraint`, which formats
         the production (the ``CONSTRAINT <name>`` prefix and the traits) and
         dispatches to the branch. Before the two-level nodes this method
         carried its own switch on the fat node's ``constraint_type`` field and
@@ -318,11 +318,11 @@ class MariaDBTableMixin:
     ) -> Tuple[str, tuple]:
         """Format a table-level constraint clause, narrowing what MariaDB lacks.
 
-        The production-level rendering -- the ``CONSTRAINT <name>`` prefix, the
+        The production-level formatting -- the ``CONSTRAINT <name>`` prefix, the
         branch's own body, and the deferral / enforcement traits -- is core's
         and is delegated to unchanged. What stays here is the part that is
         MariaDB's: the kinds this server cannot state at all, refused by name
-        rather than rendered into SQL its parser rejects.
+        rather than formatted into SQL its parser rejects.
         """
         self._require_table_constraint(expr)
         return super().format_table_constraint(expr)
@@ -331,12 +331,12 @@ class MariaDBTableMixin:
         """Refuse what MariaDB's table-constraint grammar has no slot for.
 
         Three things, each decided here rather than left to the delegated
-        rendering, and each keyed off the **branch class** or the trait rather
+        formatting, and each keyed off the **branch class** or the trait rather
         than the removed ``constraint_type`` tag.
 
         * **CHECK is version-gated** at 10.2.1 (``MARIADB_VERSION_BOUNDARIES
           ['CHECK_CONSTRAINT']``); core's table-level CHECK formatter does not
-          ask about that boundary, so a dialect older than it would render a
+          ask about that boundary, so a dialect older than it would format a
           clause its server has no token for.
         * **The deferral trait** (``DEFERRABLE`` / ``NOT DEFERRABLE`` /
           ``INITIALLY``) has no grammar here at all -- measured errno 1064 for
@@ -356,7 +356,7 @@ class MariaDBTableMixin:
         ``UnboundLocalError`` instead. Refusing before the delegation is both
         the correct narrowing and a way around that defect. A subclass that
         answers ``True`` for ``supports_deferrable_constraint`` is not refused
-        here and reaches core's rendering.
+        here and reaches core's formatting.
 
         Refusing ENFORCED here as well is not about that defect -- core's
         refusal would work -- but about the spelling: core's message names the
@@ -444,7 +444,7 @@ class MariaDBTableMixin:
 
         The refusals happen here rather than in core's
         :meth:`format_column_constraint` because that method is the public seam
-        that renders the prefix and the traits, and overriding it is what lets
+        that formats the prefix and the traits, and overriding it is what lets
         this backend keep the family-level answer
         (:meth:`MariaDBDialect.supports_constraint_naming` -- ``True``, from the
         table level) separate from the column-level one, which is narrower than
@@ -508,7 +508,7 @@ class MariaDBTableMixin:
     def format_references_clause(self, expr: "ReferencesClause") -> Tuple[str, tuple]:
         """MariaDB's spaced ``REFERENCES <table> (<columns>)`` spelling.
 
-        Built from the declared clause rather than by rewriting core's rendered
+        Created from the declared clause rather than by rewriting core's formatted
         SQL: the column list is the one part MariaDB spells differently, and a
         formatter stays a pure function of the expression it was handed.
         """
@@ -583,11 +583,11 @@ class MariaDBTableMixin:
 
         MariaDB's own DDL -- the spelling ``SHOW CREATE TABLE`` writes back --
         sets the referenced column list off with a space, ``FOREIGN KEY (`d`)
-        REFERENCES `p` (`id`)``, and this backend's rendering did the same
+        REFERENCES `p` (`id`)``, and this backend's formatting did the same
         before the two-level nodes: the old ``format_table_constraint`` spelled
         the whole clause itself. Keeping the space is what makes the migration
         byte-preserving rather than a silent re-spelling, so this backend's
-        ``format_references_clause`` renders the spaced body directly.
+        ``format_references_clause`` formats the spaced body directly.
 
         The referential actions and ``MATCH`` still ride the shared
         ``ReferencesClause`` machinery, so the capability probes stay consulted
@@ -628,7 +628,7 @@ class MariaDBTableMixin:
             on_update=expr.on_update,
             match_type=expr.match_type,
         )
-        # This backend's ``format_references_clause`` override renders the
+        # This backend's ``format_references_clause`` override formats the
         # spaced column list directly, so the clause needs no post-processing.
         ref_sql, ref_params = self.format_references_clause(references)
         return f"FOREIGN KEY ({cols_str}) {ref_sql}", tuple(ref_params)
@@ -734,13 +734,13 @@ class MariaDBRenameTableMixin:
                 "WAIT/NOWAIT lock wait timeout requires MariaDB 10.3 or later."
             )
 
-        # Each side of every pair is a relation and renders through
+        # Each side of every pair is a relation and formats through
         # `format_table_object`. That is what makes `RENAME TABLE app.a TO
         # app.b` expressible: the database is a slot on the object rather than
         # something spliced into a string on both sides.
         #
         # `WAIT`/`NOWAIT` attaches to the first pair's source table only, so
-        # it is placed while that pair is being built. Splicing it in by
+        # it is placed while that pair is being created. Splicing it in by
         # splitting a finished string on " TO " used to work by accident and
         # would break on any table whose name contained those characters.
         pairs = []
@@ -806,7 +806,7 @@ class MariaDBAlterTableMixin:
         Injects the MariaDB-specific statement-level qualifiers ``IF EXISTS``
         (10.5+) and ``WAIT n | NOWAIT`` (10.3+) from the typed fields of
         ``MariaDBAlterTableExpression``, then falls back to the generic action
-        rendering.
+        formatting.
 
         Raises:
             TypeError: ``expr.table`` is not a Table, or an entry of
@@ -868,7 +868,7 @@ class MariaDBAlterTableMixin:
         # this reports that the entry is not an implementation of it rather
         # than naming a concrete type. Checked here because the call below
         # invokes `action.to_sql()` directly, and a non-action carrying the
-        # wrong `format_method` would render as valid SQL.
+        # wrong `format_method` would format as valid SQL.
         action = expr.action
         if not isinstance(action, AlterTableAction):
             raise TypeError(
@@ -883,11 +883,11 @@ class MariaDBAlterTableMixin:
     def format_mariadb_alter_table_algorithm_lock_statement(
         self, expr: "MariaDBAlterTableAlgorithmLockStatement"
     ) -> Tuple[str, tuple]:
-        """Render ``ALTER TABLE <t> [FORCE] [, ALGORITHM=...] [, LOCK=...]``.
+        """Format ``ALTER TABLE <t> [FORCE] [, ALGORITHM=...] [, LOCK=...]``.
 
         ``ALGORITHM`` and ``LOCK`` are MariaDB alter specifications; ``FORCE``
         is a table-rebuild alter specification. The statement-level ``IF EXISTS``
-        and ``WAIT``/``NOWAIT`` qualifiers are rendered with the same version
+        and ``WAIT``/``NOWAIT`` qualifiers are formatted with the same version
         gates as ``ALTER TABLE ...`` actions.
         """
         from rhosocial.activerecord.backend.expression.objects import Table
@@ -989,7 +989,7 @@ class MariaDBAlterTableMixin:
     def format_mariadb_alter_table_order_by_statement(
         self, expr: "MariaDBAlterTableOrderByStatement"
     ) -> Tuple[str, tuple]:
-        """Render ``ALTER TABLE <t> ORDER BY <col> [ASC|DESC] [, ...]``."""
+        """Format ``ALTER TABLE <t> ORDER BY <col> [ASC|DESC] [, ...]``."""
         from rhosocial.activerecord.backend.expression.objects import Table
         from rhosocial.activerecord.backend.impl.mariadb.expression.statements.alter_table_specs import (
             MariaDBAlterTableOrderByStatement,
@@ -1082,7 +1082,7 @@ class MariaDBAlterTableMixin:
         Raises:
             TypeError: One of the three objects is the wrong kind. Each carries
                 its own ``format_method``, so a table passed where an index
-                belongs would render as valid SQL naming the table.
+                belongs would format as valid SQL naming the table.
         """
         from rhosocial.activerecord.backend.expression.objects import Index, Table
 
@@ -1109,7 +1109,7 @@ class MariaDBAlterTableMixin:
                 "ALTER TABLE ... RENAME INDEX requires MariaDB 10.5.3 or later."
             )
 
-        # Three schema objects, each rendered by its own `format_*_object`:
+        # Three schema objects, each formatted by its own `format_*_object`:
         # the table it lives on, and the index before and after its rename.
         table_sql, _ = expr.table.to_sql()
         old_sql, _ = expr.old_index.to_sql()

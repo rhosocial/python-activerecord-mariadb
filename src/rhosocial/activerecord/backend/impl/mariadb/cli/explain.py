@@ -6,7 +6,7 @@ input modes, explainability checks and exit codes. This module supplies the
 MariaDB connection flags and backend factories.
 
 MariaDB's grammar takes ``EXPLAIN [FORMAT=JSON|TRADITIONAL]`` and profiles
-with ``ANALYZE [FORMAT=JSON|TRADITIONAL]``; ``--analyze`` renders the latter.
+with ``ANALYZE [FORMAT=JSON|TRADITIONAL]``; ``--analyze`` formats the latter.
 The shared command still offers the PostgreSQL-style option words; this
 backend's dialect refuses them by name when they reach SQL generation, so no
 option is silently dropped.

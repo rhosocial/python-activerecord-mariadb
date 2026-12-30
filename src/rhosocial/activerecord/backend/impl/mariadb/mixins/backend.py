@@ -362,7 +362,7 @@ class MariaDBBackendMixin(
     def _liveness_probe(self) -> Tuple[str, tuple]:
         """The statement that answers "is this connection still usable?".
 
-        Rendered once per backend and kept, because this runs before *every*
+        Formatted once per backend and kept, because this runs before *every*
         query and a probe is the one statement whose text never varies. It is a
         node like any other: the engine is asked for a constant, no relation is
         read.

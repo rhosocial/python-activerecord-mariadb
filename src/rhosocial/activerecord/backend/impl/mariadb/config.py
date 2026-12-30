@@ -47,7 +47,7 @@ class MariaDBConnectionConfig(
         return result
 
     def get_connection_params(self) -> Dict[str, Any]:
-        """Build the keyword arguments the driver expects.
+        """Create the keyword arguments the driver expects.
 
         Shared by the synchronous and asynchronous connect paths: mariadb.connect
         and mariadb.asyncConnect accept the same keywords, so both can be fed

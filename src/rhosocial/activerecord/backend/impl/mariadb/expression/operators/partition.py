@@ -58,7 +58,7 @@ class MariaDBAddPartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_add_partition_statement"
 
 
@@ -77,7 +77,7 @@ class MariaDBDropPartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_drop_partition_statement"
 
 
@@ -96,7 +96,7 @@ class MariaDBTruncatePartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_truncate_partition_statement"
 
 
@@ -117,7 +117,7 @@ class MariaDBReorganizePartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_reorganize_partition_statement"
 
 
@@ -130,7 +130,7 @@ class MariaDBRemovePartitioningExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_remove_partitioning_statement"
 
 
@@ -150,7 +150,7 @@ class MariaDBCoalescePartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_coalesce_partition_statement"
 
 
@@ -164,7 +164,7 @@ class MariaDBAnalyzePartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_analyze_partition_statement"
 
 
@@ -178,7 +178,7 @@ class MariaDBCheckPartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_check_partition_statement"
 
 
@@ -192,7 +192,7 @@ class MariaDBOptimizePartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_optimize_partition_statement"
 
 
@@ -206,7 +206,7 @@ class MariaDBRebuildPartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_rebuild_partition_statement"
 
 
@@ -220,7 +220,7 @@ class MariaDBRepairPartitionExpression(MariaDBPartitionTableExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_repair_partition_statement"
 
 
@@ -243,7 +243,7 @@ class MariaDBGetPartitionsExpression(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_get_partitions_expression"
 
 
@@ -309,7 +309,7 @@ class MariaDBExchangePartitionStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_exchange_partition_statement"
 
 

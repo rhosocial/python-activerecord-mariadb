@@ -216,7 +216,7 @@ class MariaDBTriggerMixin:
         from rhosocial.activerecord.backend.expression.objects import Function, Table, Trigger
 
         # Three objects, each with its own format_method, so each needs its kind
-        # checked here: a Function where the table belongs renders as valid SQL
+        # checked here: a Function where the table belongs formats as valid SQL
         # over the function's name. The slots are the node's declared fields,
         # read by name rather than probed for.
         for name, value, kind in (
@@ -294,7 +294,7 @@ class MariaDBTriggerMixin:
 
         # The trigger's own name, the table it fires on, and -- when this
         # trigger is ordered against another -- a sibling trigger. Each is a
-        # schema object and each renders itself, so a trigger created in
+        # schema object and each formats itself, so a trigger created in
         # another database can say ``app`.`trg` without a second spelling of that.
         trigger_sql, _ = expr.trigger.to_sql()
         parts.append(trigger_sql)

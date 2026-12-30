@@ -7,7 +7,7 @@ providing database metadata introspection via information_schema.
 
 Every query here is a tree of expression nodes: the formatter supplies the
 projection, the conditions and the ordering, and :class:`QueryStatement`
-renders them. Nothing in this module assembles SQL text clause by clause --
+formats them. Nothing in this module assembles SQL text clause by clause --
 what a query *asks* stays a structure the rest of the framework can inspect,
 and the spelling belongs to the formatters it delegates to.
 """
@@ -77,7 +77,7 @@ class MariaDBIntrospectionMixin:
 
     Every query here reads ``information_schema``, which on MariaDB is a
     database like any other. Naming it therefore means qualifying a
-    relation, and that goes through the one qualified-name renderer via
+    relation, and that goes through the one qualified-name formatter via
     :meth:`_information_schema` -- so ``information_schema`` does not
     become a second, hand-spelled way of naming a namespace that the rest
     of the backend spells as a catalog slot.
@@ -211,7 +211,7 @@ class MariaDBIntrospectionMixin:
         """Return ``information_schema``.``name`` as a relation object.
 
         The catalogue is a catalog slot on a schema object rather than a
-        literal prefix in a string, so the qualified name renders through
+        literal prefix in a string, so the qualified name formats through
         exactly one place -- the same ``format_table_object`` every other
         relation in this backend goes through.
         """
@@ -235,7 +235,7 @@ class MariaDBIntrospectionMixin:
         of every query that uses it exactly as it was.
 
         Returns:
-            A predicate node rendering ``NOT (`TABLE_SCHEMA` IN (...))``.
+            A predicate node formatting ``NOT (`TABLE_SCHEMA` IN (...))``.
         """
         from rhosocial.activerecord.backend.expression import (
             Column,
@@ -1339,7 +1339,7 @@ class MariaDBIntrospectionMixin:
         So the probe answers False on every release this backend supports
         (10.2 through 13.x, the CI matrix), rather than being gated on a
         floor the way MySQL's is at 5.7: there is no floor at which MariaDB
-        starts answering. An answering probe would render a statement naming
+        starts answering. An answering probe would format a statement naming
         a table the server does not serve (``1146``), turning a
         definition-time question into an execution error; the capability
         refusal is the honest answer. The roundtrip matrix in this repository
@@ -1557,7 +1557,7 @@ class MariaDBIntrospectionMixin:
         generic projection looks for the spellings a catalogue uses and a
         ``SHOW`` answer has none of them.
 
-        Only TABLE is rendered. The engine also answers for VIEW,
+        Only TABLE is formatted. The engine also answers for VIEW,
         PROCEDURE, FUNCTION, TRIGGER and SEQUENCE through their own
         ``SHOW CREATE`` statements, and each names a different result
         column; mapping them means five more shapes, which is a question
@@ -1679,7 +1679,7 @@ class MariaDBIntrospectionMixin:
 
         The opposite of :meth:`_information_schema`: this relation is whatever
         its owner declared -- mixed case, a space, a reserved word -- so the
-        name and the database are left to the dialect's identifier renderer.
+        name and the database are left to the dialect's identifier formatter.
         MariaDB's one namespace level is the database, which rides the catalog
         slot (see ``mixins/namespace.py``); naming it in ``schema_name`` would
         be refused rather than silently dropped.
@@ -1790,9 +1790,9 @@ class MariaDBIntrospectionMixin:
         never told about, so an aggregating dialect genuinely needs that list
         where a catalogue-based one does not.
 
-        The compound question is one node rather than a join of rendered text.
+        The compound question is one node rather than a join of formatted text.
         Every arm is a real :class:`~...expression.statements.dql.QueryStatement`
-        -- the renderer owns its projection, its identifiers and its relation --
+        -- the formatter owns its projection, its identifiers and its relation --
         and the arms are handed to a
         :class:`~...expression.statements.dql.SetOperationStatement` as its
         ``parts``. A column list known only at run time has no operand in the
@@ -1800,7 +1800,7 @@ class MariaDBIntrospectionMixin:
         ``SetOperation`` source: folding N arms into two nested binary nodes
         would describe a tree nobody wrote. The node joins the parts with the
         dialect's own operator word and concatenates their parameters in arm
-        order itself, so the returned tuple is the one this method once built
+        order itself, so the returned tuple is the one this method once created
         by hand. Nothing here is text.
 
         ``null_count`` rather than a fraction: dividing by a row count that
@@ -1811,7 +1811,7 @@ class MariaDBIntrospectionMixin:
 
         An empty column list answers with no rows. That case cannot arise from
         a real table -- MariaDB requires at least one column -- but the branch
-        has to render, so it is a statement that selects no rows rather than a
+        has to format, so it is a statement that selects no rows rather than a
         special-case string.
 
         One consequence of the union is worth reading before the figures are:
@@ -1850,9 +1850,9 @@ class MariaDBIntrospectionMixin:
             ).to_sql()
 
         # The arms are real QueryStatement nodes, so the compound question is
-        # one node rather than a join of rendered strings: the operator word is
+        # one node rather than a join of formatted strings: the operator word is
         # the dialect's, and the projection, identifiers and bind parameters of
-        # every arm stay with the renderer that owns them.
+        # every arm stay with the formatter that owns them.
         from rhosocial.activerecord.backend.expression.sources import (
             SetOperationKind,
         )
@@ -2020,7 +2020,7 @@ class MariaDBIntrospectionMixin:
         between two objects, so both sides are carried explicitly and their
         identifiers are the dialect's to quote (see :meth:`_user_relation`).
         The aliases ``l`` and ``r`` are what keep the two columns apart in the
-        rendered statement, and they are quoted like every other identifier.
+        formatted statement, and they are quoted like every other identifier.
 
         The row carries both fractions because neither is meaningful alone. A
         left share of 1.0 beside a right share of 0.2 says every tested value

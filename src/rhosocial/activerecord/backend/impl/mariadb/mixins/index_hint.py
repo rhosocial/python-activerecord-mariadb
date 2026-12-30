@@ -1,5 +1,5 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/index_hint.py
-"""Rendering old-style index hints after a MariaDB table reference.
+"""Formatting old-style index hints after a MariaDB table reference.
 
 MariaDB accepts ``USE|FORCE|IGNORE INDEX|KEY [FOR {JOIN|ORDER BY|GROUP BY}]
 (index_list)`` immediately after a table reference -- after the optional
@@ -17,7 +17,7 @@ missing formatter by name.
 
 MariaDB 12.1's index-level optimizer hints (``/*+ INDEX(t idx) */``) are a
 different construct, written in a comment before the statement rather than
-after a table reference; they are a separate phase and are not rendered here.
+after a table reference; they are a separate phase and are not formatted here.
 """
 
 from typing import Tuple, TYPE_CHECKING
@@ -31,11 +31,11 @@ __all__ = ["MariaDBIndexHintMixin"]
 
 
 class MariaDBIndexHintMixin:
-    """Render a hinted table reference by extending the plain reference.
+    """Format a hinted table reference by extending the plain reference.
 
     The name, the ``PARTITION`` clause and the alias are MariaDB's ordinary
     table reference spelling, which :class:`~...dialect.mixins.RelationSourceMixin`
-    already renders; the hints are appended after it, so this mixin must be
+    already formats; the hints are appended after it, so this mixin must be
     composed immediately before that mixin -- its ``super()`` call has to
     resolve to the formatter it extends.
     """
@@ -46,10 +46,10 @@ class MariaDBIndexHintMixin:
     def format_mariadb_index_hinted_relation(
         self, expr: "MariaDBIndexHintedRelationRef"
     ) -> Tuple[str, tuple]:
-        """Render the reference, then its ``index_hint_list``.
+        """Format the reference, then its ``index_hint_list``.
 
         Args:
-            expr: The reference being rendered, exposing ``index_hints``.
+            expr: The reference being formatted, exposing ``index_hints``.
 
         Returns:
             A ``(sql, params)`` tuple. The base reference contributes any

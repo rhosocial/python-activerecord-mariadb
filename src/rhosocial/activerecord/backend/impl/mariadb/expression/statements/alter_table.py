@@ -7,7 +7,7 @@ MariaDB adds statement-level qualifiers with no generic equivalent:
 * ``ALTER TABLE ... WAIT n | NOWAIT`` — metadata lock wait timeout (10.3+).
 
 They live on ``MariaDBAlterTableExpression`` (deriving the generic
-``AlterTableStatement``) and are rendered by the MariaDB
+``AlterTableStatement``) and are formatted by the MariaDB
 ``format_alter_table_statement`` override. MariaDB does **not** share them with
 any other backend.
 """

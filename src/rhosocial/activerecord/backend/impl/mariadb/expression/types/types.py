@@ -29,7 +29,7 @@ share a base class.  The one method here that is deliberately *not* identity is
 :meth:`MariaDBBinaryType.is_storage_equivalent`.
 
 Because ``PARAMETERS`` *is* identity, a field in it is a promise: flipping it has
-to change the column the server builds, or the promise is false.  The five
+to change the column the server creates, or the promise is false.  The five
 integer classes below keep ``unsigned`` for exactly that reason — ``X`` and ``X
 UNSIGNED`` really are two columns — and normalise ``zerofill`` against it at
 construction, because the one combination MariaDB refuses to store is not a
@@ -123,7 +123,7 @@ def _zerofill_signedness(unsigned: bool, zerofill: bool) -> bool:
     mind.** The caller asked for a zero-padded column; MariaDB will hand them a
     zero-padded *unsigned* column and offers no way to decline. Normalising
     here means the value object describes what will be stored, so
-    ``parser.parse(rendered) == declared`` holds for every combination of width,
+    ``parser.parse(formatted) == declared`` holds for every combination of width,
     signedness and zerofill — the round trip that was exact for 450 of its 600
     cells across the matrix before this, and is exact for all of them now.
 
@@ -244,7 +244,7 @@ class MariaDBMediumIntType(IntegerType):
     ``int`` list it does not share. MariaDB documents ``MEDIUMINT`` and its
     synonym ``INT3``, and both are accepted here; the server normalises ``INT3``
     to ``MEDIUMINT`` in the catalog (verified: ``INT3`` introspects as
-    ``mediumint(9)``), so ``MEDIUMINT`` is what gets rendered.
+    ``mediumint(9)``), so ``MEDIUMINT`` is what gets formatted.
 
     ``zerofill=True`` implies ``unsigned=True`` — see
     :func:`_zerofill_signedness`. The catalog says so in the width's own terms:
@@ -374,7 +374,7 @@ class MariaDBBitType(DataType):
         dialect: The dialect this type is bound to. First positional parameter,
             as for every ``DataType`` — with ``n`` first, a caller following the
             documented convention would have their dialect silently stored as
-            the bit count, and the error would only surface at render time.
+            the bit count, and the error would only surface at format time.
         n: Declared width in bits, or ``None`` for a bare ``BIT``.
     """
 
@@ -399,7 +399,7 @@ class MariaDBYearType(DataType):
     ``YEAR(2)`` was deprecated in 2012 and is **rejected outright by
     MariaDB 13.0+** (verified: ``CREATE TABLE t (y YEAR(2))`` succeeds on
     12.2/12.3 and fails with errno 1064 on 13.0/13.1). Accepting it here
-    would let a schema that builds on an older server fail to deploy on a
+    would let a schema that is created on an older server fail to deploy on a
     newer one, so it is rejected at construction time regardless of dialect.
 
     On ``DataType`` for two reasons, both about the concept rather than the
@@ -495,7 +495,7 @@ class MariaDBUUIDType(UUIDType):
             as for every ``DataType``.
 
     Raises:
-        UnsupportedFeatureError: when rendering against a server older than
+        UnsupportedFeatureError: when formatting against a server older than
             10.7, which has no ``UUID`` type at all.
     """
 
@@ -570,7 +570,7 @@ class MariaDBXmlType(XmlType):
             as for every ``DataType``.
 
     Raises:
-        UnsupportedFeatureError: when rendering against a server older than
+        UnsupportedFeatureError: when formatting against a server older than
             12.3, which has no ``XMLTYPE`` type at all.
     """
 

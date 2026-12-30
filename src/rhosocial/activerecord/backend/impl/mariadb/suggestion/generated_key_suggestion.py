@@ -8,7 +8,7 @@ the server does not accept; a request for either is refused by name with the
 mechanisms that are actually available, never replaced silently.
 
 The answer is assembled from the dialect's own probes so a version window or a
-future capability change moves the answer with it. It renders nothing itself:
+future capability change moves the answer with it. It formats nothing itself:
 the returned clauses own their SQL spelling through the dialect's formatters.
 A capability that is false produces a refusal value, never an exception.
 """

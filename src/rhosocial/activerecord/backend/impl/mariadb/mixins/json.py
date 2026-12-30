@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     )
     from ..expression.sources.json_table import MariaDBJSONTableExpression
 
-    #: Core has one class per JSON operator, and this dialect renders either
+    #: Core has one class per JSON operator, and this dialect formats either
     #: from the same code path -- so the parameter is a union, not one of the
     #: two. ``JSONTextValue`` subclasses ``JSONDocumentValue`` so a
     #: path chain can keep going after ``->>``; that inheritance is about
@@ -113,7 +113,7 @@ class MariaDBJSONMixin:
         *column*: ``CAST(x AS JSON) -> '$'`` is a syntax error even on 13.1,
         so it is not a safe default for the general expression path.
 
-        This backend therefore renders ``->`` / ``->>`` through
+        This backend therefore formats ``->`` / ``->>`` through
         ``JSON_EXTRACT`` / ``JSON_UNQUOTE(JSON_EXTRACT(...))``, which is
         equivalent and works on every supported version. Use
         :meth:`supports_json_arrow_operators_native` to ask whether the
@@ -136,7 +136,7 @@ class MariaDBJSONMixin:
     def get_json_access_operator(self) -> str:
         """Get JSON access operator.
 
-        Empty because arrows are rendered as function calls; see
+        Empty because arrows are formatted as function calls; see
         :meth:`supports_json_arrow_operators`.
         """
         return ""
@@ -144,7 +144,7 @@ class MariaDBJSONMixin:
     def format_json_function_expression(self, expr: "JSONPathNode") -> Tuple[str, tuple]:
         """Format JSON expression using function-based equivalents.
 
-        Arrows are rendered as the equivalent function calls:
+        Arrows are formatted as the equivalent function calls:
         - `->`  -> JSON_EXTRACT(column, path)
         - `->>` -> JSON_UNQUOTE(JSON_EXTRACT(column, path))
         """
@@ -202,7 +202,7 @@ class MariaDBJSONMixin:
 
         The core node carries ``json_column`` and columns typed by a
         ``data_type`` expression. This backend's own node is a distinct kind
-        with a different document contract, so it renders through its own
+        with a different document contract, so it formats through its own
         formatter (``format_mariadb_json_table_expression``) instead of this
         one asking which class it was handed.
 
@@ -244,7 +244,7 @@ class MariaDBJSONMixin:
         The node carries ``json_doc`` plus ``FOR ORDINALITY``, ``EXISTS``,
         ``ON EMPTY`` / ``ON ERROR`` and ``NESTED PATH`` support, and a plain
         string is a document literal here rather than a column name. Core's
-        portable node is a distinct kind and renders through
+        portable node is a distinct kind and formats through
         ``format_json_table_expression``.
 
         Raises:
@@ -339,9 +339,9 @@ class MariaDBJSONMixin:
         return sql, params
 
     def _json_document_sql(self, json_doc) -> Tuple[str, tuple]:
-        """Render a JSON document argument.
+        """Format a JSON document argument.
 
-        A :class:`~...expression.bases.bases.BaseExpression` is rendered as SQL; a
+        A :class:`~...expression.bases.bases.BaseExpression` is formatted as SQL; a
         plain string is a JSON document and is emitted as a quoted literal, so
         a caller cannot smuggle SQL in through it.
         """
@@ -356,7 +356,7 @@ class MariaDBJSONMixin:
         )
 
     def _json_column_sql(self, json_column) -> Tuple[str, tuple]:
-        """Render a column reference holding the JSON document.
+        """Format a column reference holding the JSON document.
 
         A plain string names a column and is quoted as an identifier.
         """

@@ -9,7 +9,7 @@ MariaDB mirrors MySQL's partitioning grammar. The clause/statement nodes come
 from this backend's ``expression.query_parts.partition`` and
 ``expression.operators.partition`` modules; the suggestion value objects and
 the generic ``DROP TABLE`` statement come from core. The ``SUBPARTITION BY``
-node the build suggestion appends to a RANGE/LIST parent is built here too,
+node the ``partition_build`` suggestion appends to a RANGE/LIST parent is created here too,
 from the request's subpartition declaration.
 
 Each mixin keeps its own ``suggest_partition_<x>()`` method and returns the
@@ -198,7 +198,7 @@ def _properties(
     honoured: Sequence[str],
     reasons: Optional[Mapping[str, str]] = None,
 ):
-    """Build one report per requested plan property, in request order."""
+    """Create one report per requested plan property, in request order."""
     return partition_property_reports(requested, honoured, reasons)
 
 
@@ -228,12 +228,12 @@ def _clause(
     count: int,
     subpartition_by: Optional[MariaDBSubpartitionClause] = None,
 ) -> Any:
-    """Build the MariaDB ``PARTITION BY`` clause node for ``word``.
+    """Create the MariaDB ``PARTITION BY`` clause node for ``word``.
 
     The RANGE/LIST forms accept a ``subpartition_by`` clause node and append it
     to the parent clause when one is supplied; HASH and KEY have no such slot
     in MariaDB's grammar, and the gate that keeps a subpartition off them is
-    the build suggestion's, not this builder's.
+    the ``partition_build`` suggestion's, not this creator's.
     """
     if word == "RANGE":
         return MariaDBPartitionByRange(
@@ -265,12 +265,12 @@ def _clause(
 def _subpartition_clause(
     dialect: Any, spec: Optional[PartitionSubpartition], keys: tuple
 ) -> Any:
-    """Build MariaDB's ``SUBPARTITION BY`` node from a request declaration.
+    """Create MariaDB's ``SUBPARTITION BY`` node from a request declaration.
 
     The declaration carries the strategy, its keys, the subpartition count and
     any explicit subpartition definitions; the keys reach this already resolved
     to renderable expression nodes, because the caller checks them before a
-    clause is built. ``None`` -- no declaration, or no key to render -- builds
+    clause is created. ``None`` -- no declaration, or no key to format -- creates
     no clause at all.
     """
     if spec is None or not keys:
@@ -292,7 +292,7 @@ def _valued(
     honoured: Sequence[str] = (),
     reasons: Optional[Mapping[str, str]] = None,
 ) -> Any:
-    """Build an operation-specific ``satisfied`` + ``valued`` answer."""
+    """Create an operation-specific ``satisfied`` + ``valued`` answer."""
     return value_class(
         status=SuggestionAnswerStatus.SATISFIED,
         state=SuggestionValueState.VALUED,
@@ -308,7 +308,7 @@ def _absent(
     honoured: Sequence[str] = (),
     reasons: Optional[Mapping[str, str]] = None,
 ) -> Any:
-    """Build a satisfied no-action answer for the requested operation."""
+    """Create a satisfied no-action answer for the requested operation."""
     return value_class(
         status=SuggestionAnswerStatus.SATISFIED,
         state=SuggestionValueState.ABSENT,
@@ -324,7 +324,7 @@ def _refused(
     honoured: Sequence[str] = (),
     reasons: Optional[Mapping[str, str]] = None,
 ) -> Any:
-    """Build an operation-specific refusal with typed alternative operations."""
+    """Create an operation-specific refusal with typed alternative operations."""
     return value_class(
         status=SuggestionAnswerStatus.REFUSED,
         state=SuggestionValueState.ABSENT,

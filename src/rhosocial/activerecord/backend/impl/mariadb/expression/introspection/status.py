@@ -10,7 +10,7 @@ parameters, the formatter writes the text, and the introspector only constructs
 and executes.
 
 Each node carries only the parameters its query needs, and every parameter is
-given at construction -- there is no fluent builder, so the artifact is the
+given at construction -- there is no fluent creator, so the artifact is the
 constructor call and nothing else.
 """
 
@@ -68,7 +68,7 @@ class MariaDBSystemVariableExpression(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_system_variable_expression"
 
 
@@ -80,7 +80,7 @@ class MariaDBVersionQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_version_query"
 
 
@@ -96,7 +96,7 @@ class MariaDBStorageSizeQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_storage_size_query"
 
 
@@ -108,7 +108,7 @@ class MariaDBDatabaseListQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_database_list_query"
 
 
@@ -120,7 +120,7 @@ class MariaDBUserListQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_user_list_query"
 
 
@@ -137,5 +137,5 @@ class MariaDBSessionInfoQuery(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_session_info_query"

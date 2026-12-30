@@ -33,7 +33,7 @@ class MariaDBTruncateMixin:
         the sentinel ``TRUNCATE TABLE t BOGUS`` is rejected with errno 1064.
         Core's ``format_truncate_statement`` consults this probe and this
         override honours it too, so a subclass that flips the probe to False
-        gets a refusal by name instead of rendered SQL.
+        gets a refusal by name instead of formatted SQL.
         """
         return True
 
@@ -88,12 +88,12 @@ class MariaDBTruncateMixin:
 
         Each two-spelling modifier carries one parameter per spelling --
         ``restart_identity`` / ``continue_identity``, ``cascade`` /
-        ``restrict`` -- and an unset pair renders nothing. The parameter
+        ``restrict`` -- and an unset pair formats nothing. The parameter
         selects the spelling; the modifier's probe answers whether MariaDB
         accepts it at all, and an explicit spelling whose probe is False is
         refused by name rather than dropped. All four spellings are measured
         rejected (see the probes above), so both pairs refuse; a subclass that
-        declares a probe True renders the spelling it declared.
+        declares a probe True formats the spelling it declared.
 
         Raises:
             TypeError: ``expr.table`` is not a Table.
@@ -144,7 +144,7 @@ class MariaDBTruncateMixin:
 
         # TRUNCATE can address a table in another database, and that database is
         # a catalog slot on the object the statement holds rather than a
-        # hand-built `db`.`tbl` string.
+        # hand-created `db`.`tbl` string.
         table_sql, _ = expr.table.to_sql()
         sql = f"TRUNCATE TABLE {table_sql}{identity}{behavior}"
 

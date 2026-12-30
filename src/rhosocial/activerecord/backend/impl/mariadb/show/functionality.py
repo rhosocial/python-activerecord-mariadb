@@ -103,7 +103,7 @@ class MariaDBShowFunctionality:
         return object_cls(self.dialect, name)
 
     def _show_relation(self, expression_cls, relation, schema, **options):
-        """Build one of the relation-named SHOW expressions.
+        """Create one of the relation-named SHOW expressions.
 
         Table and view differ in which verb the statement carries, not in
         how the target is named, so both call sites share this and the

@@ -6,13 +6,13 @@ SHOW STATUS, and information_schema.
 
 Two families this engine answers are typed in this repository rather than
 in core: the binary log and replication (``status_types.py``). They ride
-the overview this module builds as an ``MariaDBServerOverview`` -- the core
+the overview this module creates as an ``MariaDBServerOverview`` -- the core
 shape plus its own fields -- because a slot on core's ``ServerOverview``
 would assert that every other engine has something it does not have
 (``.claude/rules/introspection.md`` §5).
 
 Nothing here is a Galera reader. The ``wsrep_*`` variables and the
-``SHOW STATUS LIKE 'wsrep%'`` answers exist only on a Galera-enabled build,
+``SHOW STATUS LIKE 'wsrep%'`` answers exist only on a Galera-enabled variant,
 and a stock primary/replica server answers none of them, so no cluster
 field is claimed: what the commands below answer is what every MariaDB
 server answers.
@@ -207,7 +207,7 @@ class MariaDBStatusIntrospectorMixin:
 
         No Galera field is filled here and the reason is a fact about the
         server, not about this code: the ``wsrep_*`` state exists only on a
-        Galera build, and a replica of a Galera cluster is an ordinary
+        Galera variant, and a replica of a Galera cluster is an ordinary
         ``SHOW SLAVE STATUS`` row. See :class:`MariaDBReplicationInfo`.
         """
         server_id = variables.get("server_id")
@@ -255,7 +255,7 @@ class MariaDBStatusIntrospectorMixin:
         binary_log: Optional[MariaDBBinaryLogInfo],
         replication: Optional[MariaDBReplicationInfo],
     ) -> MariaDBServerOverview:
-        """Build MariaDB's overview: the core shape plus its own families.
+        """Create MariaDB's overview: the core shape plus its own families.
 
         The return is MariaDB's subclass, and ``get_overview()``'s core
         signature does not change -- the subclass is a legal covariant return

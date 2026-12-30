@@ -234,7 +234,7 @@ class MariaDBSequenceMixin:
 
         Each two-spelling option carries one parameter per spelling --
         ``cycle`` / ``no_cycle``, ``cache`` / ``no_cache``, ``order`` /
-        ``no_order`` -- and an unset pair renders nothing. The parameter
+        ``no_order`` -- and an unset pair formats nothing. The parameter
         selects the spelling; the option's probe answers whether MariaDB can
         express the option at all, and an explicit spelling whose probe is
         False is refused by name rather than dropped. MariaDB spells the
@@ -249,7 +249,7 @@ class MariaDBSequenceMixin:
             Tuple of (SQL string, parameters tuple).
 
         Raises:
-            TypeError: ``expr.sequence`` is not a Sequence. A table would render
+            TypeError: ``expr.sequence`` is not a Sequence. A table would be formatted
                 as a well-formed CREATE SEQUENCE over that table's name.
             UnsupportedFeatureError: The MariaDB version is below 10.3, or the
                 expression asked for ``ORDER`` / ``NO ORDER`` / ``OWNED BY``,
@@ -381,7 +381,7 @@ class MariaDBSequenceMixin:
             Tuple of (SQL string, parameters tuple).
 
         Raises:
-            TypeError: ``expr.sequence`` is not a Sequence. A table would render
+            TypeError: ``expr.sequence`` is not a Sequence. A table would be formatted
                 as a well-formed DROP SEQUENCE over that table's name.
             UnsupportedFeatureError: The MariaDB version is below 10.3.
         """
@@ -427,7 +427,7 @@ class MariaDBSequenceMixin:
 
         Each two-spelling option carries one parameter per spelling --
         ``cycle`` / ``no_cycle``, ``cache`` / ``no_cache``, ``order`` /
-        ``no_order`` -- and an unset pair renders nothing. The parameter
+        ``no_order`` -- and an unset pair formats nothing. The parameter
         selects the spelling; the option's probe answers whether MariaDB can
         express the option at all, and an explicit spelling whose probe is
         False is refused by name rather than dropped. MariaDB spells the
@@ -442,7 +442,7 @@ class MariaDBSequenceMixin:
             Tuple of (SQL string, parameters tuple).
 
         Raises:
-            TypeError: ``expr.sequence`` is not a Sequence. A table would render
+            TypeError: ``expr.sequence`` is not a Sequence. A table would be formatted
                 as a well-formed ALTER SEQUENCE over that table's name.
             UnsupportedFeatureError: The MariaDB version is below 10.3, or the
                 expression asked for ``ORDER`` / ``NO ORDER`` / ``OWNED BY``,

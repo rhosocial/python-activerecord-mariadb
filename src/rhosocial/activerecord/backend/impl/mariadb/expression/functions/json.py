@@ -45,7 +45,7 @@ class MariaDBJSONExtractExpression(AliasableMixin, ComparisonMixin, SQLValue):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_json_extract_expression"
 
 
@@ -85,7 +85,7 @@ class MariaDBJSONObjectExpression(AliasableMixin, SQLValue):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_json_object_expression"
 
 
@@ -131,7 +131,7 @@ class MariaDBJSONArrayExpression(AliasableMixin, SQLValue):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_json_array_expression"
 
 
@@ -161,7 +161,7 @@ class MariaDBJSONContainsExpression(AliasableMixin, ComparisonMixin, SQLValue):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_json_contains_expression"
 
 

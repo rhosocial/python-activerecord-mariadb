@@ -25,7 +25,7 @@ _DEFAULT_STORAGE_ENGINE_REQUEST = StorageEngineRequest()
 
 #: The engines this dialect is willing to recommend, best first, as
 #: ``(engine, transactional, foreign_keys, row_locks, crash_safe)`` facts.
-#: Only engines the dialect's own whitelist can render are listed, and each is
+#: Only engines the dialect's own whitelist can format are listed, and each is
 #: gated by its ``supports_storage_engine_*`` probe at answer time.
 _ENGINE_FACTS = (
     ("InnoDB", True, True, True, True),

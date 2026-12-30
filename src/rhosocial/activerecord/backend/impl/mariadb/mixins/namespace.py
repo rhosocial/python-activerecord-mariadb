@@ -21,7 +21,7 @@ describes it. Naming the levels is what made the difference visible, so
 MariaDB now names them: it lists a database and nothing else, and joining a
 schema onto the name is left to ``validate_namespace`` to refuse.
 
-The rendering half used to be unreachable from here. Every object kind carries
+The formatting half used to be unreachable from here. Every object kind carries
 its own ``format_<kind>_object`` -- supplied by core's ``TableObjectMixin``,
 ``IndexObjectMixin`` and the rest -- and those ask this mixin for the levels.
 
@@ -104,7 +104,7 @@ class MariaDBNamespaceMixin:
         return True
 
     def supports_catalog_qualification(self) -> bool:
-        """Whether the database is rendered when a name carries one.
+        """Whether the database is formatted when a name carries one.
 
         ``app`.`users`` addresses another database outright, so yes.
         """

@@ -2,12 +2,12 @@
 """MariaDB's answer to the table-index change point.
 
 ``supports_alter_table_index_actions()`` is True on every MariaDB release, and
-core owns both nodes this backend needs: ``DropIndexAction`` renders
-``DROP INDEX <name>`` and ``AddIndexAction`` renders
+core owns both nodes this backend needs: ``DropIndexAction`` formats
+``DROP INDEX <name>`` and ``AddIndexAction`` formats
 ``ADD INDEX <name> (<columns>)``. Each action goes into its own
 ``AlterTableStatement`` so one returned operation is one executable statement.
 
-The answer is conservative about what those nodes can render. ``AddIndexAction``
+The answer is conservative about what those nodes can format. ``AddIndexAction``
 has no slot for UNIQUE, USING, partial or included columns; silently omitting
 any of them would change the index's meaning, so such an addition is refused
 rather than downgraded. ``DROP INDEX IF EXISTS`` is likewise only used when the

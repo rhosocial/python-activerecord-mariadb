@@ -9,7 +9,7 @@ The document argument of every function here is an expression: pass a
 ``Column`` to read a column and a ``Parameter`` to write a document.  It used to
 be accepted as a bare string, which always became a column reference -- so a
 document given as data reached the server as an identifier, and
-``json_extract(dialect, '{"a": 1}', "$.a")`` rendered a reference to a column
+``json_extract(dialect, '{"a": 1}', "$.a")`` formatted a reference to a column
 whose name was ``{"a": 1}``.
 """
 

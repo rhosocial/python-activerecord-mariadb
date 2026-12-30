@@ -66,7 +66,7 @@ class MariaDBPartitionMaxValue(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_partition_max_value"
 
 
@@ -89,7 +89,7 @@ class MariaDBPartitionValue(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_partition_value"
 
 
@@ -138,7 +138,7 @@ class MariaDBSubpartitionClause(BaseExpression):
             self.strategy = MariaDBSubpartitionStrategy(word)
         except ValueError:
             # Collect only: an unrecognised word is carried as the word it is,
-            # and the formatter refuses it by name at render time.
+            # and the formatter refuses it by name at format time.
             self.strategy = word
         collected = (
             list(keys)
@@ -167,7 +167,7 @@ class MariaDBSubpartitionClause(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_subpartition_clause"
 
 
@@ -264,7 +264,7 @@ class MariaDBPartitionByRange(MariaDBPartitionClause):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_by_range"
 
 
@@ -288,7 +288,7 @@ class MariaDBPartitionByRangeColumns(MariaDBPartitionClause):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_by_range_columns"
 
 
@@ -312,7 +312,7 @@ class MariaDBPartitionByList(MariaDBPartitionClause):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_by_list"
 
 
@@ -336,7 +336,7 @@ class MariaDBPartitionByListColumns(MariaDBPartitionClause):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_by_list_columns"
 
 
@@ -358,7 +358,7 @@ class MariaDBPartitionByHash(MariaDBPartitionClause):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_by_hash"
 
 
@@ -395,7 +395,7 @@ class MariaDBPartitionByKey(MariaDBPartitionClause):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_by_key"
 
 
@@ -455,7 +455,7 @@ class MariaDBPartitionBySystemTime(MariaDBPartitionClause):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_mariadb_partition_by_system_time"
 
     def check_renderable(self) -> None:

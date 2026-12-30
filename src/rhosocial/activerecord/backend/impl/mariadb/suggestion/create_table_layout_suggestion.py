@@ -29,7 +29,7 @@ _DEFAULT_CREATE_TABLE_LAYOUT_REQUEST = CreateTableLayoutRequest()
 
 
 class MariaDBCreateTableLayoutSuggestionMixin:
-    """Report the inline CREATE TABLE layout MariaDB can render.
+    """Report the inline CREATE TABLE layout MariaDB can format.
 
     Deliberately a plain class, not a subclass of the runtime-checkable
     ``CreateTableLayoutSuggestionSupport`` Protocol: placing a Protocol in the

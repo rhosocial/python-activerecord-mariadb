@@ -24,10 +24,10 @@ class MariaDBSubstituteTypeSuggestionMixin:
     ) -> SubstituteTypeSuggestion:
         """What MariaDB stores for each core concept it cannot spell.
 
-        A concept MariaDB genuinely has is **rendered**, not suggested -- the
+        A concept MariaDB genuinely has is **formatted**, not suggested -- the
         native ``ENUM`` is the obvious one: it used to appear here as
-        ``MariaDBEnumType``, which said "I cannot render this" from a dialect
-        that renders ``ENUM(...)`` perfectly well, and a name in both sets is
+        ``MariaDBEnumType``, which said "I cannot format this" from a dialect
+        that formats ``ENUM(...)`` perfectly well, and a name in both sets is
         one of the two being a lie.
 
         What is left is the honest remainder:
@@ -35,7 +35,7 @@ class MariaDBSubstituteTypeSuggestionMixin:
         ``uuid``
             **Version-dependent, because MariaDB's answer changed.** Native
             ``UUID`` arrived in **10.7**, so from there the concept is
-            *rendered* (see ``format_data_type_mariadb_uuid``). Before it there
+            *formatted* (see ``format_data_type_mariadb_uuid``). Before it there
             is no UUID type at all: a UUID is stored as a 16-byte ``BINARY``,
             and the substitute names that class.
 
@@ -44,12 +44,12 @@ class MariaDBSubstituteTypeSuggestionMixin:
             type, but the catalog never writes the word back: a ``REAL`` column
             reports ``COLUMN_TYPE = 'double'`` (or ``'float'`` under the
             ``REAL_AS_FLOAT`` SQL mode), so the declared ``RealType`` cannot
-            round-trip. The substitute is ``DoubleType`` -- the storage the
-            default server builds -- and ``FloatType`` is what to declare when
+            round-trip. The substitute is ``DoubleType`` -- the storage a
+            default server uses -- and ``FloatType`` is what to declare when
             4-byte single precision is what was meant.
 
         ``binary`` / ``varbinary``
-            The converse of the core ``blob`` case, which MariaDB *renders*: a
+            The converse of the core ``blob`` case, which MariaDB *formats*: a
             ``BLOB`` here is unbounded, so it cannot stand in for a
             width-constrained ``BINARY(n)`` or ``VARBINARY(n)``. The
             substitutes are therefore the backend's own width-carrying classes
@@ -104,7 +104,7 @@ class MariaDBSubstituteTypeSuggestionMixin:
         # wrong on the other side of the boundary. The key stays ``xml`` either
         # way, so a caller asking "what does this backend do with XML?" gets an
         # answer on every server, and the class it names is one this dialect can
-        # actually render.
+        # actually format.
         xml_substitute = (
             MariaDBXmlType if self.version >= MARIADB_VERSION_BOUNDARIES["XMLTYPE"] else TextType
         )
@@ -118,7 +118,7 @@ class MariaDBSubstituteTypeSuggestionMixin:
             "interval": VarCharType,
         }
         # Before 10.7 there is no native UUID: name the 16-byte BINARY that
-        # actually stores it. From 10.7 on the renderer owns the concept and a
+        # actually stores it. From 10.7 on the formatter owns the concept and a
         # substitute here would be a second, contradictory answer.
         if self.version < MARIADB_VERSION_BOUNDARIES["UUID"]:
             substitutes["uuid"] = MariaDBBinaryType

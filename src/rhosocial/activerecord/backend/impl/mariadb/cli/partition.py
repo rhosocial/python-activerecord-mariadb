@@ -1,7 +1,7 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/cli/partition.py
 """``partition`` subcommand: MariaDB's answers for the shared partition CLI.
 
-The vocabulary, request construction, rendering and exit codes are owned by
+The vocabulary, request construction, formatting and exit codes are owned by
 ``rhosocial.activerecord.backend.cli.partition``; this module supplies only
 MariaDB's half: connection flags from :mod:`.connection`, a
 :class:`~rhosocial.activerecord.backend.impl.mariadb.backend.MariaDBBackend`
@@ -9,10 +9,10 @@ factory, a table resolver and the MariaDB expression/value classes.
 
 Two namespaces meet here and it is worth saying how they are reconciled.
 MariaDB has exactly one namespace level, the *database*, which the expression
-tree calls ``catalog_name`` (see ``Table`` rendering). The introspection API,
+tree calls ``catalog_name`` (see ``Table`` formatting). The introspection API,
 on the other hand, takes that same database as its ``schema`` argument. So
 ``--table db.tbl`` puts ``db`` in the slot each verb actually reads: the
-catalog for verbs that render DDL (``plan``/``apply``/``reorganize``), the
+catalog for verbs that format DDL (``plan``/``apply``/``reorganize``), the
 schema for verbs that only read metadata (``list``/``status``). ``--schema``
 is refused rather than aliased, because MariaDB has no inner schema to name.
 
@@ -143,7 +143,7 @@ class MariaDBPartitionCliAdapter:
         """Return the ``Table`` the command acts on.
 
         The database qualifier is placed in the slot the verb reads: the
-        catalog for SQL-rendering verbs, the schema for metadata-only verbs.
+        catalog for SQL-formatting verbs, the schema for metadata-only verbs.
         """
         dialect = backend.dialect
         catalog, name = _split_table(args.table)
@@ -270,7 +270,7 @@ def _run_reorganize(
     adapter: MariaDBPartitionCliAdapter,
     out: TextIO = sys.stdout,
 ) -> int:
-    """Render (and, with ``--yes``, execute) one ``REORGANIZE PARTITION``."""
+    """Format (and, with ``--yes``, execute) one ``REORGANIZE PARTITION``."""
     backend = adapter.open_backend(args)
     try:
         dialect = backend.dialect

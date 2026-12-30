@@ -53,7 +53,7 @@ class MariaDBBatchLimitsSuggestionMixin:
         and this backend does not invent one.
 
         A caller that explicitly asks for the packet dimension (by supplying a
-        rendered length or requesting ``MAX_SQL_LENGTH``) gets a refusal that
+        formatted length or requesting ``MAX_SQL_LENGTH``) gets a refusal that
         names the two real strategies -- smaller batches, or raising the
         server/client packet setting -- instead of a silent ``None``.
         """

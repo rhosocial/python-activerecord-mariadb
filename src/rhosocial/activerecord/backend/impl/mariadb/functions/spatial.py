@@ -10,7 +10,7 @@ MariaDB-specific notes:
 - MariaDB also supports legacy functions (GeomFromText, etc.)
 - Aria and InnoDB storage engines support spatial indexes
 
-Every geometry argument is an expression.  A geometry held as data is built by
+Every geometry argument is an expression.  A geometry held as data is created by
 ``st_geom_from_text`` or ``st_geom_from_wkb`` below, which are the named
 constructors for this module: a geometry argument used to be accepted as a
 bare string, and whether that string was the name of a column or the WKT of a

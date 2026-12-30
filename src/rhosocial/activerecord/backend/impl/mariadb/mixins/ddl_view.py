@@ -73,10 +73,10 @@ class MariaDBViewMixin:
         SELECT 1 AS x WITH DATA`` and ``... WITH NO DATA`` are syntax errors
         (errno 1064) everywhere while the plain ``CREATE TABLE ... AS
         SELECT`` is accepted (the control that isolates the clause as the
-        rejected part; sentinel rejected). Core's CTAS renderer consults this
-        probe -- and so do the materialized-view create and refresh renderers,
+        rejected part; sentinel rejected). Core's CTAS formatter consults this
+        probe -- and so do the materialized-view create and refresh formatters,
         which MariaDB refuses earlier because it has no materialized views --
-        so a requested spelling is refused by name; it never renders it.
+        so a requested spelling is refused by name; it never formats it.
         """
         return False
 

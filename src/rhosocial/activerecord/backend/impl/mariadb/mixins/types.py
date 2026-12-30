@@ -80,24 +80,24 @@ _ZEROFILL_TYPES = (
 class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
     """MariaDB DataType formatting and parsing.
 
-    Implements ``DataTypeSupport`` so the dialect can render ``DataType``
+    Implements ``DataTypeSupport`` so the dialect can format ``DataType``
     expressions to SQL strings. Reading raw type strings back is a separate,
     introspection-only concern handled by ``introspection.type_parser``.
 
     Formatting dispatches by the type instance's ``name`` through the
     naming-convention ``format_data_type_<name>`` methods (see
     ``DataTypeMixin``). MariaDB-specific types carry ``mariadb_``-prefixed
-    names; core types render their real MariaDB SQL.
+    names; core types format their real MariaDB SQL.
 
     Two policies run through this file and are worth stating once here:
 
     * **Spelling.** A core concept that has several spellings declares them as
       a closed ``SPELLINGS`` list, and this mixin says which of them MariaDB
-      renders. A spelling MariaDB does not write is refused by
+      formats. A spelling MariaDB does not write is refused by
       ``_check_spelling`` with a message naming it; one it does write is
       normalised to MariaDB's own word. See the note above
       :meth:`_validate_fsp`.
-    * **Correspondence.** Every core concept is declared — rendered here, or
+    * **Correspondence.** Every core concept is declared — formatted here, or
       named in ``MariaDBDialect.suggest_data_types()`` as what MariaDB stores
       instead. Silence would leave a caller told only "unsupported", which is
       indistinguishable from the concept never having been considered.
@@ -118,13 +118,13 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
     # here would be claiming MariaDB spells a type it does not, and rejecting
     # them with no message would turn an explicit request into a different type
     # without saying so. The concepts themselves are still usable: the *default*
-    # spelling always renders on every concept below, which is the property that
+    # spelling always formats on every concept below, which is the property that
     # keeps ``IntegerType(dialect)`` and friends working unchanged.
     #
     # Where MariaDB accepts a spelling but has a shorter form of its own, the
     # formatter **normalises** to MariaDB's word rather than echoing the
     # spelling back: ``INT`` is what ``SHOW CREATE TABLE`` reports for the
-    # 4-byte signed integer, so rendering ``INTEGER`` for ``spelling="integer"``
+    # 4-byte signed integer, so formatting ``INTEGER`` for ``spelling="integer"``
     # would make every round-trip through introspection report a difference that
     # does not exist. ``NUMERIC``/``DEC`` and ``DOUBLE PRECISION`` are the same
     # story. Only PostgreSQL gets ``DOUBLE PRECISION`` echoed back, because
@@ -191,14 +191,14 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         live. By the time anything reaches this function,
         ``data_type.unsigned`` is already ``True`` for every declaration that
         asks to be zero-padded, and it is ``True`` because that is the column
-        MariaDB is about to build.
+        MariaDB is about to create.
 
         **The shape is judged before the value is read.** The expressions
         collect ``unsigned`` without judging it — a value is not a wrong value
         until a backend has to honour it, and this is the backend that has to,
         so the non-bool arrives here rather than being refused at construction.
-        But ``UNSIGNED`` here is a *modifier* in the rendered DDL, and a truthy
-        string would render as one silently: ``unsigned="yes"`` would write
+        But ``UNSIGNED`` here is a *modifier* in the formatted DDL, and a truthy
+        string would format as one silently: ``unsigned="yes"`` would write
         ``INT UNSIGNED`` and report success for a column nobody asked for, the
         same silent loss the three-row table above is written to prevent. So the
         shape is named, not guessed at.
@@ -240,7 +240,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
 
         Raises:
             TypeError: if ``unsigned`` is not a ``bool`` — it becomes a type
-                modifier in the rendered DDL, so a truthy non-bool would render
+                modifier in the formatted DDL, so a truthy non-bool would format
                 ``UNSIGNED`` and report success.
 
         Official Documentation:
@@ -248,7 +248,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         """
         # Direct read, not ``getattr(..., False)``: the field is on every concept
         # routed through here, and probing for it would turn a caller passing the
-        # wrong class into the same silent render this guard exists to prevent.
+        # wrong class into the same silent format this guard exists to prevent.
         # What arrives is what ``__init__`` normalised to, so a ``zerofill``
         # declaration shows up as the ``True`` that column actually is.
         unsigned = data_type.unsigned
@@ -264,7 +264,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         # numerics -- do not: ``zerofill`` is a MariaDB display attribute, not
         # part of any of those concepts, so they are not given a field for it
         # just to satisfy this function. The branch therefore never runs for
-        # them and a core ``IntegerType`` renders ``INT`` or ``INT UNSIGNED``
+        # them and a core ``IntegerType`` formats ``INT`` or ``INT UNSIGNED``
         # -- and a core ``DecimalType`` ``DECIMAL(10, 2)`` or ``DECIMAL(10, 2)
         # UNSIGNED`` -- exactly as the grammar says.
         if isinstance(data_type, _ZEROFILL_TYPES) and data_type.zerofill:
@@ -275,7 +275,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         """``TINYINT`` — 1 byte, ``-128``..``127`` signed / ``0``..``255``
         unsigned, with MariaDB's own two attributes.
 
-        Spelled ``TINYINT`` and rendered that way because that is what the
+        Spelled ``TINYINT`` and formatted that way because that is what the
         catalog reports: MariaDB rewrites MariaDB's own ``INT1`` synonym to
         ``tinyint(4)`` (verified), so echoing the synonym back would make an
         introspected column differ from its own declaration.
@@ -291,7 +291,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
 
         MariaDB spells this width with two words, ``MEDIUMINT`` and its
         documented synonym ``INT3``, so both are accepted and ``MEDIUMINT`` is
-        rendered — the form the server itself writes into ``COLUMN_TYPE``, which
+        formatted — the form the server itself writes into ``COLUMN_TYPE``, which
         is what lets the backend's introspection parser read its own output back.
         """
         self._check_spelling(expr, MariaDBMediumIntType)
@@ -349,7 +349,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
 
         Not ``BINARY(16)``: the native type stores values byte-swapped so UUIDv1
         ordering is index-friendly, and it rejects ``UUID_SHORT()`` and braces.
-        A 16-byte binary column is a different column and is built with
+        A 16-byte binary column is a different column and is created with
         :class:`~...expression.types.MariaDBBinaryType`.
 
         Raises:
@@ -382,7 +382,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         no length at all. Emitting ``TEXT`` for a request for ``XMLTYPE`` would
         hand back a column that cannot hold what was asked for.
 
-        No parameters are rendered because MariaDB refuses them: a length
+        No parameters are formatted because MariaDB refuses them: a length
         specification is an error ("Data type 'XMLTYPE' doesn't support LENGTH
         attribute"), so an XML Schema association stays a column or domain
         attribute, as it is on every backend.
@@ -413,7 +413,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         return "VARBINARY", ()
 
     def format_data_type_enum(self, expr: EnumType) -> Tuple[str, tuple]:
-        """Render the core ``EnumType``.
+        """Format the core ``EnumType``.
 
         MariaDB has a native ENUM, so the generic type is renderable here
         rather than something to substitute. ``MariaDBEnumType`` stays for the
@@ -449,9 +449,9 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         ``SRID <n>``. The latter is MySQL's attribute: every MariaDB server
         measured rejects it with errno 1064 (10.2.44 and 13.1.1 live for this
         change; 10.6.28, 11.4.13, 11.8.9, 12.1.2 and 12.3.3 in the
-        typed-columns investigation), so rendering it wrote DDL no server would
+        typed-columns investigation), so formatting it wrote DDL no server would
         accept. ``REF_SYSTEM_ID=4326`` is accepted by all of them, with and
-        without spaces around ``=``; the tight spelling is rendered so the
+        without spaces around ``=``; the tight spelling is formatted so the
         output is one string rather than two.
 
         The declaration is a statement about the column, not a constraint on
@@ -496,7 +496,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
     ) -> Tuple[str, tuple]:
         return self._format_mariadb_spatial("GEOMETRYCOLLECTION", expr)
 
-    # --- Core types (pure names) rendered to real MariaDB SQL ---
+    # --- Core types (pure names) formatted to real MariaDB SQL ---
 
     def format_data_type_integer(self, expr: IntegerType) -> Tuple[str, tuple]:
         """``INT`` / ``INTEGER`` — the 4-byte signed integer.
@@ -504,14 +504,14 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         Both spellings are accepted because MariaDB accepts both, and its own
         manual documents ``INT`` as the abbreviation of ``INTEGER``. Neither is
         echoed back: MariaDB writes and reports ``INT``, so that is what this
-        renders for either — normalising the spelling rather than refusing it,
+        formats for either — normalising the spelling rather than refusing it,
         so that a column introspected as ``int(11)`` and one declared as
-        ``INTEGER`` render alike.
+        ``INTEGER`` format alike.
 
         ``unsigned`` is honoured rather than dropped: MariaDB has unsigned
         integers -- its own numeric-types overview says a ``ZEROFILL`` column
         "will be set to UNSIGNED", and its per-type pages repeat it -- so the
-        attribute can be written, and a declared unsigned column rendered as a
+        attribute can be written, and a declared unsigned column formatted as a
         signed one is a different column than the caller asked for. Routed
         through :meth:`_format_mariadb_integer` so the documented
         ``[UNSIGNED] [ZEROFILL]`` order is stated in exactly one place. Core's
@@ -523,7 +523,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         return self._format_mariadb_integer("INT", expr)
 
     def format_data_type_bigint(self, expr: BigIntType) -> Tuple[str, tuple]:
-        """``BIGINT`` / ``INT8`` — both accepted, ``BIGINT`` rendered.
+        """``BIGINT`` / ``INT8`` — both accepted, ``BIGINT`` formatted.
 
         MariaDB's ``BIGINT`` page states plainly that "``INT8`` is a synonym for
         ``BIGINT``", so refusing that spelling would refuse a word the server
@@ -533,7 +533,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         ``unsigned`` is honoured rather than dropped: MariaDB has unsigned
         integers -- its own numeric-types overview says a ``ZEROFILL`` column
         "will be set to UNSIGNED", and its per-type pages repeat it -- so the
-        attribute can be written, and a declared unsigned column rendered as a
+        attribute can be written, and a declared unsigned column formatted as a
         signed one is a different column than the caller asked for. Routed
         through :meth:`_format_mariadb_integer` so the documented
         ``[UNSIGNED] [ZEROFILL]`` order is stated in exactly one place. Core's
@@ -545,7 +545,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         return self._format_mariadb_integer("BIGINT", expr)
 
     def format_data_type_smallint(self, expr: SmallIntType) -> Tuple[str, tuple]:
-        """``SMALLINT`` / ``INT2`` — both accepted, ``SMALLINT`` rendered.
+        """``SMALLINT`` / ``INT2`` — both accepted, ``SMALLINT`` formatted.
 
         MariaDB's ``SMALLINT`` page states that "``INT2`` is a synonym for
         ``SMALLINT``". Normalised rather than refused, because MariaDB reports
@@ -554,7 +554,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         ``unsigned`` is honoured rather than dropped: MariaDB has unsigned
         integers -- its own numeric-types overview says a ``ZEROFILL`` column
         "will be set to UNSIGNED", and its per-type pages repeat it -- so the
-        attribute can be written, and a declared unsigned column rendered as a
+        attribute can be written, and a declared unsigned column formatted as a
         signed one is a different column than the caller asked for. Routed
         through :meth:`_format_mariadb_integer` so the documented
         ``[UNSIGNED] [ZEROFILL]`` order is stated in exactly one place. Core's
@@ -566,7 +566,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         return self._format_mariadb_integer("SMALLINT", expr)
 
     def format_data_type_tinyint(self, expr: TinyIntType) -> Tuple[str, tuple]:
-        """``TINYINT`` / ``INT1`` — both accepted, ``TINYINT`` rendered.
+        """``TINYINT`` / ``INT1`` — both accepted, ``TINYINT`` formatted.
 
         MariaDB's ``TINYINT`` page lists "``INT1``, ``BOOL``, and ``BOOLEAN``"
         as synonyms, so all of those words are ones the server accepts.
@@ -579,7 +579,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         ``unsigned`` is honoured rather than dropped: MariaDB has unsigned
         integers -- its own numeric-types overview says a ``ZEROFILL`` column
         "will be set to UNSIGNED", and its per-type pages repeat it -- so the
-        attribute can be written, and a declared unsigned column rendered as a
+        attribute can be written, and a declared unsigned column formatted as a
         signed one is a different column than the caller asked for. Routed
         through :meth:`_format_mariadb_integer` so the documented
         ``[UNSIGNED] [ZEROFILL]`` order is stated in exactly one place. Core's
@@ -592,7 +592,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
 
     def format_data_type_varchar(self, expr: VarCharType) -> Tuple[str, tuple]:
         """``VARCHAR`` / ``CHARACTER VARYING`` — both accepted, ``VARCHAR``
-        rendered.
+        formatted.
 
         MariaDB's ``VARCHAR`` page says "``VARCHAR`` is shorthand for
         ``CHARACTER VARYING``" and lists ``CHARACTER VARYING`` among the
@@ -605,7 +605,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         return (f"VARCHAR({expr.length})" if expr.length is not None else "VARCHAR"), ()
 
     def format_data_type_char(self, expr: CharType) -> Tuple[str, tuple]:
-        """``CHAR`` / ``CHARACTER`` — both accepted, ``CHAR`` rendered.
+        """``CHAR`` / ``CHARACTER`` — both accepted, ``CHAR`` formatted.
 
         MariaDB has a ``CHARACTER`` page that says "This is a synonym for
         ``CHAR``", with a worked example whose ``SHOW CREATE TABLE`` output is
@@ -632,7 +632,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         in the DDL.
 
         The width is the reason ``TINYINT(1)`` is not the same declaration as a
-        bare ``TINYINT``, which is why :meth:`format_data_type_tinyint` renders
+        bare ``TINYINT``, which is why :meth:`format_data_type_tinyint` formats
         the latter without one.
         """
         self._check_spelling(expr, BooleanType)
@@ -684,7 +684,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         for each range instead of being handed a declaration the catalog
         contradicts.
 
-        ``precision=None`` — the bare ``FLOAT`` — round-trips: it renders
+        ``precision=None`` — the bare ``FLOAT`` — round-trips: it formats
         ``FLOAT``, the server stores 4-byte single precision, and the catalog
         reports ``float``. The deprecated two-argument ``FLOAT(M,D)`` is a
         different declaration whose first number is M (total *decimal* digits),
@@ -730,7 +730,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         enabled, in which case ``REAL`` is a synonym for FLOAT rather than
         DOUBLE." ``DOUBLE`` and ``DOUBLE PRECISION`` are the two core spellings
         and both are accepted; neither is echoed back — ``DOUBLE`` is what
-        MariaDB reports, and rendering the long form would make an introspected
+        MariaDB reports, and formatting the long form would make an introspected
         column differ from its own declaration.
 
         ``REAL`` is deliberately *not* a third spelling here even though the
@@ -822,7 +822,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         variants are this backend's own classes rather than spellings, because
         their maximum length is part of the column.
 
-        This dialect *renders* the concept rather than substituting
+        This dialect *formats* the concept rather than substituting
         :class:`MariaDBBinaryType` for it: ``BLOB`` is unbounded and
         ``VARBINARY(n)`` is not, so the substitution would be a different
         storage, not a different name for the same one.
@@ -837,7 +837,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
     # DataTypeSupport — per-type support declarations
     #
     # MariaDB declares support for exactly the format_data_type_* family
-    # above (1:1 correspondence contract): every type this mixin renders
+    # above (1:1 correspondence contract): every type this mixin formats
     # is genuinely storable in MariaDB, so support is honest True for
     # each, and honestly absent for everything else (e.g. uuid, interval
     # — see MariaDBDialect.suggest_data_types()).
@@ -912,7 +912,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
 
         The documented way to declare a column is with the *core* type —
         ``ColumnDefinition(d, "id", UUIDType())`` — so a backend that has the
-        concept has to render the core name too, not only its own namespaced
+        concept has to format the core name too, not only its own namespaced
         one. Without this, ``UUIDType(d)`` fails on a backend that plainly has
         UUID columns, and the error tells the reader nothing about which class
         to reach for instead.
@@ -1041,14 +1041,14 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
     # These are the members declared by
     # :class:`~...protocols.types.MariaDBTypeSupport`, and they are what that
     # protocol is composed into ``MariaDBDialect`` for. The naming convention
-    # above already answers "can this dialect render the concept named X"; what
+    # above already answers "can this dialect format the concept named X"; what
     # it cannot answer is the *attribute* questions — is this server old enough
     # to have the type at all, and may these modifiers be written on it.
     #
     # Every member here is an ``isinstance``-reachable method rather than a
     # constant: each returns the same value the corresponding formatter's own
     # gate does, so a caller can branch on the capability and a caller who
-    # renders the type get the same answer. Where that is possible the method
+    # formats the type get the same answer. Where that is possible the method
     # *delegates* rather than repeating the comparison — one version boundary
     # table, two entry points, no way for the two to drift.
     # ------------------------------------------------------------------
@@ -1098,7 +1098,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         True on every version, for the reason :class:`MariaDBMediumIntType`
         exists: 3 bytes is neither the 1-, 2-, 4- nor 8-byte concept, so folding
         it into ``mariadb_int`` would let a 3-byte column compare equal to a
-        4-byte one. The class, the dispatch key and the per-width rendering all
+        4-byte one. The class, the dispatch key and the per-width formatting all
         follow from this answer being yes, which is why it is stated rather than
         inferred from the presence of a formatter.
 
@@ -1148,7 +1148,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
 
         True on every version this backend supports. ``YEAR`` alone means
         ``YEAR(4)``, so the width is legacy decoration the server still accepts
-        for compatibility, and this backend renders it only when the caller asked
+        for compatibility, and this backend formats it only when the caller asked
         for it.
 
         The one thing that is *not* writable is ``YEAR(2)``: deprecated in 2012
@@ -1195,7 +1195,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         spelling of the same idea and is a syntax error here -- rejected with
         errno 1064 by every server measured (10.2.44 and 13.1.1 live for this
         change; 10.6.28, 11.4.13, 11.8.9, 12.1.2 and 12.3.3 in the
-        typed-columns investigation) -- so it must not be rendered. See
+        typed-columns investigation) -- so it must not be formatted. See
         :meth:`_format_mariadb_spatial`.
 
         It is a value question rather than a storage question: the same
@@ -1249,7 +1249,7 @@ class MariaDBTypeSupportMixin(DataTypeMixin, DataTypeSupport):
         ``mariadb_blob`` are the same 4-byte-limit storage under two names, and
         only one of them is MariaDB's own dispatch key — which is exactly the
         situation D8 says must not arise *within* one concept, and does not: the
-        two are different classes for different concepts, and the rendered word
+        two are different classes for different concepts, and the formatted word
         is ``BLOB`` for both.
 
         Official Documentation:

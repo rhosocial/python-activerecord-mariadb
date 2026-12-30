@@ -120,7 +120,7 @@ class MariaDBFunctionMixin(MariaDBFunctionSuggestionMixin):
         return True
 
     def format_char_length_function(self, expr: "CharLengthFunction") -> Tuple[str, tuple]:
-        """Render the character length as ``CHAR_LENGTH(operand)``.
+        """Format the character length as ``CHAR_LENGTH(operand)``.
 
         The base spells this ``LENGTH``, and on MariaDB that answers a
         different question: measured on 13.1.1 (scenario ``mariadb_131rc``),
@@ -130,7 +130,7 @@ class MariaDBFunctionMixin(MariaDBFunctionSuggestionMixin):
         leaves the spelling to the backend, so the entry point is
         overridden rather than letting the standard spelling quietly count
         bytes where characters were meant. ``expr.unit`` is still not
-        rendered: the unit is a semantic the node declares, and
+        formatted: the unit is a semantic the node declares, and
         ``CHAR_LENGTH`` is this backend's one spelling for it.
         """
         operand_sql, operand_params = expr.operand.to_sql()

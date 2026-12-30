@@ -17,7 +17,7 @@ class MariaDBSetOperationMixin:
         10.5.29, 10.6.28, 10.11.19, 11.4.13, 11.7.2, 11.8.9, 12.0.2, 12.1.2,
         12.2.2, 12.3.3, 13.0.2 and 13.1.1, ``SELECT 1 UNION SELECT 2``
         returns ``[(1,), (2,)]`` on each of them. No version gate therefore
-        applies, and the core renders the keyword as-is, so no formatter
+        applies, and the core formats the keyword as-is, so no formatter
         override is needed either.
         """
         return True
@@ -71,7 +71,7 @@ class MariaDBSetOperationMixin:
         MySQL/MariaDB refuse ``FOR UPDATE`` (and the shared-lock spelling) when
         the query takes part in a ``UNION``: the clause belongs to a single
         ``SELECT``, not to the combined result. Advertising True would let the
-        compound formatter render a clause the server rejects, so it answers
+        compound formatter format a clause the server rejects, so it answers
         False and a locked arm is refused by name.
         """
         return False

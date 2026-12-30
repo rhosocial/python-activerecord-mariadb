@@ -13,10 +13,10 @@ following the expression-dialect pattern used throughout the codebase.
 
 Key design:
 - Expressions collect every parameter at construction; there is no fluent
-  builder, so an instance is complete the moment ``get_params()`` reads it
+  creator, so an instance is complete the moment ``get_params()`` reads it
   back (the artifact is the constructor call, nothing else).
 - Expressions hold a dialect reference
-- ``format_method`` names the dialect's format_show_* method that renders the
+- ``format_method`` names the dialect's format_show_* method that formats the
   node; ``BaseExpression.to_sql`` resolves that name against the bound dialect
 - Dialect handles actual SQL generation
 """
@@ -40,7 +40,7 @@ class MariaDBShowExpression(BaseExpression):
 
     All MariaDB SHOW expressions inherit from this class. Parameters are
     declared by each ``__init__`` -- that signature is the wire contract, so
-    a parameter is always passed where the node is built rather than filled
+    a parameter is always passed where the node is created rather than filled
     in afterwards.
     """
 
@@ -60,7 +60,7 @@ class MariaDBShowRelationExpression(MariaDBShowExpression):
     the table and the view as two separate things here duplicated the
     same identity four times over and left nowhere for the database to
     live, which is why a ``SHOW COLUMNS FROM app.users`` could not be
-    written without hand-building the qualified name.
+    written without hand-constructing the qualified name.
 
     The relation is therefore one attribute, :attr:`relation`, and the
     database travels inside it -- :class:`~...objects.relation.Table` and
@@ -76,7 +76,7 @@ class MariaDBShowRelationExpression(MariaDBShowExpression):
     #: The relation kind a bare name is read as. ``MariaDBShowCreateTableStatement``
     #: and the table-shaped statements leave this as :class:`Table`;
     #: ``MariaDBShowCreateViewStatement`` narrows it to :class:`View`. Both are
-    #: relations, so both render through the same qualified-name path.
+    #: relations, so both format through the same qualified-name path.
     relation_kind: type = Table
 
     def __init__(self, dialect: "MariaDBDialect", relation: Union[RelationObject, str]):
@@ -116,7 +116,7 @@ class MariaDBShowCreateTableStatement(MariaDBShowRelationExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_create_table_statement"
 
 
@@ -124,10 +124,10 @@ class MariaDBShowCreateViewStatement(MariaDBShowRelationExpression):
     """Expression for SHOW CREATE VIEW command."""
 
     #: A view is a relation; naming it as one is what lets the same
-    #: qualified-name renderer serve both SHOW CREATE forms.
+    #: qualified-name formatter serve both SHOW CREATE forms.
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_create_view_statement"
 
     relation_kind = View
@@ -138,7 +138,7 @@ class MariaDBShowColumnsStatement(MariaDBShowRelationExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_columns_statement"
 
     def __init__(self, dialect: "MariaDBDialect", relation: Union[RelationObject, str],
@@ -156,7 +156,7 @@ class MariaDBShowIndexStatement(MariaDBShowRelationExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_index_statement"
 
 
@@ -171,7 +171,7 @@ class MariaDBShowTablesStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_tables_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -187,7 +187,7 @@ class MariaDBShowDatabasesStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_databases_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -206,7 +206,7 @@ class MariaDBShowTableStatusStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_table_status_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -229,7 +229,7 @@ class MariaDBShowTriggersStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_triggers_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -244,7 +244,7 @@ class MariaDBShowCreateTriggerStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_create_trigger_statement"
 
     def __init__(self, dialect: "MariaDBDialect", trigger: Union[Trigger, str]):
@@ -283,7 +283,7 @@ class MariaDBShowVariablesStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_variables_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -298,7 +298,7 @@ class MariaDBShowStatusStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_status_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -323,7 +323,7 @@ class MariaDBShowMasterStatusStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_master_status_statement"
 
 
@@ -332,14 +332,14 @@ class MariaDBShowSlaveStatusStatement(MariaDBShowExpression):
 
     The replica side of replication: one row per configured replica, empty
     when this server pulls from nothing. ``SHOW REPLICA STATUS`` is MariaDB
-    10.5's alias for the same row set; this node renders the spelling every
+    10.5's alias for the same row set; this node formats the spelling every
     server in the supported range answers, because the alias is newer than
     the backend's floor and the row is the same either way.
     """
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_slave_status_statement"
 
 
@@ -348,7 +348,7 @@ class MariaDBShowProcessListStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_process_list_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -362,7 +362,7 @@ class MariaDBShowWarningsStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_warnings_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -376,7 +376,7 @@ class MariaDBShowErrorsStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_errors_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -390,7 +390,7 @@ class MariaDBShowEnginesStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_engines_statement"
 
 
@@ -399,7 +399,7 @@ class MariaDBShowCharsetStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_charset_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -413,7 +413,7 @@ class MariaDBShowCollationStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_collation_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -427,7 +427,7 @@ class MariaDBShowGrantsStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_grants_statement"
 
     def __init__(self, dialect: "MariaDBDialect",
@@ -442,7 +442,7 @@ class MariaDBShowPluginsStatement(MariaDBShowExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_show_plugins_statement"
 
 

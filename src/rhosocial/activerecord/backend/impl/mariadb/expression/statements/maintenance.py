@@ -53,7 +53,7 @@ class MariaDBTableMaintenanceStatement(BaseExpression):
             table may live in another database, and that database is a named
             slot on the object rather than a position in a pair.
         no_write_to_binlog: Suppress binary logging (ANALYZE, OPTIMIZE,
-            REPAIR). When True renders NO_WRITE_TO_BINLOG.
+            REPAIR). When True formats NO_WRITE_TO_BINLOG.
         local: Synonym for ``no_write_to_binlog``.
         persistent: Persistent statistics: ``'all'`` | a dict with
             ``columns``/``indexes`` (ANALYZE only).
@@ -66,7 +66,7 @@ class MariaDBTableMaintenanceStatement(BaseExpression):
 
     @property
     def format_method(self) -> str:
-        """The dialect formatting method that renders this expression."""
+        """The dialect method that formats this expression."""
         return "format_table_maintenance_statement"
 
     def __init__(

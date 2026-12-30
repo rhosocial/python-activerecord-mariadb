@@ -57,7 +57,7 @@ class MariaDBShowDialectMixin:
     # ========== SHOW CREATE Statements ==========
 
     def _show_relation_target(self, expr) -> str:
-        """Render the relation a SHOW statement names.
+        """Format the relation a SHOW statement names.
 
         A table and a view are one concept for this purpose: both are
         relations in a namespace, and MariaDB's qualified name is
@@ -91,7 +91,7 @@ class MariaDBShowDialectMixin:
 
         A trigger is not a relation, but its *name* is qualified the same
         way -- the database is part of it -- so it goes through the same
-        renderer with the object kind that says so.
+        formatter with the object kind that says so.
         """
         trigger_sql, _ = expr.trigger.to_sql()
         return f"SHOW CREATE TRIGGER {trigger_sql}", ()

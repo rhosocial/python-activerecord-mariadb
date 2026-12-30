@@ -179,7 +179,7 @@ def _columns(branch: Dict[str, Any]) -> Optional[List[str]]:
 
 
 def _create_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
-    """Build a real ADD CONSTRAINT action, or ``None`` when not truthful."""
+    """Create a real ADD CONSTRAINT action, or ``None`` when not truthful."""
     kind = _kind(value)
     if not _gated(dialect, kind):
         return None
@@ -256,7 +256,7 @@ def _create_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
 
 
 def _create_drop(dialect: Any, value: Any) -> Optional[Any]:
-    """Build the real drop action for a removed constraint, or ``None``."""
+    """Create the real drop action for a removed constraint, or ``None``."""
     kind = _kind(value)
     name = name_of(value)
     if kind == "PRIMARY KEY":

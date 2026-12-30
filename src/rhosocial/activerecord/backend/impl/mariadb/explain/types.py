@@ -111,7 +111,7 @@ class MariaDBExplainResult(BaseExplainResult):
         sql: str,
         duration: float,
     ) -> "MariaDBExplainResult":
-        """Build the result from the rows the driver returned.
+        """Create the result from the rows the driver returned.
 
         A text-shaped plan is recognised by its exact shape: exactly one row
         holding exactly one key, named case-insensitively ``EXPLAIN`` or

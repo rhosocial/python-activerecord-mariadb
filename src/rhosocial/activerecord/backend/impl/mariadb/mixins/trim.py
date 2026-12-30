@@ -20,7 +20,7 @@ class MariaDBTrimMixin:
     __capability_gate__ = False
 
     def format_trim_expression(self, expr: "TrimExpression") -> Tuple[str, Tuple]:
-        """Render a ``TRIM`` node through the shared formatter."""
+        """Format a ``TRIM`` node through the shared formatter."""
         return super().format_trim_expression(expr)
 
 

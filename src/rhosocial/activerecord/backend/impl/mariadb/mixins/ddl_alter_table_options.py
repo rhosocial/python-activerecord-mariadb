@@ -27,12 +27,12 @@ class MariaDBAlterTableOptionsMixin:
     def format_mariadb_alter_table_options_statement(
         self, expr: "MariaDBAlterTableOptionsStatement"
     ) -> Tuple[str, tuple]:
-        """Render ``ALTER TABLE <t> ENGINE=..., DEFAULT CHARSET=..., ...``.
+        """Format ``ALTER TABLE <t> ENGINE=..., DEFAULT CHARSET=..., ...``.
 
         Validation lives here: the node must be the right class, the table name
         must be non-empty, at least one option must be supplied, and each value
         goes through this dialect's own vocabulary check. Options are emitted
-        in grammar order so two equal declarations render the same bytes.
+        in grammar order so two equal declarations format the same bytes.
         """
         if not isinstance(expr, MariaDBAlterTableOptionsStatement):
             raise TypeError(
@@ -96,7 +96,7 @@ class MariaDBAlterTableOptionsMixin:
     def format_mariadb_alter_table_system_versioning_statement(
         self, expr: "MariaDBAlterTableSystemVersioningStatement"
     ) -> Tuple[str, tuple]:
-        """Render ALTER TABLE <t> ADD|DROP SYSTEM VERSIONING."""
+        """Format ALTER TABLE <t> ADD|DROP SYSTEM VERSIONING."""
         if not isinstance(expr, MariaDBAlterTableSystemVersioningStatement):
             raise TypeError(
                 "format_mariadb_alter_table_system_versioning_statement requires a "
