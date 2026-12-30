@@ -381,7 +381,7 @@ class TestParseReplicationInfo:
 
 
 class TestBuildServerOverview:
-    """``_build_server_overview`` composes MariaDB's covariant overview."""
+    """``_create_server_overview`` composes MariaDB's covariant overview."""
 
     def test_build_and_serialize(self, introspector):
         config = [StatusItem("max_connections", 151, StatusCategory.CONNECTION, unit="connections")]
@@ -393,7 +393,7 @@ class TestBuildServerOverview:
         binary_log = MariaDBBinaryLogInfo(log_enabled=True)
         replication = MariaDBReplicationInfo(server_id=1)
 
-        overview = introspector._build_server_overview(
+        overview = introspector._create_server_overview(
             "11.4.0",
             SessionInfo(user="root", database="app"),
             config,
