@@ -539,11 +539,6 @@ class TestAlterConstraintPairIsConsumed:
     four-state table differs.
     """
 
-    def _action(self, **kw):
-        return AlterConstraintAction(
-            _dialect(), "probe_ck", constraint_kind=TableCheckConstraint, **kw
-        )
-
     def test_mariadb_declares_the_alter_constraint_probe_as_false(self):
         # Declared, not inherited: ``(self)``, no kind, and the value is the
         # measured one. Before this branch the probe resolved to the
@@ -555,23 +550,42 @@ class TestAlterConstraintPairIsConsumed:
     def test_neither_set_is_refused_at_render(self):
         # The node collects; the mandatory grammar is judged when SQL is asked
         # for, so a stored artifact can be read back and refused by name.
+        action = AlterConstraintAction(
+            _dialect(), "probe_ck", constraint_kind=TableCheckConstraint
+        )
         with pytest.raises(TypeError, match="exactly one of enforced=True or not_enforced=True"):
-            self._action().to_sql()
+            action.to_sql()
 
     def test_both_set_is_refused_at_render(self):
+        action = AlterConstraintAction(
+            _dialect(),
+            "probe_ck",
+            constraint_kind=TableCheckConstraint,
+            enforced=True,
+            not_enforced=True,
+        )
         with pytest.raises(
             TypeError, match="enforced and not_enforced are mutually exclusive"
         ):
-            self._action(enforced=True, not_enforced=True).to_sql()
+            action.to_sql()
 
     def test_enforced_is_refused_by_name(self):
+        action = AlterConstraintAction(
+            _dialect(), "probe_ck", constraint_kind=TableCheckConstraint, enforced=True
+        )
         with pytest.raises(UnsupportedFeatureError) as excinfo:
-            self._action(enforced=True).to_sql()
+            action.to_sql()
         assert "ENFORCED" in str(excinfo.value)
 
     def test_not_enforced_is_refused_by_name(self):
+        action = AlterConstraintAction(
+            _dialect(),
+            "probe_ck",
+            constraint_kind=TableCheckConstraint,
+            not_enforced=True,
+        )
         with pytest.raises(UnsupportedFeatureError) as excinfo:
-            self._action(not_enforced=True).to_sql()
+            action.to_sql()
         assert "NOT ENFORCED" in str(excinfo.value)
 
 
