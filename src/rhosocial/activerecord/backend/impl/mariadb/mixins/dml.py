@@ -10,6 +10,12 @@ from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeature
 from .backend import MARIADB_VERSION_BOUNDARIES
 
 if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.dml import (
+        OnConflictClause,
+    )
+    from rhosocial.activerecord.backend.expression.value_types.proposed import (
+        ProposedValue,
+    )
     from rhosocial.activerecord.backend.expression.statements import (
         InsertStatement,
     )
@@ -236,7 +242,7 @@ class MariaDBDMLOperationMixin:
 
         return sql, tuple(all_params)
 
-    def format_on_conflict_clause(self, expr: Any) -> Tuple[str, tuple]:
+    def format_on_conflict_clause(self, expr: "OnConflictClause") -> Tuple[str, tuple]:
         """Format ON DUPLICATE KEY UPDATE clause (MariaDB upsert).
 
         Every part of the clause is validated before any spelling: this dialect
@@ -292,7 +298,7 @@ class MariaDBDMLOperationMixin:
 
         return " ".join(parts), tuple(all_params)
 
-    def format_proposed_value(self, expr: Any) -> Tuple[str, tuple]:
+    def format_proposed_value(self, expr: "ProposedValue") -> Tuple[str, tuple]:
         """Spell the value the INSERT proposes for a column.
 
         MariaDB names no ``excluded`` pseudo-relation: the incoming row's value

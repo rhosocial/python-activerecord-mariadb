@@ -1,9 +1,15 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/trigger.py
 """MariaDB trigger DDL protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
 
 from rhosocial.activerecord.backend.dialect.protocols import TriggerObjectSupport
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.ddl_trigger import (
+        CreateTriggerStatement,
+        DropTriggerStatement,
+    )
 
 
 @runtime_checkable
@@ -98,7 +104,7 @@ class MariaDBTriggerSupport(TriggerObjectSupport, Protocol):
         """Whether multiple triggers per timing/event are supported (MariaDB 10.2.3+)."""
         ...
 
-    def format_create_trigger_statement(self, expr: Any) -> Tuple[str, tuple]:
+    def format_create_trigger_statement(self, expr: "CreateTriggerStatement") -> Tuple[str, tuple]:
         """Format CREATE TRIGGER statement.
 
         Args:
@@ -109,7 +115,7 @@ class MariaDBTriggerSupport(TriggerObjectSupport, Protocol):
         """
         ...
 
-    def format_drop_trigger_statement(self, expr: Any) -> Tuple[str, tuple]:
+    def format_drop_trigger_statement(self, expr: "DropTriggerStatement") -> Tuple[str, tuple]:
         """Format DROP TRIGGER statement.
 
         Args:

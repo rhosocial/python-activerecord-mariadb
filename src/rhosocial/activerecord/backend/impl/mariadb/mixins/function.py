@@ -1,8 +1,13 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/function.py
 """MariaDB SQL function support mixin."""
-from typing import Tuple
+from typing import TYPE_CHECKING, Tuple
 
 from ..suggestion.function_suggestion import MariaDBFunctionSuggestionMixin
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.functions.string import (
+        CharLengthFunction,
+    )
 
 
 class MariaDBFunctionMixin(MariaDBFunctionSuggestionMixin):
@@ -114,7 +119,7 @@ class MariaDBFunctionMixin(MariaDBFunctionSuggestionMixin):
 
         return True
 
-    def format_char_length_function(self, expr) -> Tuple[str, tuple]:
+    def format_char_length_function(self, expr: "CharLengthFunction") -> Tuple[str, tuple]:
         """Render the character length as ``CHAR_LENGTH(operand)``.
 
         The base spells this ``LENGTH``, and on MariaDB that answers a

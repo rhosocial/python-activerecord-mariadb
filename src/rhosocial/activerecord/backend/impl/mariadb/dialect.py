@@ -214,6 +214,13 @@ from .reserved_words import reserved_words_for_version
 from .show.dialect import MariaDBShowDialectMixin
 
 if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.explain import (
+        ExplainStatement,
+    )
+    from rhosocial.activerecord.backend.expression.statements.transaction import (
+        BeginTransactionStatement,
+        SetTransactionStatement,
+    )
     from rhosocial.activerecord.backend.expression.statements import (
         ReturningClause,
     )
@@ -1229,7 +1236,7 @@ class MariaDBDialect(
     def supports_savepoint(self) -> bool:
         return True
 
-    def format_begin_transaction_statement(self, expr) -> Tuple[str, tuple]:
+    def format_begin_transaction_statement(self, expr: "BeginTransactionStatement") -> Tuple[str, tuple]:
         """Format BEGIN TRANSACTION statement for MariaDB.
 
         ``DEFERRABLE`` / ``NOT DEFERRABLE`` is consumed through the transaction
@@ -1282,7 +1289,7 @@ class MariaDBDialect(
 
         return f"{set_isolation}{begin_sql}", ()
 
-    def format_set_transaction_statement(self, expr) -> Tuple[str, tuple]:
+    def format_set_transaction_statement(self, expr: "SetTransactionStatement") -> Tuple[str, tuple]:
         """Format SET TRANSACTION statement for MariaDB.
 
         ``DEFERRABLE`` / ``NOT DEFERRABLE`` is consumed through the transaction
@@ -1337,7 +1344,7 @@ class MariaDBDialect(
 
     # region Explain
 
-    def format_explain_statement(self, expr) -> Tuple[str, tuple]:
+    def format_explain_statement(self, expr: "ExplainStatement") -> Tuple[str, tuple]:
         """Format EXPLAIN statement for MariaDB.
 
         MariaDB renders every option it was asked for, or refuses the request:

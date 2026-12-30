@@ -1,11 +1,19 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/partition.py
 """MariaDB table partitioning protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable, TYPE_CHECKING
+from typing import Protocol, Tuple, runtime_checkable, TYPE_CHECKING
 
 from rhosocial.activerecord.backend.dialect.protocols import PartitionSupport
 
 if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.impl.mariadb.expression.operators.partition import (
+        MariaDBGetPartitionsExpression,
+    )
+    from rhosocial.activerecord.backend.impl.mariadb.expression.query_parts.partition import (
+        MariaDBPartitionMaxValue,
+        MariaDBPartitionValue,
+        MariaDBSubpartitionClause,
+    )
     from rhosocial.activerecord.backend.expression.statements import (
         PartitionDefinitionExpression,
         PartitionOptionsExpression,
@@ -55,7 +63,7 @@ class MariaDBPartitionSupport(PartitionSupport, Protocol):
         """Format a MariaDB PARTITION definition."""
         ...
 
-    def format_subpartition_clause(self, expr: Any) -> Tuple[str, tuple]:
+    def format_subpartition_clause(self, expr: "MariaDBSubpartitionClause") -> Tuple[str, tuple]:
         """Format a ``SUBPARTITION BY HASH|KEY`` clause.
 
         MariaDB accepts only HASH and KEY subpartitioning; a RANGE or LIST
@@ -63,11 +71,11 @@ class MariaDBPartitionSupport(PartitionSupport, Protocol):
         """
         ...
 
-    def format_partition_max_value(self, expr: Any) -> Tuple[str, tuple]:
+    def format_partition_max_value(self, expr: "MariaDBPartitionMaxValue") -> Tuple[str, tuple]:
         """Format the ``MAXVALUE`` partition boundary token."""
         ...
 
-    def format_partition_value(self, expr: Any) -> Tuple[str, tuple]:
+    def format_partition_value(self, expr: "MariaDBPartitionValue") -> Tuple[str, tuple]:
         """Format a MariaDB partition boundary value."""
         ...
 
@@ -84,6 +92,6 @@ class MariaDBPartitionSupport(PartitionSupport, Protocol):
 
 
 
-    def format_get_partitions_expression(self, expr: Any) -> Tuple[str, tuple]:
+    def format_get_partitions_expression(self, expr: "MariaDBGetPartitionsExpression") -> Tuple[str, tuple]:
         """Format the ``information_schema.PARTITIONS`` lookup query."""
         ...

@@ -1,7 +1,12 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/grouping.py
 """MariaDB advanced grouping support mixin."""
 
-from typing import Any, Tuple
+from typing import TYPE_CHECKING, Tuple
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.query_parts.query_parts import (
+        GroupingClause,
+    )
 
 
 class MariaDBGroupingMixin:
@@ -21,7 +26,7 @@ class MariaDBGroupingMixin:
         """MariaDB's ``GROUP BY`` has no ``GROUPING SETS`` form."""
         return False
 
-    def format_grouping_clause(self, expr: Any) -> Tuple[str, tuple]:
+    def format_grouping_clause(self, expr: "GroupingClause") -> Tuple[str, tuple]:
         """Render the grouping clause through the shared formatter.
 
         Declared here so every member of the group resolves to this backend;

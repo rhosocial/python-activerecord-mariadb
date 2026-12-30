@@ -18,7 +18,7 @@ import inspect
 
 import pytest
 
-from rhosocial.activerecord.backend.expression.bases.bases import RenderDialect
+from rhosocial.activerecord.backend.expression.bases.bases import FormatDialect
 from rhosocial.activerecord.backend.expression.objects import Function
 from rhosocial.activerecord.backend.expression.sources.query_sources import (
     JSONTableColumn as CoreJSONTableColumn,
@@ -86,7 +86,7 @@ def test_an_unbound_node_renders_through_the_dialect_argument(factory, format_me
     assert hasattr(dialect, format_method), (
         f"{type(unbound).__name__} names {format_method}, which the dialect " f"does not provide"
     )
-    with RenderDialect(dialect):
+    with FormatDialect(dialect):
         assert unbound.to_sql() == bound.to_sql()
 
 

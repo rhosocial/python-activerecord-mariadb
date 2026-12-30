@@ -10,6 +10,9 @@ from .backend import MARIADB_VERSION_BOUNDARIES
 from rhosocial.activerecord.backend.expression.bases import BaseExpression
 
 if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.sources.query_sources import (
+        JSONTableExpression,
+    )
     from rhosocial.activerecord.backend.expression.functions import (
         JSONDocumentValue,
         JSONTextValue,
@@ -194,7 +197,7 @@ class MariaDBJSONMixin:
                 f"JSON_TABLE requires MariaDB {required} or later.",
             )
 
-    def format_json_table_expression(self, expr) -> Tuple[str, tuple]:
+    def format_json_table_expression(self, expr: "JSONTableExpression") -> Tuple[str, tuple]:
         """Format core's portable ``JSON_TABLE`` row source.
 
         The core node carries ``json_column`` and columns typed by a

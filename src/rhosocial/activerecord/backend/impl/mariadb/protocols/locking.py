@@ -1,9 +1,14 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/locking.py
 """MariaDB row-level locking protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
 
 from rhosocial.activerecord.backend.dialect.protocols import LockingSupport
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.query_parts.query_parts import (
+        ForUpdateClause,
+    )
 
 
 @runtime_checkable
@@ -51,7 +56,7 @@ class MariaDBLockingSupport(LockingSupport, Protocol):
         """Whether FOR UPDATE SKIP LOCKED is supported (MariaDB 10.6+)."""
         ...
 
-    def format_for_update_clause(self, expr: Any) -> Tuple[str, tuple]:
+    def format_for_update_clause(self, expr: "ForUpdateClause") -> Tuple[str, tuple]:
         """Format MariaDB-specific FOR UPDATE clause.
 
         Args:

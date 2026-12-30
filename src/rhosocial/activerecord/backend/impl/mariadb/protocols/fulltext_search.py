@@ -1,7 +1,12 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/fulltext_search.py
 """MariaDB full-text search protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.impl.mariadb.expression.functions.match_against import (
+        MariaDBMatchAgainstExpression,
+    )
 
 
 @runtime_checkable
@@ -44,7 +49,7 @@ class MariaDBFullTextSearchSupport(Protocol):
 
     def format_match_against_expression(
         self,
-        expr: Any,
+        expr: "MariaDBMatchAgainstExpression",
     ) -> Tuple[str, tuple]:
         """Format MATCH ... AGAINST expression.
 

@@ -1,7 +1,19 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/dml.py
 """MariaDB-specific DML operations protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.dml import (
+        InsertStatement,
+        OnConflictClause,
+    )
+    from rhosocial.activerecord.backend.expression.value_types.proposed import (
+        ProposedValue,
+    )
+    from rhosocial.activerecord.backend.impl.mariadb.expression.statements.load_data import (
+        MariaDBLoadDataStatement,
+    )
 
 
 @runtime_checkable
@@ -51,7 +63,7 @@ class MariaDBDMLOperationSupport(Protocol):
         """
         ...
 
-    def format_load_data_statement(self, expr: Any) -> Tuple[str, tuple]:
+    def format_load_data_statement(self, expr: "MariaDBLoadDataStatement") -> Tuple[str, tuple]:
         """Format LOAD DATA INFILE statement.
 
         Args:
@@ -62,7 +74,7 @@ class MariaDBDMLOperationSupport(Protocol):
         """
         ...
 
-    def format_on_conflict_clause(self, expr: Any) -> Tuple[str, tuple]:
+    def format_on_conflict_clause(self, expr: "OnConflictClause") -> Tuple[str, tuple]:
         """Format ON DUPLICATE KEY UPDATE clause (MariaDB upsert).
 
         MariaDB uses ON DUPLICATE KEY UPDATE (same as MySQL) instead of
@@ -76,7 +88,7 @@ class MariaDBDMLOperationSupport(Protocol):
         """
         ...
 
-    def format_proposed_value(self, expr: Any) -> Tuple[str, tuple]:
+    def format_proposed_value(self, expr: "ProposedValue") -> Tuple[str, tuple]:
         """Spell the value the INSERT proposes for a column as ``VALUES(col)``."""
         ...
 
@@ -100,7 +112,7 @@ class MariaDBDMLOperationSupport(Protocol):
         """
         ...
 
-    def format_insert_statement(self, expr: Any) -> Tuple[str, tuple]:
+    def format_insert_statement(self, expr: "InsertStatement") -> Tuple[str, tuple]:
         """Format INSERT statement with MariaDB-specific options.
 
         Supports INSERT IGNORE, REPLACE INTO, and RETURNING clause.

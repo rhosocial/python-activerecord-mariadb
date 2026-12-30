@@ -1,7 +1,15 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/spatial.py
 """MariaDB spatial data type protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.impl.mariadb.expression.functions.spatial import (
+        MariaDBSTContainsExpression,
+        MariaDBSTDistanceExpression,
+        MariaDBSTGeomFromTextExpression,
+        MariaDBSTWithinExpression,
+    )
 
 
 
@@ -56,7 +64,7 @@ class MariaDBSpatialSupport(Protocol):
 
     def format_st_geom_from_text_expression(
         self,
-        expr: Any,
+        expr: "MariaDBSTGeomFromTextExpression",
     ) -> Tuple[str, tuple]:
         """Format ST_GeomFromText function call.
 
@@ -71,7 +79,7 @@ class MariaDBSpatialSupport(Protocol):
 
     def format_st_distance_expression(
         self,
-        expr: Any,
+        expr: "MariaDBSTDistanceExpression",
     ) -> Tuple[str, tuple]:
         """Format ST_Distance function call.
 
@@ -85,7 +93,7 @@ class MariaDBSpatialSupport(Protocol):
 
     def format_st_within_expression(
         self,
-        expr: Any,
+        expr: "MariaDBSTWithinExpression",
     ) -> Tuple[str, tuple]:
         """Format ST_Within function call.
 
@@ -99,7 +107,7 @@ class MariaDBSpatialSupport(Protocol):
 
     def format_st_contains_expression(
         self,
-        expr: Any,
+        expr: "MariaDBSTContainsExpression",
     ) -> Tuple[str, tuple]:
         """Format ST_Contains function call.
 

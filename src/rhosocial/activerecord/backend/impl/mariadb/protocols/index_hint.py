@@ -1,7 +1,12 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/index_hint.py
 """MariaDB old-style index-hint protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.impl.mariadb.expression.sources.index_hint import (
+        MariaDBIndexHintedRelationRef,
+    )
 
 
 @runtime_checkable
@@ -31,7 +36,7 @@ class MariaDBIndexHintSupport(Protocol):
     separate construct and a separate phase; this protocol is not about them.
     """
 
-    def format_mariadb_index_hinted_relation(self, expr: Any) -> Tuple[str, tuple]:
+    def format_mariadb_index_hinted_relation(self, expr: "MariaDBIndexHintedRelationRef") -> Tuple[str, tuple]:
         """Render a table reference followed by its old-style index hints.
 
         Args:

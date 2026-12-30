@@ -1,9 +1,23 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/json.py
 """MariaDB JSON function protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
 
 from rhosocial.activerecord.backend.dialect.protocols import JSONSupport
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.sources.query_sources import (
+        JSONTableExpression,
+    )
+    from rhosocial.activerecord.backend.impl.mariadb.expression.functions.json import (
+        MariaDBJSONArrayExpression,
+        MariaDBJSONContainsExpression,
+        MariaDBJSONExtractExpression,
+        MariaDBJSONObjectExpression,
+    )
+    from rhosocial.activerecord.backend.impl.mariadb.expression.sources.json_table import (
+        MariaDBJSONTableExpression,
+    )
 
 
 @runtime_checkable
@@ -110,7 +124,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
 
     def format_json_extract_expression(
         self,
-        expr: Any,
+        expr: "MariaDBJSONExtractExpression",
     ) -> Tuple[str, tuple]:
         """Format JSON_EXTRACT function call.
 
@@ -124,7 +138,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
 
     def format_json_object_expression(
         self,
-        expr: Any,
+        expr: "MariaDBJSONObjectExpression",
     ) -> Tuple[str, tuple]:
         """Format JSON_OBJECT function call.
 
@@ -136,7 +150,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
         """
         ...
 
-    def format_json_array_expression(self, expr: Any) -> Tuple[str, tuple]:
+    def format_json_array_expression(self, expr: "MariaDBJSONArrayExpression") -> Tuple[str, tuple]:
         """Format JSON_ARRAY function call.
 
         Args:
@@ -149,7 +163,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
 
     def format_json_contains_expression(
         self,
-        expr: Any,
+        expr: "MariaDBJSONContainsExpression",
     ) -> Tuple[str, tuple]:
         """Format JSON_CONTAINS function call.
 
@@ -180,7 +194,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
 
     def format_json_table_expression(
         self,
-        expr: Any
+        expr: "JSONTableExpression"
     ) -> Tuple[str, tuple]:
         """Format core's portable ``JSON_TABLE`` expression.
 
@@ -197,7 +211,7 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
 
     def format_mariadb_json_table_expression(
         self,
-        expr: Any
+        expr: "MariaDBJSONTableExpression"
     ) -> Tuple[str, tuple]:
         """Format this backend's own ``JSON_TABLE`` expression.
 

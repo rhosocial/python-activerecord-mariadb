@@ -1,7 +1,14 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/set_type.py
 """MariaDB SET type protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.impl.mariadb.expression.value_types.set_type import (
+        MariaDBFindInSetExpression,
+        MariaDBSetContainsExpression,
+        MariaDBSetLiteralExpression,
+    )
 
 
 @runtime_checkable
@@ -30,7 +37,7 @@ class MariaDBSetTypeSupport(Protocol):
 
     def format_set_literal_expression(
         self,
-        expr: Any,
+        expr: "MariaDBSetLiteralExpression",
     ) -> Tuple[str, tuple]:
         """Format a SET literal expression.
 
@@ -44,7 +51,7 @@ class MariaDBSetTypeSupport(Protocol):
 
     def format_find_in_set_expression(
         self,
-        expr: Any,
+        expr: "MariaDBFindInSetExpression",
     ) -> Tuple[str, tuple]:
         """Format a FIND_IN_SET expression.
 
@@ -58,7 +65,7 @@ class MariaDBSetTypeSupport(Protocol):
 
     def format_set_contains_expression(
         self,
-        expr: Any,
+        expr: "MariaDBSetContainsExpression",
     ) -> Tuple[str, tuple]:
         """Format a SET contains check expression.
 

@@ -1,9 +1,14 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/mixins/ddl/constraint.py
 """MariaDB ALTER TABLE DROP CONSTRAINT qualifier formatting."""
 
-from typing import Tuple, cast
+from typing import TYPE_CHECKING, Tuple, cast
 
 from ..backend import MARIADB_VERSION_BOUNDARIES
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.ddl_alter import (
+        DropTableConstraintAction,
+    )
 
 
 class MariaDBAlterConstraintModifierMixin:
@@ -125,7 +130,7 @@ class MariaDBAlterConstraintModifierMixin:
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['DROP_CONSTRAINT'])
 
-    def format_drop_table_constraint_action(self, expr) -> Tuple[str, tuple]:
+    def format_drop_table_constraint_action(self, expr: "DropTableConstraintAction") -> Tuple[str, tuple]:
         from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 
         # The addressing decision is core's, made once for every backend by

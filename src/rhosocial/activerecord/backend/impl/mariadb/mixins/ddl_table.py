@@ -22,6 +22,12 @@ from .backend import MARIADB_VERSION_BOUNDARIES
 from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
 
 if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.ddl_table import (
+        ColumnConstraint,
+        ColumnPrimaryKeyConstraint,
+        CreateTableLikeStatement,
+        CreateTableStatement,
+    )
     from rhosocial.activerecord.backend.expression.statements import (
         AlterTableStatement,
         ColumnDefinition,
@@ -63,7 +69,7 @@ class MariaDBTableMixin:
         interpolated client-side, so the value is baked into the text.
         """
         return True
-    def format_create_table_like_statement(self, expr) -> Tuple[str, tuple]:
+    def format_create_table_like_statement(self, expr: "CreateTableLikeStatement") -> Tuple[str, tuple]:
         """Format CREATE TABLE ... LIKE by delegating to the generic renderer.
 
         MariaDB uses the generic vendor form
@@ -113,7 +119,7 @@ class MariaDBTableMixin:
         """
         return self.version_at_least((10, 1, 0))
 
-    def format_create_table_statement(self, expr) -> Tuple[str, tuple]:
+    def format_create_table_statement(self, expr: "CreateTableStatement") -> Tuple[str, tuple]:
         """Format CREATE TABLE statement for MariaDB.
 
         Handles MariaDB-specific syntax including:
@@ -400,7 +406,7 @@ class MariaDBTableMixin:
                 f"{self.name} does not support CHECK constraints.",
             )
 
-    def format_column_constraint(self, expr) -> Tuple[str, tuple]:
+    def format_column_constraint(self, expr: "ColumnConstraint") -> Tuple[str, tuple]:
         """Format a column-level constraint clause, refusing what has no slot for it.
 
         Two narrowings live here, both of them facts about MariaDB's column
@@ -471,7 +477,7 @@ class MariaDBTableMixin:
 
         return super().format_column_constraint(expr)
 
-    def format_column_primary_key_constraint(self, expr) -> Tuple[str, tuple]:
+    def format_column_primary_key_constraint(self, expr: "ColumnPrimaryKeyConstraint") -> Tuple[str, tuple]:
         """Format the column-level ``PRIMARY KEY`` branch, with MariaDB's ``AUTO_INCREMENT``.
 
         S3 put the flag where the grammar puts it -- on

@@ -6,7 +6,16 @@ CHANGE COLUMN and the IF [NOT] EXISTS qualifiers on ADD / DROP COLUMN -- are
 members of the one domain, so they share this module: a capability group is
 named by its module, and ``ddl_column`` is the name this domain answers to.
 """
-from typing import Tuple
+from typing import TYPE_CHECKING, Tuple
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.ddl_alter import (
+        AddColumnAction,
+        AlterColumnAction,
+        ChangeColumnAction,
+        DropColumnAction,
+        ModifyColumnAction,
+    )
 
 
 class MariaDBDDLColumnMixin:
@@ -114,7 +123,7 @@ class MariaDBModifyColumnMixin:
         """Whether CHANGE COLUMN is supported (all MariaDB versions)."""
         return True
 
-    def format_modify_column_action(self, expr) -> Tuple[str, tuple]:
+    def format_modify_column_action(self, expr: "ModifyColumnAction") -> Tuple[str, tuple]:
         """Format MODIFY COLUMN action for ALTER TABLE.
 
         Args:
@@ -131,7 +140,7 @@ class MariaDBModifyColumnMixin:
             sql += " FIRST"
         return sql, col_params
 
-    def format_change_column_action(self, expr) -> Tuple[str, tuple]:
+    def format_change_column_action(self, expr: "ChangeColumnAction") -> Tuple[str, tuple]:
         """Format CHANGE COLUMN action for ALTER TABLE.
 
         Args:
@@ -172,18 +181,18 @@ class MariaDBAlterColumnModifierMixin:
         """``DROP COLUMN IF EXISTS`` is supported since MariaDB 10.0.2."""
         return True
 
-    def format_add_column_action(self, expr) -> Tuple[str, tuple]:
+    def format_add_column_action(self, expr: "AddColumnAction") -> Tuple[str, tuple]:
         column_sql, column_params = self.format_column_definition(expr.column)
         if expr.if_not_exists is True:
             return f"ADD COLUMN IF NOT EXISTS {column_sql}", column_params
         return f"ADD COLUMN {column_sql}", column_params
 
-    def format_drop_column_action(self, expr) -> Tuple[str, tuple]:
+    def format_drop_column_action(self, expr: "DropColumnAction") -> Tuple[str, tuple]:
         if expr.if_exists is True:
             return f"DROP COLUMN IF EXISTS {self.format_identifier(expr.column_name)}", ()
         return f"DROP COLUMN {self.format_identifier(expr.column_name)}", ()
 
-    def format_alter_column_action(self, expr) -> Tuple[str, tuple]:
+    def format_alter_column_action(self, expr: "AlterColumnAction") -> Tuple[str, tuple]:
         """Refuse the SQL-standard type-change clause MariaDB does not have.
 
         MariaDB spells a type change as ``MODIFY COLUMN`` with the complete

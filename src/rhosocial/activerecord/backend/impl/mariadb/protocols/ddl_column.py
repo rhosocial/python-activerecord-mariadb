@@ -6,7 +6,13 @@ COLUMN contract shares `ddl_column` with the capability checks beside
 it: the module leaf is the domain the group is read from.
 """
 
-from typing import Protocol, Tuple, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, Tuple, runtime_checkable
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.ddl_alter import (
+        ChangeColumnAction,
+        ModifyColumnAction,
+    )
 
 
 @runtime_checkable
@@ -36,7 +42,7 @@ class MariaDBModifyColumnSupport(Protocol):
         """Whether CHANGE COLUMN is supported."""
         ...
 
-    def format_modify_column_action(self, expr) -> Tuple[str, tuple]:
+    def format_modify_column_action(self, expr: "ModifyColumnAction") -> Tuple[str, tuple]:
         """Format MODIFY COLUMN action for ALTER TABLE.
 
         Args:
@@ -47,7 +53,7 @@ class MariaDBModifyColumnSupport(Protocol):
         """
         ...
 
-    def format_change_column_action(self, expr) -> Tuple[str, tuple]:
+    def format_change_column_action(self, expr: "ChangeColumnAction") -> Tuple[str, tuple]:
         """Format CHANGE COLUMN action for ALTER TABLE.
 
         Args:

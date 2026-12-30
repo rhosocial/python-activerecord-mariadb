@@ -8,11 +8,17 @@ capability group is named by its module, and ``ddl_table`` is the name this
 domain answers to.
 """
 
-from typing import Any, Protocol, Tuple, TYPE_CHECKING, runtime_checkable
+from typing import Protocol, Tuple, TYPE_CHECKING, runtime_checkable
 
 from rhosocial.activerecord.backend.dialect.protocols import TableObjectSupport
 
 if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements.ddl_table import (
+        ColumnDefinition,
+        CreateTableStatement,
+        IndexDefinition,
+        TableConstraint,
+    )
     from rhosocial.activerecord.backend.expression.statements import (
         ColumnConstraint,
         ColumnPrimaryKeyConstraint,
@@ -97,7 +103,7 @@ class MariaDBTableSupport(TableObjectSupport, Protocol):
         """Whether CREATE OR REPLACE TABLE is supported (MariaDB 10.1+)."""
         ...
 
-    def format_create_table_statement(self, expr) -> Tuple[str, tuple]:
+    def format_create_table_statement(self, expr: "CreateTableStatement") -> Tuple[str, tuple]:
         """Format CREATE TABLE statement.
 
         Note: core's ``CreateTableSupport`` declares this interface too.
@@ -121,7 +127,7 @@ class MariaDBTableSupport(TableObjectSupport, Protocol):
         """Format CREATE TABLE ... LIKE statement."""
         ...
 
-    def format_column_definition(self, expr) -> Tuple[str, tuple]:
+    def format_column_definition(self, expr: "ColumnDefinition") -> Tuple[str, tuple]:
         """Format a column definition (name, type, constraints, comment)."""
         ...
 
@@ -129,7 +135,7 @@ class MariaDBTableSupport(TableObjectSupport, Protocol):
         """Whether an inline column COMMENT is supported (MariaDB: yes)."""
         ...
 
-    def format_table_constraint(self, expr) -> Tuple[str, tuple]:
+    def format_table_constraint(self, expr: "TableConstraint") -> Tuple[str, tuple]:
         """Format a table-level constraint (PRIMARY KEY / UNIQUE / FOREIGN KEY)."""
         ...
 
@@ -150,7 +156,7 @@ class MariaDBTableSupport(TableObjectSupport, Protocol):
         """Format a table-level ``FOREIGN KEY`` with MariaDB's spaced column list."""
         ...
 
-    def format_index_definition(self, expr: Any) -> Tuple[str, tuple]:
+    def format_index_definition(self, expr: "IndexDefinition") -> Tuple[str, tuple]:
         """Format an inline index definition inside CREATE TABLE."""
         ...
 
