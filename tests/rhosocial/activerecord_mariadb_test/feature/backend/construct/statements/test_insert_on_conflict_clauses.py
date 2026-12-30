@@ -12,10 +12,10 @@ import pytest
 
 from rhosocial.activerecord.backend.dialect import UnsupportedFeatureError
 from rhosocial.activerecord.backend.expression import (
-    Column,
     InsertStatement,
     Parameter,
     OnConflictClause,
+    ProposedValue,
     ValuesSource,
 )
 from rhosocial.activerecord.backend.impl.mariadb.dialect import MariaDBDialect
@@ -72,7 +72,7 @@ class TestMariaDBOnConflictRendering:
         clause = OnConflictClause(
             dialect,
             None,
-            update_assignments={"name": Column(dialect, "name", "excluded")},
+            update_assignments={"name": ProposedValue(dialect, "name")},
         )
         expr = InsertStatement(
             dialect, into=Table(dialect, "users"), columns=["id", "name"], source=source, on_conflict=clause
@@ -80,7 +80,7 @@ class TestMariaDBOnConflictRendering:
         sql, params = expr.to_sql()
         assert sql == (
             'INSERT INTO `users` (`id`, `name`) VALUES (%s, %s) '
-            'ON DUPLICATE KEY UPDATE `name` = `excluded`.`name`'
+            'ON DUPLICATE KEY UPDATE `name` = VALUES(`name`)'
         )
         assert params == (1, "new")
 
@@ -95,6 +95,37 @@ class TestMariaDBOnConflictRendering:
         )
 
         with pytest.raises(UnsupportedFeatureError, match="cannot name the uniqueness"):
+            expr.to_sql()
+
+    def test_an_update_branch_where_is_refused(self, dialect):
+        """ON DUPLICATE KEY UPDATE has no WHERE on the update branch."""
+        from rhosocial.activerecord.backend.expression import ComparisonPredicate
+
+        source = ValuesSource(dialect, values_list=[[Parameter(dialect, 1)]])
+        clause = OnConflictClause(
+            dialect,
+            None,
+            update_assignments={"name": ProposedValue(dialect, "name")},
+            update_where=ComparisonPredicate(
+                dialect, ">", Parameter(dialect, 0), Parameter(dialect, 1)
+            ),
+        )
+        expr = InsertStatement(
+            dialect, into=Table(dialect, "users"), columns=["id"], source=source, on_conflict=clause
+        )
+        with pytest.raises(UnsupportedFeatureError, match="no WHERE on the update branch"):
+            expr.to_sql()
+
+    def test_a_named_constraint_is_refused(self, dialect):
+        """There is no ON CONSTRAINT form; the conflict fires on any key."""
+        source = ValuesSource(dialect, values_list=[[Parameter(dialect, 1)]])
+        clause = OnConflictClause(
+            dialect, None, do_nothing=True, conflict_constraint="ux_users_id"
+        )
+        expr = InsertStatement(
+            dialect, into=Table(dialect, "users"), columns=["id"], source=source, on_conflict=clause
+        )
+        with pytest.raises(UnsupportedFeatureError, match="cannot name a constraint"):
             expr.to_sql()
 
     def test_do_nothing_is_refused(self, dialect):
