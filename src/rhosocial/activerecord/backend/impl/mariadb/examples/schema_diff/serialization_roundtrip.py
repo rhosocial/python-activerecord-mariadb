@@ -76,8 +76,8 @@ if __name__ == "__main__":
     from rhosocial.activerecord.backend.impl.mariadb.schema.differ import (  # noqa: E402
         MariaDBSchemaDiffer,
     )
-    builder = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
-    snapshot = builder.build()
+    creator = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
+    snapshot = creator.build()
 
     # Serialize -> JSON string -> deserialize
     payload = snapshot.to_dict()

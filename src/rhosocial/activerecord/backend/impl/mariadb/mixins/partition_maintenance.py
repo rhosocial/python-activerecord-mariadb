@@ -127,7 +127,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
         if not self.supports_drop_partition():
             raise UnsupportedFeatureError(self.name, "DROP PARTITION")
         table_sql, table_params = expr.table.to_sql()
-        partitions, _ = self.render_partition_name_list(expr.partitions)
+        if not expr.partitions:
+            raise ValueError("partitions must not be empty")
+        partitions = ", ".join(
+            self.format_identifier(partition) for partition in expr.partitions
+        )
         return f"ALTER TABLE {table_sql} DROP PARTITION {partitions}", tuple(table_params)
 
     def format_truncate_partition_statement(self, expr: "MariaDBTruncatePartitionExpression") -> Tuple[str, tuple]:
@@ -136,7 +140,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
         if not self.supports_truncate_partition():
             raise UnsupportedFeatureError(self.name, "TRUNCATE PARTITION")
         table_sql, table_params = expr.table.to_sql()
-        partitions, _ = self.render_partition_name_list(expr.partitions)
+        if not expr.partitions:
+            raise ValueError("partitions must not be empty")
+        partitions = ", ".join(
+            self.format_identifier(partition) for partition in expr.partitions
+        )
         return (
             f"ALTER TABLE {table_sql} TRUNCATE PARTITION {partitions}",
             tuple(table_params),
@@ -159,7 +167,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
         if isinstance(expr.partition, str):
             partition_sql = self.format_identifier(expr.partition)
         else:
-            partition_sql, _ = self.render_partition_name_list(expr.partition)
+            if not expr.partition:
+                raise ValueError("partitions must not be empty")
+            partition_sql = ", ".join(
+                self.format_identifier(partition) for partition in expr.partition
+            )
         sql = (
             f"ALTER TABLE {table_sql} REORGANIZE PARTITION "
             f"{partition_sql} INTO "
@@ -252,7 +264,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
 
             raise UnsupportedFeatureError(self.name, "ANALYZE PARTITION")
         table_sql, table_params = expr.table.to_sql()
-        partitions, _ = self.render_partition_name_list(expr.partitions)
+        if not expr.partitions:
+            raise ValueError("partitions must not be empty")
+        partitions = ", ".join(
+            self.format_identifier(partition) for partition in expr.partitions
+        )
         return (
             f"ALTER TABLE {table_sql} ANALYZE PARTITION {partitions}",
             tuple(table_params),
@@ -270,7 +286,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
 
             raise UnsupportedFeatureError(self.name, "CHECK PARTITION")
         table_sql, table_params = expr.table.to_sql()
-        partitions, _ = self.render_partition_name_list(expr.partitions)
+        if not expr.partitions:
+            raise ValueError("partitions must not be empty")
+        partitions = ", ".join(
+            self.format_identifier(partition) for partition in expr.partitions
+        )
         return (
             f"ALTER TABLE {table_sql} CHECK PARTITION {partitions}",
             tuple(table_params),
@@ -288,7 +308,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
 
             raise UnsupportedFeatureError(self.name, "OPTIMIZE PARTITION")
         table_sql, table_params = expr.table.to_sql()
-        partitions, _ = self.render_partition_name_list(expr.partitions)
+        if not expr.partitions:
+            raise ValueError("partitions must not be empty")
+        partitions = ", ".join(
+            self.format_identifier(partition) for partition in expr.partitions
+        )
         return (
             f"ALTER TABLE {table_sql} OPTIMIZE PARTITION {partitions}",
             tuple(table_params),
@@ -306,7 +330,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
 
             raise UnsupportedFeatureError(self.name, "REBUILD PARTITION")
         table_sql, table_params = expr.table.to_sql()
-        partitions, _ = self.render_partition_name_list(expr.partitions)
+        if not expr.partitions:
+            raise ValueError("partitions must not be empty")
+        partitions = ", ".join(
+            self.format_identifier(partition) for partition in expr.partitions
+        )
         return (
             f"ALTER TABLE {table_sql} REBUILD PARTITION {partitions}",
             tuple(table_params),
@@ -324,7 +352,11 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
 
             raise UnsupportedFeatureError(self.name, "REPAIR PARTITION")
         table_sql, table_params = expr.table.to_sql()
-        partitions, _ = self.render_partition_name_list(expr.partitions)
+        if not expr.partitions:
+            raise ValueError("partitions must not be empty")
+        partitions = ", ".join(
+            self.format_identifier(partition) for partition in expr.partitions
+        )
         return (
             f"ALTER TABLE {table_sql} REPAIR PARTITION {partitions}",
             tuple(table_params),

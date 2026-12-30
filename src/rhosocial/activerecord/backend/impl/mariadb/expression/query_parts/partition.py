@@ -262,6 +262,11 @@ class MariaDBPartitionByRange(MariaDBPartitionClause):
         self.partitions = list(partitions or [])
         self.subpartition_by = subpartition_by
 
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this expression."""
+        return "format_mariadb_partition_by_range"
+
 
 class MariaDBPartitionByRangeColumns(MariaDBPartitionClause):
     """MariaDB PARTITION BY RANGE COLUMNS expression.
@@ -280,6 +285,11 @@ class MariaDBPartitionByRangeColumns(MariaDBPartitionClause):
         super().__init__(dialect, "RANGE COLUMNS", keys)
         self.partitions = list(partitions or [])
         self.subpartition_by = subpartition_by
+
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this expression."""
+        return "format_mariadb_partition_by_range_columns"
 
 
 class MariaDBPartitionByList(MariaDBPartitionClause):
@@ -300,6 +310,11 @@ class MariaDBPartitionByList(MariaDBPartitionClause):
         self.partitions = list(partitions or [])
         self.subpartition_by = subpartition_by
 
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this expression."""
+        return "format_mariadb_partition_by_list"
+
 
 class MariaDBPartitionByListColumns(MariaDBPartitionClause):
     """MariaDB PARTITION BY LIST COLUMNS expression.
@@ -319,6 +334,11 @@ class MariaDBPartitionByListColumns(MariaDBPartitionClause):
         self.partitions = list(partitions or [])
         self.subpartition_by = subpartition_by
 
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this expression."""
+        return "format_mariadb_partition_by_list_columns"
+
 
 class MariaDBPartitionByHash(MariaDBPartitionClause):
     """MariaDB PARTITION BY HASH expression."""
@@ -335,6 +355,11 @@ class MariaDBPartitionByHash(MariaDBPartitionClause):
         super().__init__(dialect, method, keys)
         self.partitions_count = partitions_count
         self.linear = linear
+
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this expression."""
+        return "format_mariadb_partition_by_hash"
 
 
 class MariaDBPartitionByKey(MariaDBPartitionClause):
@@ -367,6 +392,11 @@ class MariaDBPartitionByKey(MariaDBPartitionClause):
             self.keys = []
         self.partitions_count = partitions_count
         self.linear = linear
+
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this expression."""
+        return "format_mariadb_partition_by_key"
 
 
 class MariaDBSystemTimePartitionDefinition(PartitionDefinitionExpression):
@@ -422,6 +452,11 @@ class MariaDBPartitionBySystemTime(MariaDBPartitionClause):
         self.auto = auto
         self.partitions_count = partitions_count
         self.partitions = list(partitions or [])
+
+    @property
+    def format_method(self) -> str:
+        """The dialect formatting method that renders this expression."""
+        return "format_mariadb_partition_by_system_time"
 
     def check_renderable(self) -> None:
         """Validate SYSTEM_TIME clause fields."""

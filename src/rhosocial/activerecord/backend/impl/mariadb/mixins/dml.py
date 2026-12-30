@@ -220,7 +220,17 @@ class MariaDBDMLOperationMixin:
                     "RETURNING clause",
                     "RETURNING clause for INSERT requires MariaDB 10.5 or later."
                 )
-            returning_sql, returning_params = self.render_returning_clause_from_obj(expr.returning)
+            # RETURNING is spelled here: a clause to return is the INSERT's
+            # own, and an expression node renders itself.
+            returning_parts: List[str] = []
+            returning_params: List[Any] = []
+            for item in expr.returning.expressions:
+                item_sql, item_params = item.to_sql()
+                returning_parts.append(item_sql)
+                returning_params.extend(item_params)
+            returning_sql = f"RETURNING {', '.join(returning_parts)}"
+            if expr.returning.alias:
+                returning_sql += f" AS {self.format_identifier(expr.returning.alias)}"
             sql += f" {returning_sql}"
             all_params.extend(returning_params)
 
@@ -381,78 +391,5 @@ class MariaDBDMLOperationMixin:
             parts.append("SET " + ", ".join(set_parts))
 
         return ' '.join(parts), tuple(all_params)
-
-    def render_replace_statement(self, expr: "InsertStatement") -> Tuple[str, tuple]:
-        """Format REPLACE INTO statement.
-
-        REPLACE INTO is a MariaDB/MySQL extension that either:
-        - Inserts a new row if the primary key doesn't exist
-        - Deletes the existing row and inserts a new one if the primary key exists
-
-        Note: AUTO_INCREMENT value changes on replacement.
-
-        Args:
-            expr: ReplaceExpression instance (similar to InsertStatement).
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-
-        Raises:
-            TypeError: ``expr.into`` is not a Table.
-        """
-        from rhosocial.activerecord.backend.expression.objects import Table
-
-        if not isinstance(expr.into, Table):
-            raise TypeError(
-                f"InsertStatement.into must be a Table, "
-                f"got {type(expr.into).__name__}"
-            )
-        all_params: List[Any] = []
-        table_sql, table_params = expr.into.to_sql()
-        all_params.extend(table_params)
-
-        parts = ["REPLACE INTO", table_sql]
-
-        columns_sql = ""
-        if expr.columns:
-            columns_sql = "(" + ", ".join([self.format_identifier(c) for c in expr.columns]) + ")"
-            parts.append(columns_sql)
-
-        from rhosocial.activerecord.backend.expression.statements import (
-            DefaultValuesSource, ValuesSource, SelectSource
-        )
-
-        if isinstance(expr.source, DefaultValuesSource):
-            parts.append("DEFAULT VALUES")
-        elif isinstance(expr.source, ValuesSource):
-            # The VALUES branch is the base's, delegated rather than
-            # re-implemented: core has collected the "expression versus bare
-            # host value" judgement in format_insert_values_source, so a bare
-            # scalar cell binds behind a placeholder here too instead of
-            # crashing on a missing to_sql.
-            values_sql, values_params = self.format_insert_values_source(expr.source)
-            parts.append(values_sql)
-            all_params.extend(values_params)
-        elif isinstance(expr.source, SelectSource):
-            s_sql, s_params = expr.source.select_query.to_sql()
-            parts.append(s_sql)
-            all_params.extend(s_params)
-
-        sql = ' '.join(parts)
-
-        if expr.returning:
-            if not self.supports_returning_for_replace():
-                from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
-                raise UnsupportedFeatureError(
-                    self.name,
-                    "RETURNING clause",
-                    "RETURNING clause for REPLACE requires MariaDB 10.5 or later."
-                )
-            returning_sql, returning_params = self.render_returning_clause_from_obj(expr.returning)
-            sql += f" {returning_sql}"
-            all_params.extend(returning_params)
-
-        return sql, tuple(all_params)
-
 
 __all__ = ['MariaDBDMLOperationMixin']

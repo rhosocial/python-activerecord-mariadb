@@ -648,8 +648,8 @@ class MariaDBTableMixin:
     def _format_storage_options(self, storage_options: Dict[str, Any]) -> str:
         parts = []
         for key, value in storage_options.items():
-            rendered = self.inline_sql_literal(value)
-            parts.append(f"{key}={rendered}")
+            formatted = self.inline_sql_literal(value)
+            parts.append(f"{key}={formatted}")
         return ' '.join(parts)
 
 
@@ -1050,9 +1050,9 @@ class MariaDBAlterTableMixin:
                 )
             if not isinstance(name, str) or not name.strip():
                 raise TypeError("ORDER BY column name must be a non-empty string")
-            rendered = self.format_identifier(name)
+            formatted = self.format_identifier(name)
             if direction is None:
-                items.append(rendered)
+                items.append(formatted)
             else:
                 if not isinstance(direction, str):
                     raise TypeError(
@@ -1063,7 +1063,7 @@ class MariaDBAlterTableMixin:
                     raise ValueError(
                         f"ORDER BY direction must be 'ASC' or 'DESC', got {direction!r}"
                     )
-                items.append(f"{rendered} {normalized}")
+                items.append(f"{formatted} {normalized}")
 
         return f"{table_part} ORDER BY " + ", ".join(items), ()
 

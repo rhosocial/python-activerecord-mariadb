@@ -4,12 +4,7 @@
 MariaDB supports RETURNING for DELETE from 10.2, and for INSERT/REPLACE from
 10.5. This is a MariaDB-specific feature not available in MySQL.
 """
-from typing import Tuple, TYPE_CHECKING
-
 from .backend import MARIADB_VERSION_BOUNDARIES
-
-if TYPE_CHECKING:
-    from rhosocial.activerecord.backend.expression.statements import ReturningClause
 
 
 class MariaDBReturningMixin:
@@ -130,42 +125,6 @@ class MariaDBReturningMixin:
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['RETURNING_UPDATE'])
 
-
-    def render_returning_clause_from_obj(
-        self,
-        expr: "ReturningClause"
-    ) -> Tuple[str, tuple]:
-        """Format RETURNING clause from ReturningClause object.
-
-        Args:
-            expr: ReturningClause instance with expressions.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        if not self.supports_returning():
-            from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
-            raise UnsupportedFeatureError(
-                self.name,
-                "RETURNING clause",
-                "RETURNING clause requires MariaDB 10.5 or later. "
-                "Use a separate SELECT statement to retrieve the affected data."
-            )
-
-        all_params = []
-        expr_parts = []
-
-        for item in expr.expressions:
-            expr_sql, expr_params = item.to_sql()
-            expr_parts.append(expr_sql)
-            all_params.extend(expr_params)
-
-        returning_sql = f"RETURNING {', '.join(expr_parts)}"
-
-        if expr.alias:
-            returning_sql += f" AS {self.format_identifier(expr.alias)}"
-
-        return returning_sql, tuple(all_params)
 
 
 __all__ = ['MariaDBReturningMixin']

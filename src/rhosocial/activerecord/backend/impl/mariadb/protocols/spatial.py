@@ -69,28 +69,6 @@ class MariaDBSpatialSupport(Protocol):
         ...
 
 
-    def render_st_as_text(self, expr: str) -> Tuple[str, tuple]:
-        """Format ST_AsText function call.
-
-        Args:
-            geom: Geometry column or expression
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-
-    def render_st_as_geojson(self, expr: str) -> Tuple[str, tuple]:
-        """Format ST_AsGeoJSON function call.
-
-        Args:
-            geom: Geometry column or expression
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-
     def format_st_distance_expression(
         self,
         expr: Any,

@@ -78,8 +78,8 @@ if __name__ == "__main__":
     from rhosocial.activerecord.backend.expression.statements.ddl_alter import (  # noqa: E402
         AlterTableStatement, AddColumnAction,
     )
-    builder = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
-    snapshot_before = builder.build()
+    creator = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
+    snapshot_before = creator.build()
 
     # Add `age` column — appended after the existing columns
     add_col = AddColumnAction(dialect, ColumnDefinition(dialect, "age", IntegerType(dialect)))
@@ -87,7 +87,7 @@ if __name__ == "__main__":
     sql, params = alter_expr.to_sql()
     backend.execute(sql, params)
 
-    snapshot_after = builder.build()
+    snapshot_after = creator.build()
 
     differ = MariaDBSchemaDiffer()
     diff = differ.compare(snapshot_before, snapshot_after)

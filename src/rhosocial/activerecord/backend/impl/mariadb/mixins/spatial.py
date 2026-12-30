@@ -113,40 +113,6 @@ class MariaDBSpatialMixin:
             return f"ST_GeomFromWKB({self.p()}, {self.p()})", (wkb, srid)
         return f"ST_GeomFromWKB({self.p()})", (wkb,)
 
-    def render_st_as_text(self, expr: str) -> Tuple[str, tuple]:
-        """Format ST_AsText function.
-
-        Args:
-            geom: Geometry column or expression.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        return f"ST_AsText({expr})", ()
-
-    def render_st_as_geojson(self, expr: str) -> Tuple[str, tuple]:
-        """Format ST_AsGeoJSON function.
-
-        MariaDB 10.2.3+ supports ST_AsGeoJSON.
-
-        Args:
-            geom: Geometry column or expression.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-
-        Raises:
-            UnsupportedFeatureError: If GeoJSON not supported.
-        """
-        if not self.supports_geojson():
-            from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
-            raise UnsupportedFeatureError(
-                self.name,
-                "GeoJSON functions",
-                "GeoJSON functions require MariaDB 10.2.3 or later."
-            )
-        return f"ST_AsGeoJSON({expr})", ()
-
     def format_st_distance_expression(self, expr: "MariaDBSTDistanceExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBSTDistanceExpression` node."""
         sql = f"ST_Distance({expr.geom1}, {expr.geom2})"

@@ -81,8 +81,8 @@ if __name__ == "__main__":
     from rhosocial.activerecord.backend.expression.statements.ddl_index import (  # noqa: E402
         CreateIndexStatement, DropIndexStatement,
     )
-    builder = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
-    snapshot_before = builder.build()
+    creator = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
+    snapshot_before = creator.build()
 
     # Drop the non-unique `idx_email` and add a unique `idx_email_unique`
     # via standalone DROP INDEX / CREATE INDEX statements.
@@ -94,7 +94,7 @@ if __name__ == "__main__":
         columns=["email"], unique=True,
     ).to_sql())
 
-    snapshot_after = builder.build()
+    snapshot_after = creator.build()
 
     differ = MariaDBSchemaDiffer()
     diff = differ.compare(snapshot_before, snapshot_after)

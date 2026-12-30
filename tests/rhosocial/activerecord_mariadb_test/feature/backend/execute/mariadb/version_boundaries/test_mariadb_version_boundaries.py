@@ -460,7 +460,7 @@ class TestSharedLockSpelling:
         )
         assert sql == "LOCK IN SHARE MODE"
         assert params == ()
-        assert dialect.render_lock_in_share_mode() == ("LOCK IN SHARE MODE", ())
+        assert LockStrength.LOCK_IN_SHARE_MODE.phrase == "LOCK IN SHARE MODE"
 
     @pytest.mark.parametrize("version", LOCK_GRID, ids=lambda v: "v" + ".".join(map(str, v)))
     def test_update_strength_renders_unchanged(self, version):

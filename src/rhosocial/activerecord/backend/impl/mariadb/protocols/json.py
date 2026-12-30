@@ -1,7 +1,7 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/json.py
 """MariaDB JSON function protocol."""
 
-from typing import Any, List, Protocol, Tuple, runtime_checkable
+from typing import Any, Protocol, Tuple, runtime_checkable
 
 from rhosocial.activerecord.backend.dialect.protocols import JSONSupport
 
@@ -122,17 +122,6 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
         """
         ...
 
-    def render_json_unquote(self, expr: str) -> Tuple[str, tuple]:
-        """Format JSON_UNQUOTE function call.
-
-        Args:
-            json_val: JSON value to unquote
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-
     def format_json_object_expression(
         self,
         expr: Any,
@@ -173,28 +162,6 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
         ...
 
 
-
-    def render_json_type(self, expr: str) -> Tuple[str, tuple]:
-        """Format JSON_TYPE function call.
-
-        Args:
-            json_val: JSON value to type-check
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-
-    def render_json_valid(self, expr: str) -> Tuple[str, tuple]:
-        """Format JSON_VALID function call.
-
-        Args:
-            json_val: Value to check for valid JSON
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
 
 
 
@@ -246,48 +213,4 @@ class MariaDBJSONFunctionSupport(JSONSupport, Protocol):
         """
         ...
 
-    def render_mariadb_json_table_column(
-        self, expr: Any
-    ) -> Tuple[str, tuple]:
-        """Render one entry of a MariaDB ``JSON_TABLE`` column list.
 
-        MariaDB's column carries ``FOR ORDINALITY``, ``EXISTS`` and the error
-        handling, none of which the core column has, so the two shapes render
-        through separate paths rather than one branching on the instance.
-
-        Args:
-            column: MariaDBJSONTableColumn instance
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-
-
-    def render_json_merge(
-        self,
-        expr: List[str]
-    ) -> Tuple[str, tuple]:
-        """Format JSON_MERGE function call.
-
-        Args:
-            json_docs: List of JSON documents to merge
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-
-    def render_json_merge_patch(
-        self,
-        expr: List[str]
-    ) -> Tuple[str, tuple]:
-        """Format JSON_MERGE_PATCH function call.
-
-        Args:
-            json_docs: List of JSON documents to merge
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...

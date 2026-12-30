@@ -4,13 +4,10 @@
 MariaDB 10.2.3+ supports JSON functions, and 10.2.7+ supports
 JSON arrow operators (-> and ->>).
 """
-from typing import Union, Any, List, Optional, Tuple, TYPE_CHECKING
+from typing import Union, Any, Dict, List, Optional, Tuple, TYPE_CHECKING
 
 from .backend import MARIADB_VERSION_BOUNDARIES
 from rhosocial.activerecord.backend.expression.bases import BaseExpression
-from rhosocial.activerecord.backend.impl.mariadb.expression.sources import (
-    JSONTableColumn as MariaDBJSONTableColumn,
-)
 
 if TYPE_CHECKING:
     from rhosocial.activerecord.backend.expression.functions import (
@@ -182,68 +179,6 @@ class MariaDBJSONMixin:
         """
         return self.version_at_least(MARIADB_VERSION_BOUNDARIES['JSON_TABLE'])
 
-    def render_mariadb_json_table_column(
-        self, expr: "MariaDBJSONTableColumn"
-    ) -> Tuple[str, tuple]:
-        """Render one entry of a MariaDB ``JSON_TABLE`` column list.
-
-        The MariaDB column carries the clauses the core column does not:
-        ``FOR ORDINALITY``, ``EXISTS``, and the error handling.  Its type is
-        read directly -- the expression settled the column's shape -- and
-        rendered through the dialect's own type model, a name becoming the
-        framework's name node whose name the grammar validates.
-
-        Returns:
-            A ``(sql, params)`` tuple for the entry.
-        """
-        from rhosocial.activerecord.backend.expression.types import DataType
-
-        name_sql = self.format_identifier(expr.name)
-        if expr.ordinality:
-            # FOR ORDINALITY takes no type and no path.
-            return f"{name_sql} FOR ORDINALITY", ()
-
-        if expr.type is None:
-            # No type was declared; MariaDB's default.
-            type_sql = "VARCHAR(255)"
-            params: tuple = ()
-        else:
-            type_sql, params = DataType.as_type(self, expr.type).to_sql()
-        path_sql = self.escape_sql_string(expr.path) if expr.path else None
-
-        if expr.exists and path_sql is not None:
-            # EXISTS is spelled between the type and PATH.
-            head = f"{name_sql} {type_sql} EXISTS PATH '{path_sql}'"
-        elif path_sql is not None:
-            head = f"{name_sql} {type_sql} PATH '{path_sql}'"
-        else:
-            head = f"{name_sql} {type_sql}"
-
-        if expr.error_handling:
-            token = str(expr.error_handling).strip().upper()
-            if token == "DEFAULT":
-                default = expr.default_value
-                literal = (
-                    f"'{self.escape_sql_string(str(default))}'"
-                    if default is not None else "NULL"
-                )
-                head += f" DEFAULT {literal} ON EMPTY"
-                head += f" DEFAULT {literal} ON ERROR"
-            elif token in ("NULL", "TRUE", "FALSE"):
-                head += f" {token} ON EMPTY"
-                head += f" {token} ON ERROR"
-            else:
-                from rhosocial.activerecord.backend.dialect.exceptions import (
-                    UnsupportedFeatureError,
-                )
-                raise UnsupportedFeatureError(
-                    self.name,
-                    "JSON_TABLE error handling",
-                    f"Unsupported JSON_TABLE error handling {expr.error_handling!r}; "
-                    "expected NULL, TRUE, FALSE or DEFAULT.",
-                )
-        return head, params
-
     def _require_json_table_supported(self) -> None:
         """Refuse JSON_TABLE before its MariaDB floor, naming the floor."""
         from rhosocial.activerecord.backend.dialect.exceptions import (
@@ -324,12 +259,68 @@ class MariaDBJSONMixin:
                 "format_mariadb_json_table_expression takes a "
                 f"MariaDBJSONTableExpression, got {type(expr).__name__}"
             )
+        from rhosocial.activerecord.backend.expression.types import DataType
+
         doc_sql, params = self._json_document_sql(expr.json_doc)
         path_sql = self.escape_sql_string(expr.path)
-        column_defs = [self.render_mariadb_json_table_column(col)[0] for col in expr.columns]
+        # Every column entry -- top level and nested -- is spelled here, once.
+        # MariaDB's column carries ``FOR ORDINALITY``, ``EXISTS`` and the error
+        # handling, none of which the core column has, and its type is read
+        # directly: the expression settled the column's shape.
+        entry_sql: Dict[int, str] = {}
+        columns = list(expr.columns)
+        for nested in expr.nested_paths:
+            columns.extend(nested.columns)
+        for column in columns:
+            name_sql = self.format_identifier(column.name)
+            if column.ordinality:
+                # FOR ORDINALITY takes no type and no path.
+                entry_sql[id(column)] = f"{name_sql} FOR ORDINALITY"
+                continue
+            if column.type is None:
+                # No type was declared; MariaDB's default.
+                type_sql = "VARCHAR(255)"
+            else:
+                type_sql, _ = DataType.as_type(self, column.type).to_sql()
+            entry_path_sql = (
+                self.escape_sql_string(column.path) if column.path else None
+            )
+            if column.exists and entry_path_sql is not None:
+                # EXISTS is spelled between the type and PATH.
+                head = f"{name_sql} {type_sql} EXISTS PATH '{entry_path_sql}'"
+            elif entry_path_sql is not None:
+                head = f"{name_sql} {type_sql} PATH '{entry_path_sql}'"
+            else:
+                head = f"{name_sql} {type_sql}"
+            if column.error_handling:
+                token = str(column.error_handling).strip().upper()
+                if token == "DEFAULT":
+                    default = column.default_value
+                    literal = (
+                        f"'{self.escape_sql_string(str(default))}'"
+                        if default is not None else "NULL"
+                    )
+                    head += f" DEFAULT {literal} ON EMPTY"
+                    head += f" DEFAULT {literal} ON ERROR"
+                elif token in ("NULL", "TRUE", "FALSE"):
+                    head += f" {token} ON EMPTY"
+                    head += f" {token} ON ERROR"
+                else:
+                    from rhosocial.activerecord.backend.dialect.exceptions import (
+                        UnsupportedFeatureError,
+                    )
+                    raise UnsupportedFeatureError(
+                        self.name,
+                        "JSON_TABLE error handling",
+                        f"Unsupported JSON_TABLE error handling "
+                        f"{column.error_handling!r}; expected NULL, TRUE, "
+                        "FALSE or DEFAULT.",
+                    )
+            entry_sql[id(column)] = head
+        column_defs = [entry_sql[id(column)] for column in expr.columns]
         for nested in expr.nested_paths:
             nested_cols = ", ".join(
-                self.render_mariadb_json_table_column(col)[0] for col in nested.columns
+                entry_sql[id(column)] for column in nested.columns
             )
             # MariaDB's grammar is `NESTED PATH 'p' COLUMNS (...)` with no
             # alias; verified against 12.2 / 12.3 / 13.0 / 13.1, where adding
@@ -392,17 +383,6 @@ class MariaDBJSONMixin:
             all_paths.extend(paths)
         path_placeholders = ', '.join([self.p() for _ in all_paths])
         return f"JSON_EXTRACT({json_doc}, {path_placeholders})", tuple(all_paths)
-
-    def render_json_unquote(self, expr: str) -> Tuple[str, tuple]:
-        """Format JSON_UNQUOTE function.
-
-        Args:
-            json_val: JSON value expression.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        return f"JSON_UNQUOTE({expr})", ()
 
     def format_json_object_expression(self, expr: "MariaDBJSONObjectExpression") -> Tuple[str, tuple]:
         """Format a :class:`MariaDBJSONObjectExpression` node."""
@@ -516,28 +496,6 @@ class MariaDBJSONMixin:
         path_placeholders = ', '.join([self.p() for _ in all_paths])
         return f"JSON_REMOVE({json_doc}, {path_placeholders})", tuple(all_paths)
 
-    def render_json_type(self, expr: str) -> Tuple[str, tuple]:
-        """Format JSON_TYPE function.
-
-        Args:
-            json_val: JSON value expression.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        return f"JSON_TYPE({expr})", ()
-
-    def render_json_valid(self, expr: str) -> Tuple[str, tuple]:
-        """Format JSON_VALID function.
-
-        Args:
-            json_val: JSON value expression.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        return f"JSON_VALID({expr})", ()
-
     def _format_json_keys_parts(
         self,
         json_doc: str,
@@ -602,38 +560,6 @@ class MariaDBJSONMixin:
         if unquote:
             return f"JSON_UNQUOTE(JSON_EXTRACT({json_doc}, '{escaped_path}'))", ()
         return f"JSON_EXTRACT({json_doc}, '{escaped_path}')", ()
-
-    def render_json_merge(
-        self,
-        expr: List[str]
-    ) -> Tuple[str, tuple]:
-        """Format JSON_MERGE function.
-
-        Args:
-            json_docs: List of JSON documents to merge.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        if len(expr) < 2:
-            raise ValueError("JSON_MERGE requires at least 2 JSON documents")
-        return f"JSON_MERGE({', '.join(expr)})", ()
-
-    def render_json_merge_patch(
-        self,
-        expr: List[str]
-    ) -> Tuple[str, tuple]:
-        """Format JSON_MERGE_PATCH function.
-
-        Args:
-            json_docs: List of JSON documents to merge.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        if len(expr) < 2:
-            raise ValueError("JSON_MERGE_PATCH requires at least 2 JSON documents")
-        return f"JSON_MERGE_PATCH({', '.join(expr)})", ()
 
     def _format_json_query_parts(
         self,

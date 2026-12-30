@@ -1,7 +1,7 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/system_versioning.py
 """MariaDB System-Versioned Tables protocol."""
 
-from typing import Any, Protocol, Tuple, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable
@@ -30,27 +30,3 @@ class MariaDBSystemVersioningSupport(Protocol):
         MariaDB 10.3+ supports system-versioned tables.
         """
         ...
-
-    def render_for_system_time_as_of(
-        self,
-        expr: Any
-    ) -> Tuple[str, tuple]:
-        """Format FOR SYSTEM_TIME AS OF clause.
-
-        Named with the ``for_`` prefix because that is what
-        :class:`~...mixins.system_versioning.MariaDBSystemVersioningMixin`
-        implements and what its callers use. This protocol used to declare
-        ``format_system_time_as_of`` instead: no mixin implemented that name, no
-        expression dispatched to it, and because a protocol is satisfied by its
-        own ellipsis bodies it answered the lookup with ``None`` -- a formatter
-        that could not render anything, sitting in the dialect's base list
-        waiting for an expression to name it.
-
-        Args:
-            timestamp: Point in time to query
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-

@@ -167,18 +167,30 @@ class TestSpatialFunctionFormatting:
         assert params == ("POINT(1 1)",)
 
     def test_format_st_as_text(self):
-        """Test ST_AsText formatting."""
+        """ST_AsText is an expression node, not a dialect fragment."""
+        from rhosocial.activerecord.backend.expression import Column
+        from rhosocial.activerecord.backend.impl.mariadb.functions.spatial import (
+            st_as_text,
+        )
+
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.render_st_as_text("geom_col")
-        assert "ST_AsText" in sql
+        sql, params = st_as_text(dialect, Column(dialect, "geom_col")).to_sql()
+        assert "ST_ASTEXT" in sql
         assert "geom_col" in sql
+        assert params == ()
 
     def test_format_st_as_geojson(self):
-        """Test ST_AsGeoJSON formatting."""
+        """ST_AsGeoJSON is an expression node, not a dialect fragment."""
+        from rhosocial.activerecord.backend.expression import Column
+        from rhosocial.activerecord.backend.impl.mariadb.functions.spatial import (
+            st_as_geojson,
+        )
+
         dialect = MariaDBDialect(version=(10, 3, 0))
-        sql, params = dialect.render_st_as_geojson("geom_col")
-        assert "ST_AsGeoJSON" in sql
+        sql, params = st_as_geojson(dialect, Column(dialect, "geom_col")).to_sql()
+        assert "ST_ASGEOJSON" in sql
         assert "geom_col" in sql
+        assert params == ()
 
     def test_format_st_distance(self):
         """Test ST_Distance formatting."""

@@ -142,25 +142,4 @@ class MariaDBSequenceSupport(Protocol):
         """Format ALTER SEQUENCE statement (MariaDB syntax)."""
         ...
 
-    def render_nextval(self, expr: str) -> Tuple[str, tuple]:
-        """Format NEXTVAL expression.
-
-        Args:
-            sequence_name: Name of the sequence
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
-
-    def render_currval(self, expr: str) -> Tuple[str, tuple]:
-        """Format CURRVAL expression.
-
-        Args:
-            sequence_name: Name of the sequence
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...
 

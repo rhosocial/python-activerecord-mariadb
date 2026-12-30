@@ -81,12 +81,17 @@ class TestJSONFunctionProtocol:
         assert params == ('$.name', '$.age', '$.city')
 
     def test_format_json_unquote(self):
-        """Test JSON_UNQUOTE function."""
+        """JSON_UNQUOTE is an expression node, not a dialect fragment."""
+        from rhosocial.activerecord.backend.expression import Column
+        from rhosocial.activerecord.backend.impl.mariadb.functions.json import (
+            json_unquote,
+        )
+
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.render_json_unquote('data->"$.name"')
+        sql, params = json_unquote(dialect, Column(dialect, "data")).to_sql()
 
-        assert sql == 'JSON_UNQUOTE(data->"$.name")'
+        assert sql == "JSON_UNQUOTE(`data`)"
         assert params == ()
 
     def test_format_json_object_empty(self):
@@ -207,21 +212,31 @@ class TestJSONFunctionProtocol:
         assert params == ('$.temp', '$.cache', '$.old')
 
     def test_format_json_type(self):
-        """Test JSON_TYPE function."""
+        """JSON_TYPE is an expression node, not a dialect fragment."""
+        from rhosocial.activerecord.backend.expression import Column
+        from rhosocial.activerecord.backend.impl.mariadb.functions.json import (
+            json_type,
+        )
+
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.render_json_type('data')
+        sql, params = json_type(dialect, Column(dialect, "data")).to_sql()
 
-        assert sql == 'JSON_TYPE(data)'
+        assert sql == "JSON_TYPE(`data`)"
         assert params == ()
 
     def test_format_json_valid(self):
-        """Test JSON_VALID function."""
+        """JSON_VALID is an expression node, not a dialect fragment."""
+        from rhosocial.activerecord.backend.expression import Column
+        from rhosocial.activerecord.backend.impl.mariadb.functions.json import (
+            json_valid,
+        )
+
         dialect = MariaDBDialect(version=(10, 2, 3))
 
-        sql, params = dialect.render_json_valid('data')
+        sql, params = json_valid(dialect, Column(dialect, "data")).to_sql()
 
-        assert sql == 'JSON_VALID(data)'
+        assert sql == "JSON_VALID(`data`)"
         assert params == ()
 
     def test_format_json_search_one(self):

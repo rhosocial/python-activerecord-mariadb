@@ -1,9 +1,15 @@
 # src/rhosocial/activerecord/backend/impl/mariadb/protocols/partition.py
 """MariaDB table partitioning protocol."""
 
-from typing import Any, Protocol, Sequence, Tuple, runtime_checkable
+from typing import Any, Protocol, Tuple, runtime_checkable, TYPE_CHECKING
 
 from rhosocial.activerecord.backend.dialect.protocols import PartitionSupport
+
+if TYPE_CHECKING:
+    from rhosocial.activerecord.backend.expression.statements import (
+        PartitionDefinitionExpression,
+        PartitionOptionsExpression,
+    )
 
 
 @runtime_checkable
@@ -43,7 +49,9 @@ class MariaDBPartitionSupport(PartitionSupport, Protocol):
 
 
 
-    def render_partition_definition(self, expr: Any) -> Tuple[str, tuple]:
+    def format_partition_definition_expression(
+        self, expr: "PartitionDefinitionExpression"
+    ) -> Tuple[str, tuple]:
         """Format a MariaDB PARTITION definition."""
         ...
 
@@ -63,16 +71,18 @@ class MariaDBPartitionSupport(PartitionSupport, Protocol):
         """Format a MariaDB partition boundary value."""
         ...
 
-
-
-
-
-
-
-
-    def render_partition_name_list(self, expr: Sequence[str]) -> Tuple[str, tuple]:
-        """Format a non-empty list of partition names."""
+    def format_partition_options_expression(
+        self, expr: "PartitionOptionsExpression"
+    ) -> Tuple[str, tuple]:
+        """Format MariaDB partition definition options."""
         ...
+
+
+
+
+
+
+
 
     def format_get_partitions_expression(self, expr: Any) -> Tuple[str, tuple]:
         """Format the ``information_schema.PARTITIONS`` lookup query."""

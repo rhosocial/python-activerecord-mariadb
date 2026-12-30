@@ -187,39 +187,6 @@ class MariaDBSequenceMixin:
         """
         return False
 
-    def render_nextval(self, expr: str) -> Tuple[str, tuple]:
-        """Format NEXTVAL expression.
-
-        Args:
-            sequence_name: Name of the sequence.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-
-        Example:
-            >>> dialect.render_nextval('user_seq')
-            ('NEXT VALUE FOR `user_seq`', ())
-        """
-        return f"NEXT VALUE FOR {self.format_identifier(expr)}", ()
-
-    def render_currval(self, expr: str) -> Tuple[str, tuple]:
-        """Format CURRVAL expression.
-
-        Note: CURRVAL returns the most recent value obtained by NEXTVAL
-        for the sequence in the current session.
-
-        Args:
-            sequence_name: Name of the sequence.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-
-        Example:
-            >>> dialect.render_currval('user_seq')
-            ('CURRENT VALUE FOR `user_seq`', ())
-        """
-        return f"CURRENT VALUE FOR {self.format_identifier(expr)}", ()
-
     def _format_setval_parts(
         self,
         sequence_name: str,

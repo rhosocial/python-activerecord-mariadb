@@ -178,7 +178,7 @@ def _columns(branch: Dict[str, Any]) -> Optional[List[str]]:
     return list(columns)
 
 
-def _build_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
+def _create_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
     """Build a real ADD CONSTRAINT action, or ``None`` when not truthful."""
     kind = _kind(value)
     if not _gated(dialect, kind):
@@ -255,7 +255,7 @@ def _build_add(dialect: Any, value: Any) -> Optional[AddTableConstraintAction]:
     return AddTableConstraintAction(dialect, constraint)
 
 
-def _build_drop(dialect: Any, value: Any) -> Optional[Any]:
+def _create_drop(dialect: Any, value: Any) -> Optional[Any]:
     """Build the real drop action for a removed constraint, or ``None``."""
     kind = _kind(value)
     name = name_of(value)
@@ -327,7 +327,7 @@ class MariaDBTableConstraintChangeSuggestionMixin:
 
         operations = []
         for value in dropped:
-            action = _build_drop(self, value)
+            action = _create_drop(self, value)
             if action is None:
                 return refused(
                     TableConstraintChangeSuggestion,
@@ -340,7 +340,7 @@ class MariaDBTableConstraintChangeSuggestionMixin:
                 )
             operations.append(one_statement(self, table, action))
         for value in added:
-            action = _build_add(self, value)
+            action = _create_add(self, value)
             if action is None:
                 return refused(
                     TableConstraintChangeSuggestion,

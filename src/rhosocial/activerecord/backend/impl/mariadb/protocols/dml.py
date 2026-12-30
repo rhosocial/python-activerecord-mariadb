@@ -113,13 +113,3 @@ class MariaDBDMLOperationSupport(Protocol):
         """
         ...
 
-    def render_replace_statement(self, expr: Any) -> Tuple[str, tuple]:
-        """Format REPLACE INTO statement.
-
-        Args:
-            expr: ReplaceExpression instance
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...

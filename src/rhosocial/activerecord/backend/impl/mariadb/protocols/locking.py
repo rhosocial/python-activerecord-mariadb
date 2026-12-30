@@ -69,13 +69,3 @@ class MariaDBLockingSupport(LockingSupport, Protocol):
         """
         ...
 
-    def render_lock_in_share_mode(self, expr: Any) -> Tuple[str, tuple]:
-        """Format LOCK IN SHARE MODE clause (legacy MariaDB syntax).
-
-        Args:
-            clause: ForUpdateClause instance (lock_type='SHARE')
-
-        Returns:
-            Tuple of (SQL string, parameters tuple)
-        """
-        ...

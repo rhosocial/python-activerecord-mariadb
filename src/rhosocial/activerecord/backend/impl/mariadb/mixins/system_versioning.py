@@ -15,20 +15,6 @@ if TYPE_CHECKING:
     pass
 
 
-def _render_timestamp_argument(expr: Any, params: list) -> str:
-    """Render one timestamp argument as SQL, collecting its parameters.
-
-    An expression renders itself; a date/time value is quoted in its ISO
-    form; anything else is quoted as text, exactly as the grammar expects.
-    """
-    if isinstance(expr, BaseExpression):
-        sql, bound = expr.to_sql()
-        params.extend(bound)
-        return sql
-    if isinstance(expr, (datetime, date, time)):
-        expr = expr.isoformat()
-    return f"'{expr}'"
-
 
 class MariaDBSystemVersioningMixin:
     """MariaDB System-Versioned Tables support mixin.
@@ -86,43 +72,6 @@ class MariaDBSystemVersioningMixin:
         """
         return self.supports_system_versioning()
 
-    def render_for_system_time_as_of(
-        self,
-        expr: Any
-    ) -> Tuple[str, tuple]:
-        """Format FOR SYSTEM_TIME AS OF clause.
-
-        Queries the table as it was at the specified timestamp.
-
-        Args:
-            timestamp: Point in time to query. Can be:
-                - datetime object
-                - timestamp string
-                - expression
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-
-        Example:
-            >>> dialect.render_for_system_time_as_of('2024-01-01 00:00:00')
-            ("FOR SYSTEM_TIME AS OF '2024-01-01 00:00:00'", ())
-        """
-        if not self.supports_system_versioning():
-            from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
-            raise UnsupportedFeatureError(
-                self.name,
-                "FOR SYSTEM_TIME AS OF",
-                "System-versioned tables require MariaDB 10.3 or later."
-            )
-
-        if isinstance(expr, BaseExpression):
-            ts_sql, ts_params = expr.to_sql()
-            return f"FOR SYSTEM_TIME AS OF {ts_sql}", ts_params
-
-        if isinstance(expr, (datetime, date, time)):
-            expr = expr.isoformat()
-
-        return f"FOR SYSTEM_TIME AS OF '{expr}'", ()
 
     def _format_for_system_time_between_parts(
         self,
@@ -150,11 +99,20 @@ class MariaDBSystemVersioningMixin:
 
         all_params = []
 
-        def _render_ts(expr):
-            return _render_timestamp_argument(expr, all_params)
-
-        start_sql = _render_ts(start)
-        end_sql = _render_ts(end)
+        if isinstance(start, BaseExpression):
+            start_sql, start_params = start.to_sql()
+            all_params.extend(start_params)
+        else:
+            if isinstance(start, (datetime, date, time)):
+                start = start.isoformat()
+            start_sql = f"'{start}'"
+        if isinstance(end, BaseExpression):
+            end_sql, end_params = end.to_sql()
+            all_params.extend(end_params)
+        else:
+            if isinstance(end, (datetime, date, time)):
+                end = end.isoformat()
+            end_sql = f"'{end}'"
 
         return f"FOR SYSTEM_TIME BETWEEN {start_sql} AND {end_sql}", tuple(all_params)
 
@@ -185,41 +143,22 @@ class MariaDBSystemVersioningMixin:
 
         all_params = []
 
-        def _render_ts(expr):
-            return _render_timestamp_argument(expr, all_params)
-
-        start_sql = _render_ts(start)
-        end_sql = _render_ts(end)
+        if isinstance(start, BaseExpression):
+            start_sql, start_params = start.to_sql()
+            all_params.extend(start_params)
+        else:
+            if isinstance(start, (datetime, date, time)):
+                start = start.isoformat()
+            start_sql = f"'{start}'"
+        if isinstance(end, BaseExpression):
+            end_sql, end_params = end.to_sql()
+            all_params.extend(end_params)
+        else:
+            if isinstance(end, (datetime, date, time)):
+                end = end.isoformat()
+            end_sql = f"'{end}'"
 
         return f"FOR SYSTEM_TIME FROM {start_sql} TO {end_sql}", tuple(all_params)
-
-    def render_for_system_time_all(self) -> Tuple[str, tuple]:
-        """Format FOR SYSTEM_TIME ALL clause.
-
-        Queries all historical rows including current and deleted rows.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        if not self.supports_system_versioning():
-            from rhosocial.activerecord.backend.dialect.exceptions import UnsupportedFeatureError
-            raise UnsupportedFeatureError(
-                self.name,
-                "FOR SYSTEM_TIME ALL",
-                "System-versioned tables require MariaDB 10.3 or later."
-            )
-
-        return "FOR SYSTEM_TIME ALL", ()
-
-    def render_without_system_versioning(self) -> Tuple[str, tuple]:
-        """Format WITHOUT SYSTEM VERSIONING clause.
-
-        Queries only current data, excluding historical rows.
-
-        Returns:
-            Tuple of (SQL string, parameters tuple).
-        """
-        return "WITHOUT SYSTEM VERSIONING", ()
 
 
 __all__ = ['MariaDBSystemVersioningMixin']

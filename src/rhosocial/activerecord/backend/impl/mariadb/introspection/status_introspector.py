@@ -242,7 +242,7 @@ class MariaDBStatusIntrospectorMixin:
         info.gtid_io_pos = row.get("gtid_io_pos")
         return info
 
-    def _build_server_overview(
+    def _create_server_overview(
         self,
         version: str,
         session: SessionInfo,
@@ -334,7 +334,7 @@ class MariaDBStatusIntrospector(MariaDBStatusIntrospectorMixin, AbstractStatusIn
         users = self.list_users()
         binary_log = self.get_binary_log_info()
         replication = self.get_replication_info()
-        return self._build_server_overview(
+        return self._create_server_overview(
             version,
             session,
             config,
@@ -561,7 +561,7 @@ class AsyncMariaDBStatusIntrospector(MariaDBStatusIntrospectorMixin, AsyncAbstra
         users = await self.list_users()
         binary_log = await self.get_binary_log_info()
         replication = await self.get_replication_info()
-        return self._build_server_overview(
+        return self._create_server_overview(
             version,
             session,
             config,

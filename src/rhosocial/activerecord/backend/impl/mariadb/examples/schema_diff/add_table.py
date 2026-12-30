@@ -60,8 +60,8 @@ if __name__ == "__main__":
     from rhosocial.activerecord.backend.expression.types import (  # noqa: E402
         IntegerType, VarCharType,
     )
-    builder = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
-    snapshot_before = builder.build()
+    creator = SyncSchemaSnapshotBuilder(backend.introspector, dialect)
+    snapshot_before = creator.build()
 
     # Create a new table
     expr = CreateTableStatement(
@@ -77,7 +77,7 @@ if __name__ == "__main__":
     sql, params = expr.to_sql()
     backend.execute(sql, params)
 
-    snapshot_after = builder.build()
+    snapshot_after = creator.build()
 
     differ = MariaDBSchemaDiffer()
     diff = differ.compare(snapshot_before, snapshot_after)

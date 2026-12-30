@@ -762,24 +762,24 @@ class MariaDBIntrospectorMixin(IntrospectorMixin):
         and is not an argument. Those rows are skipped here; the return type
         itself comes from ``ROUTINES.DTD_IDENTIFIER``.
         """
-        builders: Dict[tuple, Dict[str, Any]] = {}
+        creators: Dict[tuple, Dict[str, Any]] = {}
         for row in rows:
             routine_schema = row.get("ROUTINE_SCHEMA") or schema
             routine_name = row.get("ROUTINE_NAME", "")
             kind = (row.get("ROUTINE_TYPE") or "").upper()
             key = (routine_schema, routine_name, kind)
 
-            builder = builders.get(key)
-            if builder is None:
-                builder = self._routine_builder(
+            creator = creators.get(key)
+            if creator is None:
+                creator = self._routine_builder(
                     row, routine_schema, routine_name, kind
                 )
-                builders[key] = builder
+                creators[key] = creator
 
             ordinal = self._as_int(row.get("PARAMETER_ORDINAL_POSITION"))
             if ordinal is None or ordinal <= 0:
                 continue
-            builder["parameters"].append(
+            creator["parameters"].append(
                 MariaDBRoutineParameterInfo(
                     ordinal_position=ordinal,
                     mode=row.get("PARAMETER_MODE"),
@@ -791,7 +791,7 @@ class MariaDBIntrospectorMixin(IntrospectorMixin):
                 )
             )
 
-        return [self._routine_from_builder(builder) for builder in builders.values()]
+        return [self._routine_from_builder(creator) for creator in creators.values()]
 
     def _routine_builder(
         self,
@@ -837,22 +837,22 @@ class MariaDBIntrospectorMixin(IntrospectorMixin):
         )
 
     @staticmethod
-    def _routine_from_builder(builder: Dict[str, Any]) -> MariaDBRoutineInfo:
-        """Freeze one grouped builder into a result record."""
+    def _routine_from_builder(creator: Dict[str, Any]) -> MariaDBRoutineInfo:
+        """Freeze one grouped creator into a result record."""
         return MariaDBRoutineInfo(
-            schema=builder["schema"],
-            name=builder["name"],
-            kind=builder["kind"],
-            return_type=builder["return_type"],
-            parameters=tuple(builder["parameters"]),
-            language=builder["language"],
-            deterministic=builder["deterministic"],
-            sql_data_access=builder["sql_data_access"],
-            security_type=builder["security_type"],
-            comment=builder["comment"],
-            definer=builder["definer"],
-            created=builder["created"],
-            last_altered=builder["last_altered"],
+            schema=creator["schema"],
+            name=creator["name"],
+            kind=creator["kind"],
+            return_type=creator["return_type"],
+            parameters=tuple(creator["parameters"]),
+            language=creator["language"],
+            deterministic=creator["deterministic"],
+            sql_data_access=creator["sql_data_access"],
+            security_type=creator["security_type"],
+            comment=creator["comment"],
+            definer=creator["definer"],
+            created=creator["created"],
+            last_altered=creator["last_altered"],
         )
 
     def parse_routine_info(

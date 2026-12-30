@@ -690,8 +690,8 @@ class TestProtocolMethodSignatureConformance:
         ('ExplainSupport', 'format_explain_statement'),
         # QualifyClauseSupport: MariaDB doesn't support QUALIFY, param name differs
         ('QualifyClauseSupport', 'format_qualify_clause'),
-        # MariaDBLockingSupport: render_lock_in_share_mode uses different param name
-        ('MariaDBLockingSupport', 'render_lock_in_share_mode'),
+        # MariaDBLockingSupport: the shared lock is spelled through
+        # LockStrength.LOCK_IN_SHARE_MODE, not a separate dialect entry.
         # GraphSupport: format_match_clause uses a different param name (_clause)
         ('GraphSupport', 'format_match_clause'),
         # OrderedSetAggregationSupport: format_ordered_set_aggregation uses a
@@ -701,7 +701,7 @@ class TestProtocolMethodSignatureConformance:
         # parameter of every format_* method to `expr`; the generic protocols
         # still spell these three legacy parameter names.
         ('LockingSupport', 'format_for_update_clause'),
-        ('PartitionSupport', 'render_partition_definition'),
+        ('PartitionSupport', 'format_partition_definition_expression'),
         ('ReturningSupport', 'format_returning_clause'),
     }
 
