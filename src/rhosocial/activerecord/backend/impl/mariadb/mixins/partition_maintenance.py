@@ -115,7 +115,7 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
         params: list = list(table_params)
         definition_sql_parts = []
         for partition in expr.partitions:
-            definition_sql, definition_params = self.render_partition_definition(partition)
+            definition_sql, definition_params = self.format_partition_definition_expression(partition)
             definition_sql_parts.append(definition_sql)
             params.extend(definition_params)
         sql = f"ALTER TABLE {table_sql} ADD PARTITION " f"({', '.join(definition_sql_parts)})"
@@ -161,7 +161,7 @@ class MariaDBPartitionMaintenanceMixin(PartitionMaintenanceMixin):
         params: list = list(table_params)
         into_sql_parts = []
         for partition in expr.into:
-            definition_sql, definition_params = self.render_partition_definition(partition)
+            definition_sql, definition_params = self.format_partition_definition_expression(partition)
             into_sql_parts.append(definition_sql)
             params.extend(definition_params)
         if isinstance(expr.partition, str):
