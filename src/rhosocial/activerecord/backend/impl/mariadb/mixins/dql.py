@@ -19,5 +19,12 @@ class MariaDBDQLMixin:
         """MariaDB does not support explicit NULLS FIRST/LAST ordering."""
         return False
 
+    def default_nulls_order(self, direction):
+        """MariaDB treats NULL as the smallest value (ASC -> FIRST, DESC -> LAST)."""
+        from rhosocial.activerecord.backend.expression.query_parts.query_parts import NullsOrder, SortDirection
+
+        direction = SortDirection(direction) if isinstance(direction, str) else direction
+        return NullsOrder.LAST if direction == SortDirection.DESC else NullsOrder.FIRST
+
 
 __all__ = ['MariaDBDQLMixin']
