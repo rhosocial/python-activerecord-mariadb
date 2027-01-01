@@ -3,6 +3,10 @@
 
 
 class MariaDBDQLMixin:
+    def supports_having_without_group_by(self) -> bool:
+        """MariaDB allows HAVING without GROUP BY (the whole result is one group)."""
+        return True
+
     """MariaDB DQL feature support."""
     # Answers no single capability question; holds members of finer domains.
     __capability_kind__ = "container"
